@@ -21,6 +21,7 @@ import { cmuxMap, seatFields, tabForTty } from './data/cmux.ts'
 import { KIND, doingText, firstSentence, shortText } from './data/describe.ts'
 import { digest } from './data/digest.ts'
 import { liveSessions } from './data/registry.ts'
+import { startingSessions } from './data/starting.ts'
 import { levelFor, xpOf } from './data/score.ts'
 import { prune, settle } from './data/settle.ts'
 import { stateOf } from './data/state.ts'
@@ -174,7 +175,7 @@ export function collect(codex = false): Session[] {
 	// its background jobs by tty — so Codex sessions do not go through them. They do
 	// go through `disambiguate`, because two sessions called `guildhall` need telling
 	// apart whichever harness they came from.
-	const folded = pairByTty(fold(out, registry))
+	const folded = [...pairByTty(fold(out, registry)), ...waitingToStart(registry, idx)]
 	// Each lead gets the team it spawned. Before the returns below, for the same reason
 	// the ledger save is: the early one is the ordinary room.
 	const teams = teamsByLead(now)
@@ -206,6 +207,55 @@ export function collect(codex = false): Session[] {
 		}
 	})
 	return disambiguate([...folded, ...withLooks])
+}
+
+/**
+ * A row for each Claude process sitting in a cmux tab that has not registered — see
+ * data/starting.ts. Usually that is the folder-trust prompt, and the row is how it gets
+ * answered from away: it has the tab, so the terminal opens on the prompt and ↓ ⏎ answer
+ * it like any other question.
+ *
+ * Only ones with a tab. A row you can do nothing with is noise, and the tab is also the
+ * only thing that makes the terminal and its keys reach the right process.
+ *
+ * Not given a character look (`assignLooks`): adding ids to that ordering would change
+ * every other session's look for the minutes this row exists.
+ */
+function waitingToStart(registry: Registry[], idx: Map<string, string>): Session[] {
+	const known = new Set(registry.map((r) => r.sessionId))
+	const rows: Session[] = []
+	for (const s of startingSessions()) {
+		if (known.has(s.id)) continue
+		const at = tabForTty(s.tty)
+		if (!at) continue
+		const file = idx.get(s.id)
+		const d: Digest = file ? digest(file) : {}
+		const proj = path.basename(s.cwd) || 'claude'
+		rows.push({
+			id: s.id,
+			pid: s.pid,
+			name: proj,
+			proj,
+			cwd: s.cwd,
+			state: 'needs',
+			waitingFor: 'a prompt before it can start',
+			stale: 0,
+			title: d.title || proj,
+			doing: 'waiting to start — open its terminal to see what it is asking',
+			short: 'waiting to start',
+			last: '',
+			ctxUsed: 0,
+			ctxLimit: 200_000,
+			...seatFields(at),
+			toolKind: 'think',
+			turns: d.turns ?? 0,
+			level: levelFor(xpOf(d)),
+			xp: Math.round(xpOf(d)),
+			palette: 0,
+			hueShift: 0,
+		})
+	}
+	return rows
 }
 
 /**
