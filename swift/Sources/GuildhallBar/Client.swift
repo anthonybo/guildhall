@@ -157,6 +157,10 @@ struct Settings {
 /// lagging. The ledgers are now kept on disk (data/ledgercache.ts), and a fresh
 /// process leans on them: ~0.27 cpu-s a run including node's own startup.
 /// `check-perf`'s "fresh-process poll" gate measures this path, not the warm one.
+///
+/// That is still node starting every 5s — measured at ~0.38 cpu-s a run, 7-8% of a
+/// core around the clock. So a running guildhall is now asked first, over a private
+/// socket (LocalSocket), and the fresh process is only the fallback for when none is.
 actor Client {
 	private var settings = Settings.load()
 
@@ -192,7 +196,13 @@ actor Client {
 	/// It also removes the passcode from this path entirely. UsageStore already read
 	/// its half this way, for a related reason written down there: depending on the
 	/// port meant depending on which guildhall happened to be holding it.
+	///
+	/// A guildhall that is already running is asked first, over its socket — see
+	/// LocalSocket. Only when none answers does this start a process of its own.
 	func sessions() async throws -> [Session] {
+		if let data = await LocalSocket.read(), let room = try? JSONDecoder().decode(Payload.self, from: data) {
+			return room.sessions
+		}
 		guard let (node, entry) = Config.tools() else { throw Failure.noCLI }
 		let (status, out) = await Daemon.run(node, [entry, "--sessions"])
 		guard status == 0 else { throw Failure.notRunning }

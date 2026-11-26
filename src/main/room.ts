@@ -9,7 +9,10 @@ import * as awake from '../awake.ts'
 import * as update from '../update.ts'
 import { BUILD } from '../version.ts'
 import { othersNote, withdraw } from '../servers.ts'
-import { BENCH, GUARD, HEADLESS, IMAGES, ONCE, cfg, collect } from './run.ts'
+import { BENCH, DEMO, GUARD, HEADLESS, IMAGES, ONCE, cfg, collect } from './run.ts'
+import * as cfgStore from '../config.ts'
+import { snapshot } from '../serve.ts'
+import { answerLocally } from '../serve/local.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
 import { imageIds, sent } from './images.ts'
 import { adoptDiskSettings, serveError, serveHandover, server, syncServe } from './serving.ts'
@@ -97,10 +100,20 @@ function start() {
  * `--serve` is implied. Starting this and having it serve nothing because a config
  * file said `serve: false` would be a trap.
  */
+/**
+ * Answer the menu bar from this process instead of having it start one — see serve/local.ts.
+ * Exactly what `guildhall --sessions` prints, Codex setting read the same way, so the bar
+ * cannot tell which it got. Never from a demo room: the bar shows the real machine.
+ */
+const answerBar = () => {
+	if (!DEMO) answerLocally(() => snapshot(false, cfgStore.load().codex))
+}
+
 function headless() {
 	const stamp = () => new Date().toLocaleString('sv-SE').slice(0, 19)
 	cfg.serve = true
 	syncServe()
+	answerBar()
 	console.log(`${stamp()}  guildhall headless on ${cfg.host}:${cfg.port} (pid ${process.pid}) — ${BUILD}`)
 	// Named at startup, because this log is the only thing a launchd service can say.
 	// Two servers on different ports never collide, so nothing else notices: each is
@@ -175,6 +188,7 @@ function guard() {
 		}
 	}
 	console.log(`${stamp()}  guildhall guard started (pid ${process.pid})`)
+	answerBar()
 	tick()
 	timers.push(setInterval(tick, 5000))
 	const stop = () => {
@@ -224,6 +238,7 @@ export function main() {
 	// asked once in the background; the header picks it up whenever it arrives
 	update.check(() => draw())
 	syncServe()
+	answerBar()
 	setAlt(true)
 	OUT.write('\x1b[?1049h\x1b[?25l' + (IMAGES ? WATCH_ON : ''))
 	eraseDisplay()

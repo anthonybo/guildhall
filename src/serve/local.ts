@@ -1,0 +1,125 @@
+/**
+ * The room, answered over a private socket to whoever on this machine asks — which is the
+ * menu bar app.
+ *
+ * The menu bar used to read the room by running `guildhall --sessions`, a fresh node
+ * process, every 5 seconds idle and every 2 with its panel open. With the transcript
+ * ledgers kept on disk a run is cheap for what it does, but starting node is not: measured
+ * at ~0.38 cpu-s a run, which is 7-8% of a core around the clock on a machine where
+ * nothing is happening. A guildhall that is already running has `collect()` warm at a few
+ * cpu-ms, so asking it costs about a hundredth of that.
+ *
+ * WHY A UNIX SOCKET AND NOT THE HTTP SERVER. The bar moved off HTTP on purpose: serving the
+ * browser view is a setting that is off by default, and the bar must not depend on a
+ * listener that answers on every interface. A socket file in the config directory, mode
+ * 0600, is reachable only by this user on this machine — the same reach as running
+ * `guildhall --sessions` — and needs no passcode for the same reason.
+ *
+ * THE PROTOCOL IS NOTHING. Connect, and the snapshot is written and the socket closed.
+ * There is no request to parse, so there is nothing for a caller to get wrong or abuse.
+ *
+ * ONE ANSWERER AT A TIME. The room in a terminal and the headless service run side by side,
+ * and either may start first or stop first. Whoever binds the socket answers; the other
+ * checks back every `RETRY` and takes over once the socket is gone or dead (a crash leaves
+ * the file behind, and a connect to it is refused). The bar falls back to `--sessions`
+ * whenever nobody answers, so a gap costs one slow poll, not a blank icon.
+ */
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { configPath } from '../config.ts'
+
+/** Resolved per call, beside config.json, so tests redirect it with GUILDHALL_CONFIG_DIR. */
+export const socketPath = () => path.join(path.dirname(configPath()), 'room.sock')
+
+/** How often a guildhall that is not answering checks whether it should be. A stat and,
+ *  at most, one connect — nothing worth measuring. */
+const RETRY = 30_000
+
+let server: net.Server | null = null
+let retry: NodeJS.Timeout | null = null
+
+/** Whether something is answering at `file` right now. */
+function answering(file: string): Promise<boolean> {
+	return new Promise((done) => {
+		const c = net.connect(file)
+		c.once('connect', () => (c.destroy(), done(true)))
+		c.once('error', () => done(false))
+	})
+}
+
+/** Bind, if nobody else is answering. Resolves to whether this process now answers. */
+async function claim(payload: () => string, file: string): Promise<boolean> {
+	if (server) return true
+	if (fs.existsSync(file)) {
+		if (await answering(file)) return false
+		// Left behind by a process that died without closing it.
+		try {
+			fs.unlinkSync(file)
+		} catch {
+			return false
+		}
+	}
+	const s = net.createServer((c) => {
+		// A snapshot that throws must not take the process down with it; the bar reads an
+		// empty answer as "nobody answered" and falls back.
+		let body = ''
+		try {
+			body = payload()
+		} catch {}
+		c.on('error', () => {})
+		c.end(body)
+	})
+	const ok = await new Promise<boolean>((done) => {
+		s.once('error', () => done(false))
+		s.listen(file, () => done(true))
+	})
+	if (!ok) return false
+	try {
+		fs.chmodSync(file, 0o600)
+	} catch {
+		s.close()
+		return false
+	}
+	server = s
+	return true
+}
+
+/**
+ * Answer on the socket for as long as this process runs, or take over when the one that
+ * does stops. Safe to call more than once.
+ */
+export function answerLocally(payload: () => string, file = socketPath(), every = RETRY) {
+	if (retry) return
+	// One claim at a time: two racing would each see the path free, and the loser's
+	// stale-socket cleanup would delete the winner's.
+	let claiming = false
+	const attempt = () => {
+		if (claiming) return
+		claiming = true
+		claim(payload, file)
+			.catch(() => {})
+			.finally(() => (claiming = false))
+	}
+	attempt()
+	retry = setInterval(() => {
+		if (!server) attempt()
+	}, every)
+	retry.unref()
+	// Synchronous, because 'exit' handlers cannot wait: remove the file only if it is
+	// ours, or a second guildhall would delete the first one's socket on its way out.
+	process.on('exit', () => {
+		if (server) try { fs.unlinkSync(file) } catch {}
+	})
+}
+
+/** For tests: stop answering and forget, without exiting. */
+export async function stopAnswering(file = socketPath()) {
+	if (retry) clearInterval(retry)
+	retry = null
+	const s = server
+	server = null
+	if (!s) return
+	await new Promise<void>((done) => s.close(() => done()))
+	try { fs.unlinkSync(file) } catch {}
+}
