@@ -259,7 +259,6 @@ export async function show() {
 	body.append(list)
 }
 
-/** A red line at the top of the panel saying why something did not start. */
 /** Closed sessions as buttons that reopen them: the first `shown`, the rest behind a tap. */
 function closedList(body: HTMLElement, items: Closed[], shown: number) {
 	const back = document.createElement('ul')
@@ -315,6 +314,7 @@ function closedList(body: HTMLElement, items: Closed[], shown: number) {
 	return back
 }
 
+/** A red line at the top of the panel saying why something did not start. */
 function fail(body: HTMLElement, text: string) {
 	body.querySelectorAll('[data-note]').forEach((n) => n.remove())
 	const n = document.createElement('p')

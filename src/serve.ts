@@ -100,10 +100,13 @@ export function addresses() {
  *
  * `build()`, not the frozen `BUILD`: this process outlives releases, and a browser
  * that reads its version from here must not be told a stale one.
+ *
+ * `held` is the list a long-lived process already polled — see `answerBar` in room.ts —
+ * so answering the menu bar does not run `collect()` a second time.
  */
-export function snapshot(demo = false, codex = false): string {
+export function snapshot(demo = false, codex = false, held?: Session[]): string {
 	return JSON.stringify({
-		sessions: demo ? demoSessions() : collect(codex),
+		sessions: held ?? (demo ? demoSessions() : collect(codex)),
 		at: Date.now(),
 		version: build(),
 		update: available(),

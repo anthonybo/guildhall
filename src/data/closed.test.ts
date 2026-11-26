@@ -46,7 +46,8 @@ function transcript(id: string, cwd: string, first = 'do the thing', ageMs = 0) 
 }
 
 beforeEach(() => {
-	fs.rmSync(PROJ, { recursive: true, force: true })
+	// Every folder, not only PROJ: some tests file transcripts under a directory's own.
+	fs.rmSync(path.dirname(PROJ), { recursive: true, force: true })
 	fs.mkdirSync(PROJ, { recursive: true })
 })
 
@@ -112,25 +113,47 @@ test('a truncated transcript does not throw', () => {
 	assert.equal(one.cwd, dir)
 })
 
-test('a session that moved is offered where it ended up, under the name Claude Code gave it', () => {
-	// As happened: a conversation began in one project and spent a 157MB transcript in
-	// another. The head named the first, so it was listed there under its opening prompt —
-	// a pasted log — and reopening it would have run `claude` in the wrong folder.
-	const from = project('TEST-ONLY-started-here')
-	const to = project('TEST-ONLY-ended-here')
+/** A transcript whose two ends name different directories, filed under `folderFor`'s folder.
+ *  Claude Code names that folder after a directory, every non-alphanumeric made a dash. */
+function twoEnded(from: string, to: string, folderFor: string, title = { early: false }) {
+	const folder = path.join(HOME, '.claude', 'projects', folderFor.replace(/[^a-zA-Z0-9]/g, '-'))
+	fs.mkdirSync(folder, { recursive: true })
 	const filler = JSON.stringify({ type: 'assistant', cwd: from, message: { content: 'x'.repeat(1000) } })
+	const named = JSON.stringify({ type: 'ai-title', aiTitle: 'TEST-ONLY boot loop', sessionId: A })
 	const lines = [
 		JSON.stringify({ type: 'user', cwd: from, message: { content: 'a pasted log nobody would recognize' } }),
+		...(title.early ? [named] : []),
 		// Past the 64KB head, so the two ends genuinely disagree.
 		...Array.from({ length: 100 }, () => filler),
-		JSON.stringify({ type: 'ai-title', aiTitle: 'Picture frame boot loop', sessionId: A }),
+		...(title.early ? [] : [named]),
 		JSON.stringify({ type: 'user', cwd: to, message: { content: 'carry on' } }),
 	]
-	fs.writeFileSync(path.join(PROJ, `${A}.jsonl`), `${lines.join('\n')}\n`)
-	const [one] = closedSessions([])
-	assert.equal(one?.cwd, to, 'listed where it started, not where it is')
-	assert.equal(one?.proj, 'TEST-ONLY-ended-here')
-	assert.equal(one?.title, 'Picture frame boot loop')
+	fs.writeFileSync(path.join(folder, `${A}.jsonl`), `${lines.join('\n')}\n`)
+	return folder
+}
+
+test('a session is reopened in the directory its transcript is filed under, whichever end names it', () => {
+	// `claude --resume` finds a conversation through the current directory's folder. Measured
+	// across 23 transcripts here: the tail's directory named another folder in 6, the head's
+	// in 4 — so neither end alone can be trusted to reopen in the right place.
+	const from = project('TEST-ONLY-started-here')
+	const to = project('TEST-ONLY-ended-here')
+	// Moved: a new file under the new folder, opening with the old history.
+	const moved = twoEnded(from, to, to)
+	let [one] = closedSessions([])
+	assert.equal(one?.cwd, to, 'a moved session reopened where its transcript is not')
+	assert.equal(one?.title, 'TEST-ONLY boot loop', 'listed by its opening prompt, not its title')
+	fs.rmSync(moved, { recursive: true })
+	// Wandered: started here, `cd`'d elsewhere, still filed under where it started.
+	twoEnded(from, to, from)
+	;[one] = closedSessions([])
+	assert.equal(one?.cwd, from, 'a session that cd-ed away reopened where its transcript is not')
+})
+
+test('a title written early in a long session still names it', () => {
+	const from = project('TEST-ONLY-started-here')
+	twoEnded(from, from, from, { early: true })
+	assert.equal(closedSessions([])[0]?.title, 'TEST-ONLY boot loop')
 })
 
 test('a session whose tab is still there says so, and one without a tab does not', () => {
@@ -157,15 +180,14 @@ test('a session still in its tab is offered however many newer ones there are', 
 	assert.equal(got.length, 13, 'twelve newest of the rest, plus it')
 })
 
-test('a new session goes into the project tab Claude used, or a tab with one pane, and never a spare shell beside others', () => {
+test('a new session goes into a project pane Claude used, and never a plain shell that may be yours', () => {
 	const seat = (tab: number, panes: number) => ({ tab, workspace: `TEST-ONLY-ws${tab}`, unread: false, surface: `TEST-ONLY-pane${tab}`, panes: Array.from({ length: panes }, () => ({ surface: 'x', title: 'x' })) })
 	const dir = '/tmp/TEST-ONLY-project'
 	const idle = () => true
 	// A split tab: Claude's old pane and a shell beside it. Claude's pane is the one.
 	assert.equal(paneToStartIn(dir, [{ at: seat(3, 2), dir, tty: 'ttys1', hadClaude: false }, { at: seat(4, 2), dir, tty: 'ttys2', hadClaude: true }], idle)?.tab, 4)
-	// No Claude history: a tab whose only pane is that shell will do.
-	assert.equal(paneToStartIn(dir, [{ at: seat(5, 1), dir, tty: 'ttys3', hadClaude: false }], idle)?.tab, 5)
-	// But not a spare shell in a split tab: that may be yours.
+	// No Claude history, alone in its tab or beside others: a shell you may keep for yourself.
+	assert.equal(paneToStartIn(dir, [{ at: seat(5, 1), dir, tty: 'ttys3', hadClaude: false }], idle), undefined)
 	assert.equal(paneToStartIn(dir, [{ at: seat(6, 2), dir, tty: 'ttys4', hadClaude: false }], idle), undefined)
 	// Busy, or another project: a new tab, as before.
 	assert.equal(paneToStartIn(dir, [{ at: seat(7, 1), dir, tty: 'ttys5', hadClaude: true }], () => false), undefined)

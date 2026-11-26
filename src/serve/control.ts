@@ -34,7 +34,7 @@ import { claim, finish, release } from '../once.ts'
 import { controlAttempt, controlLockedFor, controlReachable } from '../controlauth.ts'
 import { MAX_ASK, ask } from '../ask.ts'
 import { MAX_UPLOAD, readBytes, saveUpload } from '../upload.ts'
-import { askCodex, click, newSessionId, press as pressKey, spawn, startIn, trustNew } from '../control.ts'
+import { askCodex, click, newSessionId, press as pressKey, spawn, startIn, trustNew, typable } from '../control.ts'
 import { paneToStartIn, resumableSeat } from '../data/closed.ts'
 import { createProject } from '../data/projects.ts'
 import { fitOff, fitOn } from '../fit.ts'
@@ -206,8 +206,9 @@ export async function spawnRoute(c: Call) {
 	const created = body.create !== undefined
 	// In a tab that is already there, at an idle shell: the one a closed session left
 	// (resumableSeat), or for a new session the project's own tab (paneToStartIn). Otherwise
-	// a new tab, as before. Never for a folder this request just made — it has no tab.
-	const seat = resume ? resumableSeat(resume) : created ? undefined : paneToStartIn(dir)
+	// a new tab, as before. Never for a folder this request just made — it has no tab — and
+	// never for one that cannot be typed safely, which `spawn` handles without typing.
+	const seat = !typable(dir) ? undefined : resume ? resumableSeat(resume) : created ? undefined : paneToStartIn(dir)
 	let out = seat?.surface ? await startIn({ workspace: seat.workspace, surface: seat.surface }, dir, resume ?? newSessionId(), !!resume) : null
 	// Answered with the tab's workspace, as a spawn is: that is what the browser waits for.
 	if (out?.ok && seat) out = { ok: true, text: seat.workspace }

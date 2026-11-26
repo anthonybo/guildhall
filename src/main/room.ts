@@ -10,7 +10,6 @@ import * as update from '../update.ts'
 import { BUILD } from '../version.ts'
 import { othersNote, withdraw } from '../servers.ts'
 import { BENCH, DEMO, GUARD, HEADLESS, IMAGES, ONCE, cfg, collect } from './run.ts'
-import * as cfgStore from '../config.ts'
 import { snapshot } from '../serve.ts'
 import { answerLocally } from '../serve/local.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
@@ -89,6 +88,16 @@ function start() {
  * minutes, and a guard that quits on an empty room protects nothing.
  */
 /**
+ * Answer the menu bar from this process instead of having it start one — see serve/local.ts.
+ * The same snapshot `guildhall --sessions` prints, built from the sessions this process
+ * already polls rather than a second `collect()` per request: at most one tick old, and
+ * free. Never from a demo room: the bar shows the real machine.
+ */
+const answerBar = () => {
+	if (!DEMO) answerLocally(() => snapshot(false, false, sessions))
+}
+
+/**
  * The browser view as a service. No canvas, no images, no input.
  *
  * Same polling the room does, without the drawing — the stream and every route
@@ -100,14 +109,6 @@ function start() {
  * `--serve` is implied. Starting this and having it serve nothing because a config
  * file said `serve: false` would be a trap.
  */
-/**
- * Answer the menu bar from this process instead of having it start one — see serve/local.ts.
- * Exactly what `guildhall --sessions` prints, Codex setting read the same way, so the bar
- * cannot tell which it got. Never from a demo room: the bar shows the real machine.
- */
-const answerBar = () => {
-	if (!DEMO) answerLocally(() => snapshot(false, cfgStore.load().codex))
-}
 
 function headless() {
 	const stamp = () => new Date().toLocaleString('sv-SE').slice(0, 19)

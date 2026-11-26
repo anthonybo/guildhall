@@ -87,6 +87,10 @@ export function startingSessions(dir = SESS_DIR, now = Date.now()): Starting[] {
 		try {
 			process.kill(pid, 0)
 		} catch {
+			// Forgotten the moment it dies, not when its key goes: keys outlive their
+			// processes, and a remembered answer for a pid the OS hands out again would
+			// bring the row back on someone else's terminal without `ps` being asked.
+			seen.delete(f)
 			continue
 		}
 		let s = seen.get(f)
@@ -120,10 +124,23 @@ export function startingSessions(dir = SESS_DIR, now = Date.now()): Starting[] {
  * live one's is claude and its helpers.
  */
 export function idleShell(tty: string): boolean {
-	if (!/^ttys?\d+$/.test(tty)) return false
-	const fg = sh('ps', ['-t', tty, '-o', 'stat=,comm='])
-		.split('\n')
-		.map((l) => l.trim().split(/\s+/))
-		.filter(([stat]) => stat?.includes('+'))
-	return fg.length > 0 && fg.every(([, comm]) => /^(zsh|bash|fish|sh)$/.test(path.basename(String(comm).replace(/^-/, ''))))
+	return /^ttys?\d+$/.test(tty) && idleTtys().has(tty)
+}
+
+/**
+ * Every terminal whose foreground is a bare shell, from ONE `ps`.
+ *
+ * For callers checking many tabs at once — the closed list asks about every tab a
+ * session left behind, and a `ps` each would stall the server once per tab.
+ */
+export function idleTtys(): Set<string> {
+	const fg = new Map<string, string[]>()
+	for (const line of sh('ps', ['-axo', 'tty=,stat=,comm=']).split('\n')) {
+		const [tty, stat, ...comm] = line.trim().split(/\s+/)
+		if (!tty || tty === '??' || !stat?.includes('+')) continue
+		fg.set(tty, [...(fg.get(tty) ?? []), comm.join(' ')])
+	}
+	const idle = new Set<string>()
+	for (const [tty, comms] of fg) if (comms.every((c) => /^(zsh|bash|fish|sh)$/.test(path.basename(c.replace(/^-/, ''))))) idle.add(tty)
+	return idle
 }

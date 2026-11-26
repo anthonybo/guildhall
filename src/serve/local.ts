@@ -38,6 +38,21 @@ const RETRY = 30_000
 
 let server: net.Server | null = null
 let retry: NodeJS.Timeout | null = null
+/**
+ * The inode of the socket file this process bound. Holding a server does not prove the file
+ * at the path is ours: two processes clearing the same dead socket can each unlink and
+ * bind, and the first is left listening on a file that no longer exists. Comparing inodes
+ * is how each tells whether the path is still its own.
+ */
+let ino = 0
+
+const ours = (file: string) => {
+	try {
+		return ino !== 0 && fs.statSync(file).ino === ino
+	} catch {
+		return false
+	}
+}
 
 /** Whether something is answering at `file` right now. */
 function answering(file: string): Promise<boolean> {
@@ -48,18 +63,23 @@ function answering(file: string): Promise<boolean> {
 	})
 }
 
-/** Bind, if nobody else is answering. Resolves to whether this process now answers. */
+/**
+ * Bind, if nobody else is answering. Resolves to whether this process now answers.
+ *
+ * BOUND AT A PRIVATE PATH, THEN RENAMED INTO PLACE. Node removes whatever file is at a
+ * socket's path when the server closes — measured: a file put there by someone else was
+ * gone after `close()`. Bound at `file` directly, a process letting go would delete the
+ * socket of the one that replaced it. Bound at its own path, closing removes only that
+ * (already renamed away), and replacing a dead socket is one atomic rename rather than an
+ * unlink and a bind that two processes can interleave.
+ */
 async function claim(payload: () => string, file: string): Promise<boolean> {
 	if (server) return true
-	if (fs.existsSync(file)) {
-		if (await answering(file)) return false
-		// Left behind by a process that died without closing it.
-		try {
-			fs.unlinkSync(file)
-		} catch {
-			return false
-		}
-	}
+	if (fs.existsSync(file) && (await answering(file))) return false
+	const own = `${file}.${process.pid}`
+	try {
+		fs.unlinkSync(own)
+	} catch {}
 	const s = net.createServer((c) => {
 		// A snapshot that throws must not take the process down with it; the bar reads an
 		// empty answer as "nobody answered" and falls back.
@@ -72,17 +92,28 @@ async function claim(payload: () => string, file: string): Promise<boolean> {
 	})
 	const ok = await new Promise<boolean>((done) => {
 		s.once('error', () => done(false))
-		s.listen(file, () => done(true))
+		s.listen(own, () => done(true))
 	})
 	if (!ok) return false
 	try {
-		fs.chmodSync(file, 0o600)
+		// Narrowed before it is reachable at the real path, so it is never open wider.
+		fs.chmodSync(own, 0o600)
+		ino = fs.statSync(own).ino
+		fs.renameSync(own, file)
 	} catch {
 		s.close()
+		ino = 0
 		return false
 	}
 	server = s
 	return true
+}
+
+/** Stop listening on a socket whose path now belongs to someone else (or no one). */
+function abandon() {
+	server?.close()
+	server = null
+	ino = 0
 }
 
 /**
@@ -103,13 +134,16 @@ export function answerLocally(payload: () => string, file = socketPath(), every 
 	}
 	attempt()
 	retry = setInterval(() => {
+		// Listening on a file that was replaced or deleted reaches nobody; let go, and
+		// the claim below either defers to whoever has it now or takes the path back.
+		if (server && !ours(file)) abandon()
 		if (!server) attempt()
 	}, every)
 	retry.unref()
 	// Synchronous, because 'exit' handlers cannot wait: remove the file only if it is
 	// ours, or a second guildhall would delete the first one's socket on its way out.
 	process.on('exit', () => {
-		if (server) try { fs.unlinkSync(file) } catch {}
+		if (ours(file)) try { fs.unlinkSync(file) } catch {}
 	})
 }
 
@@ -118,8 +152,10 @@ export async function stopAnswering(file = socketPath()) {
 	if (retry) clearInterval(retry)
 	retry = null
 	const s = server
+	const mine = ours(file)
 	server = null
+	ino = 0
 	if (!s) return
 	await new Promise<void>((done) => s.close(() => done()))
-	try { fs.unlinkSync(file) } catch {}
+	if (mine) try { fs.unlinkSync(file) } catch {}
 }

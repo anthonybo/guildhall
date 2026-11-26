@@ -263,11 +263,19 @@ export async function spawn(dir: string, title = 'new session', resume?: string)
 export async function startIn(pane: Pane, dir: string, id: string, resume: boolean): Promise<Result> {
 	if (!spawnAllowed(dir)) return { ok: false, error: 'not a directory this machine offered' }
 	if (!UUID.test(id)) return { ok: false, error: 'not a session id' }
-	// Single-quoted for the shell, so nothing in a path is interpreted; a path that holds
-	// a quote or a control character is refused rather than escaped.
-	if (/['\u0000-\u001f]/.test(dir)) return { ok: false, error: 'a directory name this cannot type safely' }
-	return rpcAt('terminal.input', pane, { text: `cd '${dir}' && claude ${resume ? '--resume' : '--session-id'} ${id}\r` })
+	if (!typable(dir)) return { ok: false, error: 'a directory name this cannot type safely' }
+	// ^E^U first: to the end of the line, then clear it. An idle shell can still hold a
+	// half-typed command, and without this the `cd` would be appended to it and the
+	// shell would run the two glued together.
+	return rpcAt('terminal.input', pane, { text: `\x05\x15cd '${dir}' && claude ${resume ? '--resume' : '--session-id'} ${id}\r` })
 }
+
+/**
+ * Whether `startIn` can type this directory. Single-quoted for the shell, so nothing in a
+ * path is interpreted; a path holding a quote or a control character is refused rather than
+ * escaped — and the caller opens a new tab for it instead, as it always did.
+ */
+export const typable = (dir: string) => !/['\u0000-\u001f]/.test(dir)
 
 /** A fresh session id, for `startIn` and `spawn` alike. */
 export const newSessionId = () => randomUUID()

@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { type Seat, type Shell, cmuxMap, panesNow, ttyOfSurface } from './cmux.ts'
 import { spawnAllowed } from './projects.ts'
-import { idleShell } from './starting.ts'
+import { idleShell, idleTtys, startingSessions } from './starting.ts'
 import { liveSessions } from './registry.ts'
 import { transcriptIndex } from './transcript.ts'
 
@@ -50,6 +50,12 @@ const HEAD = 64 * 1024
  *  stops being a list you can read. */
 const MAX_AGE = 30 * 24 * 3600 * 1000
 
+/** `f`, run on first use only — so a list with no tab-bound sessions never runs `ps`. */
+const once = <T,>(f: () => T) => {
+	let v: { v: T } | undefined
+	return () => (v ??= { v: f() }).v
+}
+
 /** Cheap identity for a transcript: if neither has moved, the parse is still good. */
 type Cached = { size: number; at: number; head: { cwd: string; title: string } | null }
 const cache = new Map<string, Cached>()
@@ -71,20 +77,21 @@ function sliceOf(file: string, fromEnd = false): string {
 }
 
 /**
- * Where a session ended up, and the title Claude Code gave it — both from the END.
- *
- * The head says where a session STARTED, and a session that moves keeps going under the
- * new directory: measured on one that began in one project and spent a 157MB transcript in
- * another, the head said the first, so it was listed under the wrong project and reopening
- * it would have run `claude` in the wrong folder. Claude Code also writes the session's
- * title (`ai-title`) as it goes, and that is the name you know it by — not the opening
- * prompt, which for that session was a pasted log.
+ * The name Claude Code files a directory's transcripts under: `/Users/x/my.app` is
+ * `-Users-x-my-app`. Measured against every transcript folder on this machine.
  */
-function ending(file: string): { cwd: string; aiTitle: string } {
-	let cwd = ''
+const folderOf = (dir: string) => dir.replace(/[^a-zA-Z0-9]/g, '-')
+
+/**
+ * Every directory a transcript's tail records, newest first, and the title Claude Code
+ * gave it (`ai-title`) — the name you know a session by, not its opening prompt, which can
+ * be a pasted log.
+ */
+function ending(file: string): { cwds: string[]; aiTitle: string } {
+	const cwds: string[] = []
 	let aiTitle = ''
 	const lines = sliceOf(file, true).split('\n')
-	for (let i = lines.length - 1; i >= 0 && !(cwd && aiTitle); i--) {
+	for (let i = lines.length - 1; i >= 0; i--) {
 		// The first line of a tail read starts mid-record; it fails to parse and is skipped.
 		let j: Record<string, unknown>
 		try {
@@ -92,18 +99,30 @@ function ending(file: string): { cwd: string; aiTitle: string } {
 		} catch {
 			continue
 		}
-		if (!cwd && typeof j.cwd === 'string') cwd = j.cwd
+		if (typeof j.cwd === 'string' && !cwds.includes(j.cwd)) cwds.push(j.cwd)
 		if (!aiTitle && j.type === 'ai-title' && typeof j.aiTitle === 'string') aiTitle = j.aiTitle
 	}
-	return { cwd, aiTitle }
+	return { cwds, aiTitle }
 }
 
-/** The directory a session ran in, and what it is called — see `ending` for why the end
- *  wins over the opening lines when it has an answer. */
+/**
+ * The directory to reopen a session in, and what it is called.
+ *
+ * THE DIRECTORY IS THE ONE ITS TRANSCRIPT IS FILED UNDER. `claude --resume` finds a
+ * conversation through the current directory's project folder, so reopening anywhere else
+ * finds nothing. Neither end of the file is reliable on its own — measured across the 23
+ * transcripts here from the last 30 days: the tail's `cwd` named a different folder in 6
+ * (sessions started in `~/projects` that `cd`'d into a project), and the head's in 4 (a
+ * session that moved gets a new file under its new folder, opening with the old history).
+ * So whichever recorded directory matches the folder wins, newest first; failing that, the
+ * opening one, as before.
+ */
 function describe(file: string): { cwd: string; title: string } | null {
 	const end = ending(file)
+	const folder = path.basename(path.dirname(file))
 	let cwd = ''
 	let title = ''
+	let aiTitle = end.aiTitle
 	for (const line of sliceOf(file).split('\n')) {
 		if (!line) continue
 		let j: Record<string, unknown>
@@ -114,6 +133,8 @@ function describe(file: string): { cwd: string; title: string } | null {
 			continue
 		}
 		if (!cwd && typeof j.cwd === 'string') cwd = j.cwd
+		// A long session's title can be written early and scroll out of the tail.
+		if (!aiTitle && j.type === 'ai-title' && typeof j.aiTitle === 'string') aiTitle = j.aiTitle
 		if (!title && j.type === 'user') {
 			const c = (j.message as { content?: unknown } | undefined)?.content
 			const text = typeof c === 'string' ? c : Array.isArray(c) ? ((c.find((x) => (x as { type?: string }).type === 'text') as { text?: string } | undefined)?.text ?? '') : ''
@@ -121,10 +142,10 @@ function describe(file: string): { cwd: string; title: string } | null {
 			// system block is not what the session was about.
 			if (text && !text.startsWith('<') && !text.startsWith('Caveat:')) title = text.replace(/\s+/g, ' ').trim()
 		}
-		if (cwd && title) break
+		if (cwd && title && aiTitle) break
 	}
-	cwd = end.cwd || cwd
-	return cwd ? { cwd, title: end.aiTitle || title } : null
+	cwd = [...end.cwds, cwd].find((d) => folderOf(d) === folder) ?? cwd
+	return cwd ? { cwd, title: aiTitle || title } : null
 }
 
 /**
@@ -140,10 +161,10 @@ function describe(file: string): { cwd: string; title: string } | null {
  * of resuming, never taken from the browser, because the pane could have changed since
  * the list was drawn.
  */
-export function resumableSeat(id: string, seats = cmuxMap()): Seat | undefined {
+export function resumableSeat(id: string, seats = cmuxMap(), idle = idleShell): Seat | undefined {
 	const at = seats.get(id)
 	const tty = at?.surface ? ttyOfSurface(at.surface) : undefined
-	return at && tty && idleShell(tty) ? at : undefined
+	return at && tty && idle(tty) ? at : undefined
 }
 
 /**
@@ -154,14 +175,12 @@ export function resumableSeat(id: string, seats = cmuxMap()): Seat | undefined {
  * at an idle shell in its project. Starting fresh in a new tab beside that one is the same
  * duplication as resuming in a new tab.
  *
- * Which pane, in order: one Claude has run in before, else a tab's only pane. Never just any
- * idle shell in a split tab — that may be the shell you keep beside a session for yourself.
- * Each candidate must be a bare shell right now (`idleShell`).
+ * Only a pane Claude has run in before, and only while it is a bare shell (`idleShell`). A
+ * plain shell tab in the same folder is not one: it may be the one you keep for yourself,
+ * and typing a `claude` command into it would take it over.
  */
 export function paneToStartIn(dir: string, panes: Shell[] = panesNow(), idle = idleShell): Seat | undefined {
-	const here = panes.filter((p) => path.resolve(p.dir) === path.resolve(dir))
-	const pick = here.find((p) => p.hadClaude && idle(p.tty)) ?? here.find((p) => p.at.panes.length <= 1 && idle(p.tty))
-	return pick?.at
+	return panes.find((p) => p.hadClaude && path.resolve(p.dir) === path.resolve(dir) && idle(p.tty))?.at
 }
 
 /**
@@ -171,11 +190,16 @@ export function paneToStartIn(dir: string, panes: Shell[] = panesNow(), idle = i
  * does not pay for the registry twice, and so a test can drive it with no registry at all.
  */
 export function closedSessions(
-	live: Iterable<string> = liveSessions().map((s) => s.sessionId),
+	// A `claude --resume X` stuck on a prompt has not registered, but X is open all the
+	// same — offering it here would start a second process on the same conversation.
+	live: Iterable<string> = [...liveSessions().map((s) => s.sessionId), ...startingSessions().map((s) => s.id)],
 	now = Date.now(),
 	max = 12,
-	// One read of cmux's state for the whole list, not one per transcript.
-	seatOf: (id: string) => Seat | undefined = ((seats) => (id: string) => (seats.has(id) ? resumableSeat(id, seats) : undefined))(cmuxMap()),
+	// One read of cmux's state and one `ps` for the whole list, not one per transcript.
+	seatOf: (id: string) => Seat | undefined = ((seats, idle) => (id: string) => (seats.has(id) ? resumableSeat(id, seats, (t) => idle().has(t)) : undefined))(
+		cmuxMap(),
+		once(idleTtys),
+	),
 ): Closed[] {
 	const running = new Set(live)
 	const out: Closed[] = []

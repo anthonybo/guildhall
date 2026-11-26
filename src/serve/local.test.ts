@@ -34,8 +34,10 @@ test('the socket lives beside config.json and only this user can open it', async
 	const file = socketPath()
 	assert.equal(file, path.join(dir, 'room.sock'))
 	answerLocally(() => '{"sessions":[]}')
-	// Waited for, not read once: the file appears at bind and is narrowed a moment later.
-	await until(() => fs.existsSync(file) && (fs.statSync(file).mode & 0o777) === 0o600)
+	// Read the moment it appears: it is narrowed before it is renamed into place, so there
+	// is no instant at which it is open wider.
+	await until(() => fs.existsSync(file))
+	assert.equal(fs.statSync(file).mode & 0o777, 0o600)
 	assert.equal(await ask(file), '{"sessions":[]}')
 	await stopAnswering()
 	assert.equal(fs.existsSync(file), false)
@@ -60,6 +62,23 @@ test('while another guildhall answers, this one waits, then takes over when it s
 	await new Promise<void>((r) => other.close(() => r()))
 	await until(async () => (await ask(file).catch(() => '')) === 'TEST-ONLY-mine')
 	await stopAnswering()
+})
+
+test('a guildhall whose socket was replaced lets go without deleting the replacement', async () => {
+	const file = socketPath()
+	answerLocally(() => 'TEST-ONLY-mine', file, 50)
+	await until(async () => (await ask(file).catch(() => '')) === 'TEST-ONLY-mine')
+	// What a second guildhall that raced for a dead socket does: bind elsewhere, rename over.
+	const other = net.createServer((c) => c.end('TEST-ONLY-other'))
+	await new Promise<void>((r) => other.listen(`${file}.TEST-ONLY`, r))
+	fs.renameSync(`${file}.TEST-ONLY`, file)
+	await new Promise((r) => setTimeout(r, 300))
+	assert.equal(await ask(file), 'TEST-ONLY-other')
+	await stopAnswering()
+	assert.equal(await ask(file), 'TEST-ONLY-other', 'stopping must not remove a socket that is not ours')
+	await new Promise<void>((r) => other.close(() => r()))
+	// `other` was bound elsewhere and renamed, so closing it left its file at `file`.
+	fs.rmSync(file, { force: true })
 })
 
 test('a snapshot that throws answers empty rather than crashing', async () => {

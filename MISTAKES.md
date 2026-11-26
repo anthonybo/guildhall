@@ -1413,3 +1413,22 @@ the body, leaving list rows in the dimmed margin where the header had been.
 The lesson is the house one: it was reasoned from the code and never measured. Measure
 `#bar`'s `getBoundingClientRect().top` with the page scrolled and the terminal open
 before changing anything here.
+
+## Reopening a closed session in the directory its transcript ENDS in
+
+**Status: wrong, replaced before release.** Committed in b9a57ad, never released.
+
+The + panel listed a session under the directory its transcript's opening lines
+named. One that began in one project and spent a 157MB transcript in another was listed,
+and would have been resumed, under the first.
+
+| What was tried | Why it looked right | What happened |
+|---|---|---|
+| Take the directory from the LAST `cwd` in the transcript instead of the first | The session that prompted it really had ended up in the other project, and its tail said so | `claude --resume` finds a conversation through the CURRENT directory's project folder (`/a/b.c` → `-a-b-c`). Measured across the 23 transcripts from the last 30 days: the tail's `cwd` named a different folder than the file sat in for **6** — sessions started in `~/projects` that `cd`'d into a project, still filed under `~/projects`. Each would have been reopened where its conversation cannot be found. The head was wrong for 4 others: a session that moves gets a new file under the new folder, opening with the old history |
+
+**What works:** neither end. Whichever recorded directory maps to the folder the file is
+in, newest first, then the opening one. The test files a transcript under each folder
+and asserts both directions.
+
+The lesson is the house one: one real case was fixed without counting how many cases
+went the other way. A 20-line script over every transcript answered it.
