@@ -1,0 +1,65 @@
+/**
+ * Typing a session's start into a tab that is already there — only when that pane is
+ * really the one answering, and only names that cannot break out of their quotes.
+ *
+ * A fake cmux records every call and answers as whichever pane a file names, so nothing
+ * here can reach a real terminal.
+ */
+import assert from 'node:assert/strict'
+import test, { beforeEach } from 'node:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-startin-'))
+const log = path.join(dir, 'calls')
+const answers = path.join(dir, 'answers-as')
+const fake = path.join(dir, 'cmux')
+// Appends its arguments, one call per line, and answers as the pane named in `answers`.
+fs.writeFileSync(fake, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nprintf '{"surface_id":"%s"}\\n' "$(cat '${answers}')"\n`, { mode: 0o755 })
+process.env.GUILDHALL_CMUX = fake
+process.env.GUILDHALL_CMUX_TIMEOUT = '60000'
+process.env.GUILDHALL_CONFIG_DIR = dir
+const ROOT = path.join(dir, 'projects')
+process.env.GUILDHALL_PROJECTS = ROOT
+const project = path.join(ROOT, 'TEST-ONLY-project')
+fs.mkdirSync(path.join(project, '.git'), { recursive: true })
+
+const { startIn, typable } = await import('./control.ts')
+
+const WS = '00000000-0000-4000-8000-000000000000'
+const PANE = '11111111-0000-4000-8000-000000000000'
+const ID = '22222222-0000-4000-8000-000000000000'
+const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [])
+
+beforeEach(() => fs.rmSync(log, { force: true }))
+
+test('a pane that is not the one answering gets nothing typed, and says so', async () => {
+	// What a stale pane id looks like: cmux falls back to the focused pane, which answers.
+	fs.writeFileSync(answers, '99999999-0000-4000-8000-000000000000')
+	const r = await startIn({ workspace: WS, surface: PANE }, project, ID, true)
+	assert.equal(r.ok, false)
+	assert.equal(r.typed, false, 'reported as typed, so the caller would not fall back to a new tab')
+	assert.ok(!calls().some((c) => c.includes('terminal.input')), `typed into the wrong pane: ${calls().join(' | ')}`)
+})
+
+test('the right pane gets one line, cleared first, naming the conversation', async () => {
+	fs.writeFileSync(answers, PANE)
+	const r = await startIn({ workspace: WS, surface: PANE }, project, ID, true)
+	assert.equal(r.ok, true)
+	assert.equal(r.typed, true)
+	const input = calls().filter((c) => c.includes('terminal.input'))
+	assert.equal(input.length, 1)
+	// ^E^U, as JSON escapes them, before the command.
+	assert.ok(input[0].includes(String.raw`"\u0005\u0015cd '`), input[0])
+	assert.ok(input[0].includes(`claude --resume ${ID}`), input[0])
+})
+
+test('a directory name that could escape its quotes is not typed', () => {
+	assert.equal(typable('/Users/x/projects/app'), true)
+	assert.equal(typable("/Users/x/Anthony's app"), false)
+	// DEL is a backspace to a line editor: it could erase the opening quote.
+	assert.equal(typable('/Users/x/a\u007f$(touch TEST-ONLY) #'), false)
+	assert.equal(typable('/Users/x/a\u009bb'), false)
+	assert.equal(typable('/Users/x/a\nb'), false)
+})

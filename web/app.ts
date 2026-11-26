@@ -168,7 +168,9 @@ function apply(data: { sessions: Session[]; at: number; version?: string; update
 		// for a server old enough not to answer with a workspace.
 		const fresh = sessions
 			// And by the pane, for a resume into one pane of a tab whose other pane is live.
-			.filter((s) => (awaitingWs ? s.workspace === awaitingWs && (!awaitingPane || s.surface === awaitingPane) : s.cwd === awaitingDir && s.workspace))
+			// Ids compared without case: the server names a new tab from `cmux workspace list`
+			// and a row's tab from cmux's state file, two sources that need not agree on it.
+			.filter((s) => (awaitingWs ? same(s.workspace, awaitingWs) && (!awaitingPane || same(s.surface, awaitingPane)) : s.cwd === awaitingDir && s.workspace))
 			.sort((a, b) => a.stale - b.stale)[0]
 		if (fresh) {
 			awaitingDir = null
@@ -324,6 +326,8 @@ mountTerminal(
 let awaitingDir: string | null = null
 let awaitingWs: string | undefined
 let awaitingPane: string | undefined
+/** Two cmux ids naming the same thing, whatever their case. */
+const same = (a: string | undefined, b: string) => !!a && a.toUpperCase() === b.toUpperCase()
 let awaitingSince = 0
 
 /**

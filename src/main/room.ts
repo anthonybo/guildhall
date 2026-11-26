@@ -10,6 +10,7 @@ import * as update from '../update.ts'
 import { BUILD } from '../version.ts'
 import { othersNote, withdraw } from '../servers.ts'
 import { BENCH, DEMO, GUARD, HEADLESS, IMAGES, ONCE, cfg, collect } from './run.ts'
+import * as cfgStore from '../config.ts'
 import { snapshot } from '../serve.ts'
 import { answerLocally } from '../serve/local.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
@@ -80,21 +81,21 @@ function start() {
 }
 
 /**
- * Headless keep-awake. No canvas, no images, no input — just the poll and the
- * power assertion, logging each transition so it is auditable after the fact.
- *
- * Unlike the room, it does not exit when no sessions are live: a machine with
- * nothing running now is exactly the one that will have something running in ten
- * minutes, and a guard that quits on an empty room protects nothing.
- */
-/**
  * Answer the menu bar from this process instead of having it start one — see serve/local.ts.
- * The same snapshot `guildhall --sessions` prints, built from the sessions this process
- * already polls rather than a second `collect()` per request: at most one tick old, and
- * free. Never from a demo room: the bar shows the real machine.
+ * Never from a demo room: the bar shows the real machine.
+ *
+ * Exactly what `guildhall --sessions` would print, so the bar cannot tell which answered.
+ * That reads the Codex setting from disk, and this process may hold another one — a room
+ * started with `--codex`/`--no-codex`, or `--guard`, which never re-reads its settings.
+ * When the two agree, the sessions this process already polled are served (at most one
+ * tick old, and free); when they do not, a fresh collect with the saved setting.
  */
 const answerBar = () => {
-	if (!DEMO) answerLocally(() => snapshot(false, false, sessions))
+	if (DEMO) return
+	answerLocally(() => {
+		const codex = cfgStore.load().codex
+		return snapshot(false, codex, codex === cfg.codex ? sessions : undefined)
+	})
 }
 
 /**
@@ -173,6 +174,14 @@ function headless() {
 	process.on('SIGTERM', stop)
 }
 
+/**
+ * Headless keep-awake. No canvas, no images, no input — just the poll and the
+ * power assertion, logging each transition so it is auditable after the fact.
+ *
+ * Unlike the room, it does not exit when no sessions are live: a machine with
+ * nothing running now is exactly the one that will have something running in ten
+ * minutes, and a guard that quits on an empty room protects nothing.
+ */
 function guard() {
 	// local time, not ISO/UTC: this log is read by a person on this machine, and a
 	// timestamp seven hours off their clock is worse than none

@@ -260,22 +260,31 @@ export async function spawn(dir: string, title = 'new session', resume?: string)
  * The `cd` is because `claude --resume` looks the conversation up under the CURRENT
  * directory's project, and the tab's shell may have wandered since.
  */
-export async function startIn(pane: Pane, dir: string, id: string, resume: boolean): Promise<Result> {
-	if (!spawnAllowed(dir)) return { ok: false, error: 'not a directory this machine offered' }
-	if (!UUID.test(id)) return { ok: false, error: 'not a session id' }
-	if (!typable(dir)) return { ok: false, error: 'a directory name this cannot type safely' }
+export async function startIn(pane: Pane, dir: string, id: string, resume: boolean): Promise<Result & { typed: boolean }> {
+	if (!spawnAllowed(dir)) return { ok: false, error: 'not a directory this machine offered', typed: false }
+	if (!UUID.test(id)) return { ok: false, error: 'not a session id', typed: false }
+	if (!typable(dir)) return { ok: false, error: 'a directory name this cannot type safely', typed: false }
+	// Asked BEFORE typing whether this pane is still there. `rpcAt` checks which pane
+	// answered only after the call, and for `terminal.input` that is after the keys went
+	// in: a pane id gone stale since cmux last wrote its state falls back to the FOCUSED
+	// pane, which may be a live session or whatever you are typing into. A read is harmless
+	// wherever it lands, and refuses the same way.
+	const there = await rpcAt('terminal.replay', pane)
+	if (!there.ok) return { ...there, typed: false }
 	// ^E^U first: to the end of the line, then clear it. An idle shell can still hold a
 	// half-typed command, and without this the `cd` would be appended to it and the
 	// shell would run the two glued together.
-	return rpcAt('terminal.input', pane, { text: `\x05\x15cd '${dir}' && claude ${resume ? '--resume' : '--session-id'} ${id}\r` })
+	return { ...(await rpcAt('terminal.input', pane, { text: `\x05\x15cd '${dir}' && claude ${resume ? '--resume' : '--session-id'} ${id}\r` })), typed: true }
 }
 
 /**
  * Whether `startIn` can type this directory. Single-quoted for the shell, so nothing in a
- * path is interpreted; a path holding a quote or a control character is refused rather than
- * escaped — and the caller opens a new tab for it instead, as it always did.
+ * path is interpreted; a path holding a quote or any non-printing character is refused
+ * rather than escaped — and the caller opens a new tab for it instead, as it always did.
+ * DEL and the C1 range count: a line editor takes DEL as backspace, which could erase the
+ * opening quote and leave the rest of the name to the shell.
  */
-export const typable = (dir: string) => !/['\u0000-\u001f]/.test(dir)
+export const typable = (dir: string) => !/['\u0000-\u001f\u007f-\u009f]/.test(dir)
 
 /** A fresh session id, for `startIn` and `spawn` alike. */
 export const newSessionId = () => randomUUID()

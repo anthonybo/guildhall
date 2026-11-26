@@ -34,8 +34,10 @@ import { claim, finish, release } from '../once.ts'
 import { controlAttempt, controlLockedFor, controlReachable } from '../controlauth.ts'
 import { MAX_ASK, ask } from '../ask.ts'
 import { MAX_UPLOAD, readBytes, saveUpload } from '../upload.ts'
-import { askCodex, click, newSessionId, press as pressKey, spawn, startIn, trustNew, typable } from '../control.ts'
+import { type Result, askCodex, click, newSessionId, press as pressKey, spawn, startIn, trustNew, typable } from '../control.ts'
 import { paneToStartIn, resumableSeat } from '../data/closed.ts'
+import { liveSessions } from '../data/registry.ts'
+import { startingSessions } from '../data/starting.ts'
 import { createProject } from '../data/projects.ts'
 import { fitOff, fitOn } from '../fit.ts'
 import { type Call, MIME, cmuxRefusal, readBody, send } from './http.ts'
@@ -198,10 +200,13 @@ export async function spawnRoute(c: Call) {
 	 *
 	 * The same endpoint and the same gate, because it is the same act: a process
 	 * started in a directory this machine offered. What it is NOT is a second writer
-	 * on a live conversation — a session with a process attached is not in the closed
-	 * list, so the id can only ever name one nothing is holding.
+	 * on a live conversation — and the browser's list cannot promise that, since it may
+	 * be minutes old, two browsers may be open, or a tap may land twice. So it is asked
+	 * again here: refused while a process holds the conversation, registered or still
+	 * starting, or while one this server started is on its way up.
 	 */
 	const resume = body.resume ? String(body.resume) : undefined
+	if (resume && stillOpen(resume)) return send(res, 409, MIME['.json'], '{"error":"that session is already open, or opening"}')
 	const dir = String(body.dir ?? '')
 	const created = body.create !== undefined
 	// In a tab that is already there, at an idle shell: the one a closed session left
@@ -209,18 +214,37 @@ export async function spawnRoute(c: Call) {
 	// a new tab, as before. Never for a folder this request just made — it has no tab — and
 	// never for one that cannot be typed safely, which `spawn` handles without typing.
 	const seat = !typable(dir) ? undefined : resume ? resumableSeat(resume) : created ? undefined : paneToStartIn(dir)
-	let out = seat?.surface ? await startIn({ workspace: seat.workspace, surface: seat.surface }, dir, resume ?? newSessionId(), !!resume) : null
+	const typed = seat?.surface ? await startIn({ workspace: seat.workspace, surface: seat.surface }, dir, resume ?? newSessionId(), !!resume) : null
 	// Answered with the tab's workspace, as a spawn is: that is what the browser waits for.
-	if (out?.ok && seat) out = { ok: true, text: seat.workspace }
-	out ??= await spawn(dir, created ? path.basename(dir) : resume ? 'reopened' : 'new session', resume)
+	// Nothing typed — the pane was not there any more — is a new tab, as if none had been
+	// found. Typed and failed is an error: the keys may have landed, so do not start a second.
+	const inTab = typed?.ok ? seat : undefined
+	const out: Result = inTab ? { ok: true, text: inTab.workspace } : typed?.typed ? typed : await spawn(dir, created ? path.basename(dir) : resume ? 'reopened' : 'new session', resume)
+	if (out.ok && resume) reopening.set(resume, Date.now())
 	// Not awaited: the trust prompt arrives half a minute later, long after this
 	// reply. Only for a folder this request just made — see trustNew.
 	if (out.ok && created) void trustNew(out.text)
 	// Announced on the machine's own screen like a send. Starting a session
 	// remotely is possible; doing it unseen is not.
-	const where = seat ? ` in tab ${seat.tab}` : ''
+	const where = inTab ? ` in tab ${inTab.tab}` : ''
 	opts.onSend?.(path.basename(dir), created ? 'started a new project' : resume ? `reopened a closed session${where}` : `started a new session${where}`, out.ok)
-	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true, workspace: out.text, surface: seat?.surface, dir } : { error: out.error }))
+	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true, workspace: out.text, surface: inTab?.surface, dir } : { error: out.error }))
+}
+
+/**
+ * Conversations this server reopened, and when — until they show up as running.
+ *
+ * A reopened `claude` is invisible for a while: it writes nothing for ~22s, and a folder
+ * prompt can hold it unregistered far longer. A second request in that gap passes every
+ * other check and starts a second process on the same conversation.
+ */
+const reopening = new Map<string, number>()
+const REOPENING = 2 * 60_000
+
+function stillOpen(id: string) {
+	const now = Date.now()
+	for (const [k, at] of reopening) if (now - at > REOPENING) reopening.delete(k)
+	return reopening.has(id) || liveSessions().some((s) => s.sessionId === id) || startingSessions().some((s) => s.id === id)
 }
 
 /**

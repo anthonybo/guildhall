@@ -163,6 +163,8 @@ struct Settings {
 /// socket (LocalSocket), and the fresh process is only the fallback for when none is.
 actor Client {
 	private var settings = Settings.load()
+	/// Whether the last socket answer failed to decode — so the failure is logged once.
+	private var undecodable = false
 
 	/// Re-read the config, in case the port moved while this was running.
 	func reload() { settings = Settings.load() }
@@ -200,8 +202,20 @@ actor Client {
 	/// A guildhall that is already running is asked first, over its socket — see
 	/// LocalSocket. Only when none answers does this start a process of its own.
 	func sessions() async throws -> [Session] {
-		if let data = await LocalSocket.read(), let room = try? JSONDecoder().decode(Payload.self, from: data) {
-			return room.sessions
+		if let data = await LocalSocket.read() {
+			do {
+				let room = try JSONDecoder().decode(Payload.self, from: data)
+				undecodable = false
+				return room.sessions
+			} catch {
+				// An answer this build cannot read — a guildhall of another version — would
+				// otherwise send every poll to the slow path with nothing to say why. Said
+				// once per run of failures, to the same log as the rest of the app.
+				if !undecodable {
+					FileHandle.standardError.write("socket answer unreadable, using --sessions: \(error)\n".data(using: .utf8)!)
+				}
+				undecodable = true
+			}
 		}
 		guard let (node, entry) = Config.tools() else { throw Failure.noCLI }
 		let (status, out) = await Daemon.run(node, [entry, "--sessions"])

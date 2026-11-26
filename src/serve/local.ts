@@ -76,7 +76,10 @@ function answering(file: string): Promise<boolean> {
 async function claim(payload: () => string, file: string): Promise<boolean> {
 	if (server) return true
 	if (fs.existsSync(file) && (await answering(file))) return false
-	const own = `${file}.${process.pid}`
+	// In the same directory, so the rename stays on one filesystem, and SHORTER than
+	// `room.sock`: a unix socket path is capped at 104 bytes, and `room.sock.<pid>` made a
+	// config directory that fit the real name fail to bind at all — measured at 99-103.
+	const own = path.join(path.dirname(file), `.${process.pid}`)
 	try {
 		fs.unlinkSync(own)
 	} catch {}
@@ -95,6 +98,12 @@ async function claim(payload: () => string, file: string): Promise<boolean> {
 		s.listen(own, () => done(true))
 	})
 	if (!ok) return false
+	// For the life of the server, not once: a second unhandled 'error' (an accept that
+	// hits the fd limit) would take down the whole process, headless service included.
+	// Letting go is enough — the retry claims again or defers.
+	s.on('error', () => {
+		if (server === s) abandon()
+	})
 	try {
 		// Narrowed before it is reachable at the real path, so it is never open wider.
 		fs.chmodSync(own, 0o600)
