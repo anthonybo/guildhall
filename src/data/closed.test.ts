@@ -15,10 +15,12 @@ const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-closed-'))
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-closed-root-'))
 process.env.GUILDHALL_HOME = HOME
 process.env.GUILDHALL_PROJECTS = ROOT
+// No cmux here: the default tab lookup must not read the real machine's tabs.
+process.env.GUILDHALL_CMUX_STATE = path.join(HOME, 'TEST-ONLY-no-cmux.json')
 
 // Imported AFTER the environment is set: paths.ts reads it once, at load. Same shape as
 // commands.test.ts, and the reason that file uses a dynamic import too.
-const { closedSessions } = await import('./closed.ts')
+const { closedSessions, paneToStartIn } = await import('./closed.ts')
 
 const PROJ = path.join(HOME, '.claude', 'projects', 'TEST-ONLY-slug')
 const A = 'aaaaaaaa-1111-2222-3333-444444444444'
@@ -108,4 +110,64 @@ test('a truncated transcript does not throw', () => {
 	const [one] = closedSessions([])
 	assert.ok(one, 'a truncated tail lost the whole session')
 	assert.equal(one.cwd, dir)
+})
+
+test('a session that moved is offered where it ended up, under the name Claude Code gave it', () => {
+	// As happened: a conversation began in one project and spent a 157MB transcript in
+	// another. The head named the first, so it was listed there under its opening prompt —
+	// a pasted log — and reopening it would have run `claude` in the wrong folder.
+	const from = project('TEST-ONLY-started-here')
+	const to = project('TEST-ONLY-ended-here')
+	const filler = JSON.stringify({ type: 'assistant', cwd: from, message: { content: 'x'.repeat(1000) } })
+	const lines = [
+		JSON.stringify({ type: 'user', cwd: from, message: { content: 'a pasted log nobody would recognize' } }),
+		// Past the 64KB head, so the two ends genuinely disagree.
+		...Array.from({ length: 100 }, () => filler),
+		JSON.stringify({ type: 'ai-title', aiTitle: 'Picture frame boot loop', sessionId: A }),
+		JSON.stringify({ type: 'user', cwd: to, message: { content: 'carry on' } }),
+	]
+	fs.writeFileSync(path.join(PROJ, `${A}.jsonl`), `${lines.join('\n')}\n`)
+	const [one] = closedSessions([])
+	assert.equal(one?.cwd, to, 'listed where it started, not where it is')
+	assert.equal(one?.proj, 'TEST-ONLY-ended-here')
+	assert.equal(one?.title, 'Picture frame boot loop')
+})
+
+test('a session whose tab is still there says so, and one without a tab does not', () => {
+	const dir = project('orchard')
+	transcript(A, dir)
+	transcript(B, dir)
+	const seat = { tab: 15, workspace: 'TEST-ONLY-ws', unread: false, surface: 'TEST-ONLY-pane', panes: [] }
+	const got = closedSessions([], Date.now(), 12, (id) => (id === A ? seat : undefined))
+	assert.equal(got.find((c) => c.id === A)?.tab, 15)
+	assert.equal(got.find((c) => c.id === B)?.tab, undefined)
+})
+
+test('a session still in its tab is offered however many newer ones there are', () => {
+	// The tab check ran on the newest twelve only, so a week-old session sitting in a tab
+	// you can see in cmux was not offered at all.
+	const dir = project('orchard')
+	const ids = Array.from({ length: 14 }, (_, i) => `${String(i).padStart(8, '0')}-1111-2222-3333-444444444444`)
+	ids.forEach((id, i) => transcript(id, dir, `session ${i}`, (i + 1) * 3600 * 1000))
+	const oldest = ids[13]
+	const seat = { tab: 15, workspace: 'TEST-ONLY-ws', unread: false, surface: 'TEST-ONLY-pane', panes: [] }
+	const got = closedSessions([], Date.now(), 12, (id) => (id === oldest ? seat : undefined))
+	assert.equal(got[0]?.id, oldest, 'the one in its tab comes first')
+	assert.equal(got[0]?.tab, 15)
+	assert.equal(got.length, 13, 'twelve newest of the rest, plus it')
+})
+
+test('a new session goes into the project tab Claude used, or a tab with one pane, and never a spare shell beside others', () => {
+	const seat = (tab: number, panes: number) => ({ tab, workspace: `TEST-ONLY-ws${tab}`, unread: false, surface: `TEST-ONLY-pane${tab}`, panes: Array.from({ length: panes }, () => ({ surface: 'x', title: 'x' })) })
+	const dir = '/tmp/TEST-ONLY-project'
+	const idle = () => true
+	// A split tab: Claude's old pane and a shell beside it. Claude's pane is the one.
+	assert.equal(paneToStartIn(dir, [{ at: seat(3, 2), dir, tty: 'ttys1', hadClaude: false }, { at: seat(4, 2), dir, tty: 'ttys2', hadClaude: true }], idle)?.tab, 4)
+	// No Claude history: a tab whose only pane is that shell will do.
+	assert.equal(paneToStartIn(dir, [{ at: seat(5, 1), dir, tty: 'ttys3', hadClaude: false }], idle)?.tab, 5)
+	// But not a spare shell in a split tab: that may be yours.
+	assert.equal(paneToStartIn(dir, [{ at: seat(6, 2), dir, tty: 'ttys4', hadClaude: false }], idle), undefined)
+	// Busy, or another project: a new tab, as before.
+	assert.equal(paneToStartIn(dir, [{ at: seat(7, 1), dir, tty: 'ttys5', hadClaude: true }], () => false), undefined)
+	assert.equal(paneToStartIn(dir, [{ at: seat(8, 1), dir: '/tmp/TEST-ONLY-other', tty: 'ttys6', hadClaude: true }], idle), undefined)
 })

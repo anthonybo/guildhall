@@ -163,7 +163,13 @@ function apply(data: { sessions: Session[]; at: number; version?: string; update
 		// such session, or it is not in a cmux tab" and the panel opens blank on an
 		// error. Wait for one that can actually be opened — that is what the timeout
 		// below is for.
-		const fresh = sessions.filter((s) => s.cwd === awaitingDir && s.workspace).sort((a, b) => a.stale - b.stale)[0]
+		// By the exact tab when the server named one: a resume goes back into a tab that
+		// already exists, and seven sessions can share a directory. The directory is only
+		// for a server old enough not to answer with a workspace.
+		const fresh = sessions
+			// And by the pane, for a resume into one pane of a tab whose other pane is live.
+			.filter((s) => (awaitingWs ? s.workspace === awaitingWs && (!awaitingPane || s.surface === awaitingPane) : s.cwd === awaitingDir && s.workspace))
+			.sort((a, b) => a.stale - b.stale)[0]
 		if (fresh) {
 			awaitingDir = null
 			// Over everything, as asked for. A drawer reopened while this waited closes
@@ -176,7 +182,7 @@ function apply(data: { sessions: Session[]; at: number; version?: string; update
 			const where = awaitingDir
 			awaitingDir = null
 			offlineEl.hidden = false
-			offlineEl.textContent = `The session in ${where} has not come up. Some projects open a trust prompt on first run, and that has to be answered at the machine.`
+			offlineEl.textContent = `The session in ${where} has not come up, and is not waiting on a prompt either. Look at its tab in cmux.`
 		}
 	}
 	showRoom()
@@ -316,6 +322,8 @@ mountTerminal(
  * project, type the idea" rather than "tap, wait, hunt for the new row".
  */
 let awaitingDir: string | null = null
+let awaitingWs: string | undefined
+let awaitingPane: string | undefined
 let awaitingSince = 0
 
 /**
@@ -323,16 +331,18 @@ let awaitingSince = 0
  *
  * `claude` takes 25-30 seconds to draw its first screen, and the row only exists
  * once it has registered — so anything shorter reports a failure that has not
- * happened yet. 75 seconds is comfortably past that on a slow start, and a
- * session that has not appeared by then is not coming: the usual reason is a
- * trust prompt, which has to be answered at the machine and which guildhall
- * refuses to answer remotely by design.
+ * happened yet. 75 seconds is comfortably past that on a slow start. A session
+ * stuck on a prompt (the folder-trust one, usually) no longer counts as not
+ * coming: it shows as a row waiting to start (data/starting.ts) and its terminal
+ * opens here, on the prompt, so it can be answered from away.
  */
 const SPAWN_WAIT = 75_000
 
 const newBtn = $<HTMLButtonElement>('#newbtn')
-mountNewSession($<HTMLElement>('#newsession'), (dir) => {
+mountNewSession($<HTMLElement>('#newsession'), (dir, workspace, surface) => {
 	awaitingDir = dir
+	awaitingWs = workspace
+	awaitingPane = surface
 	awaitingSince = Date.now()
 })
 newBtn.addEventListener('click', () => showNewSession())

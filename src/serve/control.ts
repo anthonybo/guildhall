@@ -22,7 +22,10 @@
  *  - loopback or a tailnet only, never a plain LAN, whatever the config says
  *  - a separate password from the view passcode, scrypt-hashed, throttled
  *  - four keys and no more: up, down, enter, escape. No text, no letters, nothing
- *    that could type a command into a shell sitting at a prompt
+ *    that could type a command into a shell sitting at a prompt. The one command
+ *    guildhall ever types into a shell is its own `cd <offered dir> && claude
+ *    --resume|--session-id <uuid>`, built server-side, into a tab whose foreground
+ *    is a bare shell — see `startIn`
  *  - every press is announced on the machine's own screen, so acting here
  *    remotely is possible and doing it unseen is not
  */
@@ -31,7 +34,8 @@ import { claim, finish, release } from '../once.ts'
 import { controlAttempt, controlLockedFor, controlReachable } from '../controlauth.ts'
 import { MAX_ASK, ask } from '../ask.ts'
 import { MAX_UPLOAD, readBytes, saveUpload } from '../upload.ts'
-import { askCodex, click, press as pressKey, spawn, trustNew } from '../control.ts'
+import { askCodex, click, newSessionId, press as pressKey, spawn, startIn, trustNew } from '../control.ts'
+import { paneToStartIn, resumableSeat } from '../data/closed.ts'
 import { createProject } from '../data/projects.ts'
 import { fitOff, fitOn } from '../fit.ts'
 import { type Call, MIME, cmuxRefusal, readBody, send } from './http.ts'
@@ -200,14 +204,22 @@ export async function spawnRoute(c: Call) {
 	const resume = body.resume ? String(body.resume) : undefined
 	const dir = String(body.dir ?? '')
 	const created = body.create !== undefined
-	const out = await spawn(dir, created ? path.basename(dir) : resume ? 'reopened' : 'new session', resume)
+	// In a tab that is already there, at an idle shell: the one a closed session left
+	// (resumableSeat), or for a new session the project's own tab (paneToStartIn). Otherwise
+	// a new tab, as before. Never for a folder this request just made — it has no tab.
+	const seat = resume ? resumableSeat(resume) : created ? undefined : paneToStartIn(dir)
+	let out = seat?.surface ? await startIn({ workspace: seat.workspace, surface: seat.surface }, dir, resume ?? newSessionId(), !!resume) : null
+	// Answered with the tab's workspace, as a spawn is: that is what the browser waits for.
+	if (out?.ok && seat) out = { ok: true, text: seat.workspace }
+	out ??= await spawn(dir, created ? path.basename(dir) : resume ? 'reopened' : 'new session', resume)
 	// Not awaited: the trust prompt arrives half a minute later, long after this
 	// reply. Only for a folder this request just made — see trustNew.
 	if (out.ok && created) void trustNew(out.text)
 	// Announced on the machine's own screen like a send. Starting a session
 	// remotely is possible; doing it unseen is not.
-	opts.onSend?.(path.basename(dir), created ? 'started a new project' : resume ? 'reopened a closed session' : 'started a new session', out.ok)
-	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true, workspace: out.text, dir } : { error: out.error }))
+	const where = seat ? ` in tab ${seat.tab}` : ''
+	opts.onSend?.(path.basename(dir), created ? 'started a new project' : resume ? `reopened a closed session${where}` : `started a new session${where}`, out.ok)
+	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true, workspace: out.text, surface: seat?.surface, dir } : { error: out.error }))
 }
 
 /**

@@ -53,6 +53,8 @@ export function cmuxMap() {
 	// Measured on the headless server after 71 hours: 1,950,036 entries holding 977MB of
 	// a 1,007MB heap, the Mac in swap, and the terminal app the same at 1.4GB.
 	const ttys = new Map<string, Seat>()
+	const devs = new Map<string, string>()
+	const shells: Shell[] = []
 	const loose: { dir: string; at: Seat }[] = []
 	for (const win of st.windows ?? []) {
 		;(win.tabManager?.workspaces ?? []).forEach((ws: any, i: number) => {
@@ -71,6 +73,14 @@ export function cmuxMap() {
 				if (pn.ttyName) {
 					ttys.set(String(pn.ttyName), at)
 					ttys.set(String(pn.ttyName).replace(/^\/dev\//, ''), at)
+					if (at.surface) devs.set(at.surface, String(pn.ttyName).replace(/^\/dev\//, ''))
+					if (at.surface && pn.directory)
+						shells.push({
+							at,
+							dir: String(pn.directory),
+							tty: String(pn.ttyName).replace(/^\/dev\//, ''),
+							hadClaude: [pn.terminal?.agent?.kind, pn.terminal?.resumeBinding?.kind].includes('claude'),
+						})
 				}
 				const t = pn.terminal
 				// `terminal.agent` is not the panel's identity, it is its *attachment*:
@@ -104,8 +114,24 @@ export function cmuxMap() {
 		})
 	}
 	byTty = ttys
+	ttyBySurface = devs
+	paneList = shells
 	free = loose
 	return m
+}
+
+/** Pane → its terminal device (`ttysNNN`), from the last read. The other direction from
+ *  `tabForTty`: given a tab a closed session left behind, what is running in it now. */
+let ttyBySurface = new Map<string, string>()
+export const ttyOfSurface = (surface: string) => ttyBySurface.get(surface)
+
+/** A terminal pane, where its shell is, and whether Claude has run in it — for putting a new
+ *  session into a project's existing tab. See `paneToStartIn`. */
+export type Shell = { at: Seat; dir: string; tty: string; hadClaude: boolean }
+let paneList: Shell[] = []
+export function panesNow() {
+	cmuxMap()
+	return paneList.slice()
 }
 
 /**

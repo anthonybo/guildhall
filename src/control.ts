@@ -22,6 +22,7 @@
  *    Only the UUID from the session map is accepted.
  */
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { runCmux } from './cmuxreach.ts'
 import { existsSync } from 'node:fs'
 import { spawnAllowed } from './data/projects.ts'
@@ -224,7 +225,10 @@ export async function spawn(dir: string, title = 'new session', resume?: string)
 	// starting an empty one. This is the whole difference between "open a session" and
 	// "open THAT session", and it is why closing one on the machine no longer means losing
 	// your way back to it from a phone.
-	const cmd = resume ? `claude --resume ${resume}` : 'claude'
+	// A new session is given its id up front (`--session-id`), so the row it shows as while
+	// it waits on a prompt (data/starting.ts) and the row it becomes once registered are the
+	// same session — the terminal opened on one does not lose its target to the other.
+	const cmd = resume ? `claude --resume ${resume}` : `claude --session-id ${newSessionId()}`
 	const made = await run(['workspace', 'create', '--name', name, '--cwd', dir, '--command', cmd, '--focus', 'false'])
 	if (!made.ok) return made
 	// Remember the exact tab, so the session that appears in this directory half a
@@ -242,6 +246,31 @@ export async function spawn(dir: string, title = 'new session', resume?: string)
 	// mid-conversation, ready to receive a message meant for a new one.
 	return { ok: true, text: uuid }
 }
+
+/**
+ * Start a session in a tab that already exists — resuming a closed one in the tab it left
+ * behind, or a new one in the project's own tab — instead of making another tab.
+ *
+ * The one place guildhall types a command into a shell, so it is a single command built
+ * here, never text from the browser: a `cd` to a directory `spawnAllowed` offers, then
+ * `claude --resume` or `--session-id` with an id that must be a UUID. The caller has just
+ * checked that the pane's foreground is a bare shell (`resumableSeat`, `paneToStartIn`),
+ * which is what keeps the keystrokes from landing in an editor or a build.
+ *
+ * The `cd` is because `claude --resume` looks the conversation up under the CURRENT
+ * directory's project, and the tab's shell may have wandered since.
+ */
+export async function startIn(pane: Pane, dir: string, id: string, resume: boolean): Promise<Result> {
+	if (!spawnAllowed(dir)) return { ok: false, error: 'not a directory this machine offered' }
+	if (!UUID.test(id)) return { ok: false, error: 'not a session id' }
+	// Single-quoted for the shell, so nothing in a path is interpreted; a path that holds
+	// a quote or a control character is refused rather than escaped.
+	if (/['\u0000-\u001f]/.test(dir)) return { ok: false, error: 'a directory name this cannot type safely' }
+	return rpcAt('terminal.input', pane, { text: `cd '${dir}' && claude ${resume ? '--resume' : '--session-id'} ${id}\r` })
+}
+
+/** A fresh session id, for `startIn` and `spawn` alike. */
+export const newSessionId = () => randomUUID()
 
 /**
  * Say yes to "Is this a project you created or one you trust?" — ONLY for a folder

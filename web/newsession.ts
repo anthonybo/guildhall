@@ -23,7 +23,7 @@ const token = () => sessionStorage.getItem(KEY) ?? ''
 
 type Project = { dir: string; label: string; live: boolean }
 /** A session with a transcript and no process — see src/data/closed.ts. */
-type Closed = { id: string; cwd: string; proj: string; at: number; title: string }
+type Closed = { id: string; cwd: string; proj: string; at: number; title: string; tab?: number }
 
 /** "3m", "4h", "6d" — the same shape the table uses, so one glance reads the same way. */
 function ago(ms: number): string {
@@ -35,10 +35,10 @@ function ago(ms: number): string {
 }
 
 let el: HTMLElement
-let onPick: (dir: string) => void = () => {}
+let onPick: (dir: string, workspace?: string, surface?: string) => void = () => {}
 let open = false
 
-export function mountNewSession(host: HTMLElement, picked: (dir: string) => void) {
+export function mountNewSession(host: HTMLElement, picked: (dir: string, workspace?: string, surface?: string) => void) {
 	el = host
 	onPick = picked
 	// A terminal opening — from the keyboard, or a session started here coming up — goes
@@ -209,10 +209,17 @@ export async function show() {
 	body.append(newProject(body))
 	if (closedWhy) say(body, closedWhy, 'text-gold')
 
-	if (closed.length) {
-		say(body, 'Reopen one you closed. It picks up the same conversation, where it left off.')
-		const back = document.createElement('ul')
-		back.className = 'm-0 list-none p-0'
+	// The ones still sitting in a cmux tab first, all of them: you can see those tabs on the
+	// Mac, so a list that left one out read as guildhall having lost it. The server puts
+	// them first and does not cap them — see closedSessions.
+	const inTab = closed.filter((c) => c.tab)
+	const gone = closed.filter((c) => !c.tab)
+	if (inTab.length) {
+		say(body, 'Still in their cmux tabs. Reopen one right where it was, same conversation.')
+		body.append(closedList(body, inTab, inTab.length))
+	}
+	if (gone.length) {
+		say(body, inTab.length ? 'Or one whose tab is gone, in a new tab.' : 'Reopen one you closed. It picks up the same conversation, where it left off.')
 		/**
 		 * The most recent few, and the rest behind a tap.
 		 *
@@ -220,48 +227,7 @@ export async function show() {
 		 * them filled a phone screen, and the projects to start in sat below the fold. That
 		 * was reported as "it only has resume": starting something new looked missing.
 		 */
-		const SHOWN = 3
-		const rest: HTMLLIElement[] = []
-		for (const [i, c] of closed.entries()) {
-			const li = document.createElement('li')
-			const b = document.createElement('button')
-			b.type = 'button'
-			b.className = 'flex min-h-12 w-full cursor-pointer flex-col items-start justify-center gap-0.5 border-0 border-b border-line bg-transparent px-3 py-2 text-left hover:bg-line/40'
-			const top = document.createElement('span')
-			top.className = 'flex w-full items-baseline gap-2'
-			const name = document.createElement('span')
-			name.className = 'shrink-0 text-[0.86rem] text-label'
-			name.textContent = c.proj
-			const when = document.createElement('span')
-			when.className = 'ml-auto shrink-0 text-[0.72rem] text-faint'
-			when.textContent = ago(Date.now() - c.at)
-			top.append(name, when)
-			// The opening prompt is what tells one closed session from another — a project
-			// name alone does not, because several of them share one.
-			const what = document.createElement('span')
-			what.className = 'line-clamp-2 w-full text-[0.76rem]/[1.35] text-faint'
-			what.textContent = c.title
-			b.append(top, what)
-			b.addEventListener('click', () => start({ dir: c.cwd, label: c.proj, live: false }, body, b, c.id))
-			li.append(b)
-			li.hidden = i >= SHOWN
-			if (li.hidden) rest.push(li)
-			back.append(li)
-		}
-		if (rest.length) {
-			const li = document.createElement('li')
-			const more = document.createElement('button')
-			more.type = 'button'
-			more.className = 'min-h-11 w-full cursor-pointer border-0 border-b border-line bg-transparent px-3 text-left text-[0.8rem] text-muted hover:bg-line/40'
-			more.textContent = `Show ${rest.length} more closed`
-			more.addEventListener('click', () => {
-				for (const r of rest) r.hidden = false
-				li.remove()
-			})
-			li.append(more)
-			back.append(li)
-		}
-		body.append(back)
+		body.append(closedList(body, gone, 3))
 	}
 
 	if (!projects.length) return
@@ -294,6 +260,61 @@ export async function show() {
 }
 
 /** A red line at the top of the panel saying why something did not start. */
+/** Closed sessions as buttons that reopen them: the first `shown`, the rest behind a tap. */
+function closedList(body: HTMLElement, items: Closed[], shown: number) {
+	const back = document.createElement('ul')
+	back.className = 'm-0 list-none p-0'
+	const rest: HTMLLIElement[] = []
+	for (const [i, c] of items.entries()) {
+		const li = document.createElement('li')
+		const b = document.createElement('button')
+		b.type = 'button'
+		b.className = 'flex min-h-12 w-full cursor-pointer flex-col items-start justify-center gap-0.5 border-0 border-b border-line bg-transparent px-3 py-2 text-left hover:bg-line/40'
+		const top = document.createElement('span')
+		top.className = 'flex w-full items-baseline gap-2'
+		const name = document.createElement('span')
+		name.className = 'shrink-0 text-[0.86rem] text-label'
+		name.textContent = c.proj
+		const when = document.createElement('span')
+		when.className = 'ml-auto shrink-0 text-[0.72rem] text-faint'
+		when.textContent = ago(Date.now() - c.at)
+		top.append(name)
+		// Which tab it comes back in — the number you would press in cmux to look at it.
+		if (c.tab) {
+			const tab = document.createElement('span')
+			tab.className = 'shrink-0 text-[0.72rem] text-faint'
+			tab.textContent = `tab ${c.tab}`
+			top.append(tab)
+		}
+		top.append(when)
+		// The session's title is what tells one closed session from another — a project
+		// name alone does not, because several of them share one.
+		const what = document.createElement('span')
+		what.className = 'line-clamp-2 w-full text-[0.76rem]/[1.35] text-faint'
+		what.textContent = c.title
+		b.append(top, what)
+		b.addEventListener('click', () => start({ dir: c.cwd, label: c.proj, live: false }, body, b, c.id))
+		li.append(b)
+		li.hidden = i >= shown
+		if (li.hidden) rest.push(li)
+		back.append(li)
+	}
+	if (rest.length) {
+		const li = document.createElement('li')
+		const more = document.createElement('button')
+		more.type = 'button'
+		more.className = 'min-h-11 w-full cursor-pointer border-0 border-b border-line bg-transparent px-3 text-left text-[0.8rem] text-muted hover:bg-line/40'
+		more.textContent = `Show ${rest.length} more closed`
+		more.addEventListener('click', () => {
+			for (const r of rest) r.hidden = false
+			li.remove()
+		})
+		li.append(more)
+		back.append(li)
+	}
+	return back
+}
+
 function fail(body: HTMLElement, text: string) {
 	body.querySelectorAll('[data-note]').forEach((n) => n.remove())
 	const n = document.createElement('p')
@@ -343,7 +364,7 @@ function newProject(body: HTMLElement) {
 			const out = await res.json().catch(() => ({ error: 'unreadable reply' }))
 			if (out.error) return fail(body, out.error)
 			close()
-			onPick(out.dir)
+			onPick(out.dir, out.workspace)
 		} catch {
 			fail(body, 'Could not reach guildhall.')
 		} finally {
@@ -380,7 +401,7 @@ async function start(p: Project, body: HTMLElement, btn: HTMLButtonElement, resu
 		close()
 		// The row appears on the next feed tick; the caller opens its terminal once
 		// it does, so the idea can go straight in.
-		onPick(p.dir)
+		onPick(p.dir, out.workspace, out.surface)
 	} catch {
 		btn.disabled = false
 		btn.textContent = was
