@@ -1,0 +1,208 @@
+import Foundation
+
+/// Where the view session id is kept between launches.
+protocol SidStore: Sendable {
+	func load() -> String?
+	func save(_ sid: String?)
+}
+
+/// The session id in the Keychain, one per server address.
+///
+/// Keyed by the address so a sid issued by one Mac is never sent to another: it is
+/// a bearer credential for the first, and nothing the second has any business seeing.
+struct KeychainSidStore: SidStore {
+	let keychain: Keychain
+	let account: String
+
+	init(base: URL, keychain: Keychain = Keychain(service: "dev.guildhall.app")) {
+		self.keychain = keychain
+		account = "viewSession " + base.absoluteString
+	}
+
+	func load() -> String? { (try? keychain.read(account)) ?? nil }
+	func save(_ sid: String?) { try? keychain.write(sid ?? "", for: account) }
+}
+
+/// Talks to one server with one set of credentials: signs in, sends, signs in again
+/// once when the view session has gone, and stops control traffic on the first refusal.
+///
+/// An actor because the screen poll, a send and the session feed share it: they must
+/// share one sid (so a re-sign-in is done once, not once per caller) and one control
+/// latch (so a refusal seen by the poll also stops the send).
+actor GuildhallAPI {
+	let client: APIClient
+	private let session: URLSession
+	private let store: SidStore
+	private var sid: String?
+	private var signingIn: Task<String, Error>?
+	/// Set by the first control refusal; every later control call fails with it
+	/// without touching the network, until `resetControl()` (API.md §0.3).
+	private(set) var controlRefusal: ControlRefusal?
+
+	init(client: APIClient, store: SidStore, session: URLSession = GuildhallAPI.makeSession()) {
+		self.client = client
+		self.store = store
+		self.session = session
+		sid = store.load()
+	}
+
+	/// A session that never follows redirects and never keeps cookies.
+	///
+	/// No redirects: `POST /auth` answers 303 with the sid in `Set-Cookie`, and
+	/// following it would hand back the page at `/` with the header gone (API.md §0.1).
+	/// No cookies: the sid travels only as the Bearer header, so there is one copy of
+	/// it, in the Keychain, rather than a second in a cookie jar.
+	static func makeSession(_ configure: (URLSessionConfiguration) -> Void = { _ in }) -> URLSession {
+		let config = URLSessionConfiguration.ephemeral
+		config.httpShouldSetCookies = false
+		config.httpCookieAcceptPolicy = .never
+		config.urlCache = nil
+		configure(config)
+		return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
+	}
+
+	// MARK: signing in
+
+	/// Exchanges the passcode for a session id and stores it (API.md §0.1). Never
+	/// retried: a wrong code counts against five free tries.
+	@discardableResult
+	func signIn() async throws -> String {
+		if let signingIn { return try await signingIn.value }
+		let task = Task { try await self.postAuth() }
+		signingIn = task
+		defer { signingIn = nil }
+		let fresh = try await task.value
+		sid = fresh
+		store.save(fresh)
+		return fresh
+	}
+
+	private func postAuth() async throws -> String {
+		guard !client.passcode.isEmpty else { throw APIError.notConfigured("Enter the passcode in Settings.") }
+		let reply = try await perform(client.authRequest())
+		switch reply.status {
+		case 401: throw APIError.wrongPasscode
+		case 429: throw APIError.passcodeLocked
+		case 200..<400:
+			guard let sid = Self.sid(fromSetCookie: reply.header("set-cookie")) else {
+				throw APIError.badResponse("signed in, but no session id came back")
+			}
+			return sid
+		default: throw APIError.server(status: reply.status, message: reply.errorText)
+		}
+	}
+
+	/// `gh_sid=<sid>; Path=/; …` to `<sid>`. Several cookies may be folded into one
+	/// header with commas, so the match is on the name, not on position.
+	static func sid(fromSetCookie header: String?) -> String? {
+		guard let header, let range = header.range(of: "gh_sid=") else { return nil }
+		let rest = header[range.upperBound...]
+		let value = rest.prefix { $0 != ";" && $0 != "," && !$0.isWhitespace }
+		return value.isEmpty ? nil : (String(value).removingPercentEncoding ?? String(value))
+	}
+
+	/// Forgets the stored session, so the next request signs in again.
+	func forgetSession() {
+		sid = nil
+		store.save(nil)
+	}
+
+	/// Lets control traffic through again after the person has changed something.
+	func resetControl() { controlRefusal = nil }
+
+	// MARK: sending
+
+	/// A view-gated request. A 401 HTML means the session id is no longer valid (the
+	/// passcode was changed on the Mac, API.md §0.1): sign in once and try once more.
+	func view(_ path: String, query: [URLQueryItem] = []) async throws -> APIResponse {
+		try await withSession { sid in self.client.viewRequest(path, query: query, sid: sid) }
+	}
+
+	/// A control route. Refuses at once while a refusal is latched; latches the first
+	/// 401/403/429 that came from the control gate. Never retries a control refusal.
+	func control(
+		_ path: String, query: [URLQueryItem] = [], method: String = "GET", json: Data? = nil,
+		timeout: TimeInterval = APIClient.defaultTimeout, headers: [String: String] = [:]
+	) async throws -> APIResponse {
+		if let controlRefusal { throw APIError.control(controlRefusal) }
+		guard !client.controlPassword.isEmpty else {
+			throw APIError.notConfigured("Enter the control password in Settings.")
+		}
+		let reply = try await withSession { sid in
+			self.client.controlRequest(path, query: query, method: method, json: json, sid: sid, timeout: timeout, headers: headers)
+		}
+		if let refusal = reply.controlRefusal {
+			controlRefusal = refusal
+			throw APIError.control(refusal)
+		}
+		if reply.status == 503 { throw APIError.cmuxUnavailable(reply.errorText ?? "the Mac cannot drive cmux") }
+		return reply
+	}
+
+	/// The bytes of `/api/stream`, signed in. Its 401 is handled like any view route's.
+	func stream() async throws -> URLSession.AsyncBytes {
+		var retried = false
+		while true {
+			let sid = try await currentSid()
+			var request = client.viewRequest("/api/stream", sid: sid)
+			request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+			// The feed is open for as long as the app is; the watchdog in SessionFeed
+			// notices a dead one, not this.
+			request.timeoutInterval = 24 * 3600
+			let bytes: URLSession.AsyncBytes
+			let response: URLResponse
+			do { (bytes, response) = try await session.bytes(for: request) } catch { throw APIError.from(transport: error) }
+			guard let http = response as? HTTPURLResponse else { throw APIError.badResponse("not HTTP") }
+			if http.statusCode == 200 { return bytes }
+			bytes.task.cancel()
+			let isHTML = http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("text/html") ?? false
+			if http.statusCode == 401, isHTML, !retried {
+				retried = true
+				try await expire(sid)
+				continue
+			}
+			throw http.statusCode == 401 ? APIError.signedOut : APIError.server(status: http.statusCode, message: nil)
+		}
+	}
+
+	private func currentSid() async throws -> String {
+		if let sid { return sid }
+		return try await signIn()
+	}
+
+	/// Drops `used` if it is still the current one, then signs in. When two requests
+	/// fail together, the second finds the sid already replaced and only retries.
+	private func expire(_ used: String) async throws {
+		if sid == used {
+			sid = nil
+			store.save(nil)
+		}
+		_ = try await currentSid()
+	}
+
+	private func withSession(_ build: @Sendable (String) -> URLRequest) async throws -> APIResponse {
+		let first = try await currentSid()
+		let reply = try await perform(build(first))
+		guard reply.status == 401, reply.isHTML else { return reply }
+		try await expire(first)
+		let again = try await perform(build(try await currentSid()))
+		if again.status == 401, again.isHTML { throw APIError.signedOut }
+		return again
+	}
+
+	private func perform(_ request: URLRequest) async throws -> APIResponse {
+		let data: Data
+		let response: URLResponse
+		do { (data, response) = try await session.data(for: request) } catch { throw APIError.from(transport: error) }
+		guard let http = response as? HTTPURLResponse else { throw APIError.badResponse("not HTTP") }
+		return APIResponse(http, data: data)
+	}
+}
+
+/// Hands every redirect back to the caller instead of following it.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+	func urlSession(
+		_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+		newRequest request: URLRequest
+	) async -> URLRequest? { nil }
+}

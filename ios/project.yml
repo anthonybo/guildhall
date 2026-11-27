@@ -1,0 +1,142 @@
+# The iPhone app's project, for XcodeGen.
+#
+# `xcodegen generate` (run by tools/test.sh and tools/install.sh) writes
+# Guildhall.xcodeproj and Guildhall/Info.plist from this file. Neither is committed:
+# a .pbxproj conflicts on every file anyone adds, and several people add files here
+# at once. Edit this file instead.
+#
+# Nothing personal goes in here — the repository is public. No DEVELOPMENT_TEAM:
+# install.sh reads the team from Xcode's preferences and passes it on the command
+# line, so it never lands in a file. The bundle id is deliberately generic;
+# a free Apple ID that finds it taken can override it with
+# PRODUCT_BUNDLE_IDENTIFIER=... on the xcodebuild line, without editing this file.
+name: Guildhall
+
+options:
+  bundleIdPrefix: dev.guildhall
+  # 17 for the Observation framework (@Observable), which the router and settings
+  # use. Xcode 26.1's iOS SDK builds for 15 and up, so 17 is our choice, not the SDK's.
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+settings:
+  base:
+    # Swift 6 language mode so data races are errors, as in swift/Package.swift.
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  Guildhall:
+    type: application
+    platform: iOS
+    sources:
+      - path: Guildhall
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.guildhall.app
+        PRODUCT_NAME: Guildhall
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_FILE: Guildhall/Info.plist
+    info:
+      path: Guildhall/Info.plist
+      properties:
+        CFBundleDisplayName: Guildhall
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # guildhall://session/<id>: what a notification opens (see PLAN.md).
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.guildhall.app.deeplink
+            CFBundleURLSchemes:
+              - guildhall
+        # App Transport Security: the server is plain http on the user's tailnet.
+        #
+        # The host is typed in by the user, so it is unknown at build time. The
+        # options, narrowest first:
+        #
+        #  - NSAllowsLocalNetworking covers unqualified names (a MagicDNS short
+        #    name like `mymac`), `.local` names, and local IP addresses such as
+        #    127.0.0.1. It does NOT cover `mymac.tailnet-name.ts.net` (a fully
+        #    qualified name ATS treats like any internet host), and — measured in
+        #    the iOS 26.1 simulator — it does NOT cover Tailscale's own 100.64/10
+        #    addresses either: the first address of that range was refused with -1022 while
+        #    http://127.0.0.1 was allowed. Exception domains cannot name IPs, so
+        #    there is no narrow way to allow a typed 100.x address.
+        #  - An NSExceptionDomains entry for `ts.net` with NSIncludesSubdomains
+        #    covers every MagicDNS full name, whatever the user's tailnet is called.
+        #    Tailscale owns ts.net and only issues names under it to tailnet
+        #    machines, so this opens plain http to tailnet hosts and nothing else.
+        #  - NSAllowsArbitraryLoads would open plain http to every host on the
+        #    internet. Not needed, so not used. (It is also ignored on iOS 10+ when
+        #    NSAllowsLocalNetworking is present.)
+        #
+        # So: the two narrow ones together. Tailscale encrypts the link itself
+        # (WireGuard), which is why plain http over it is acceptable at all.
+        # GuildhallTests/TransportSecurityTests.swift checks this in the
+        # simulator: a ts.net name, a short name and a local IP are not refused by
+        # ATS; an ordinary internet host and a 100.x address still are. So the app
+        # asks for the Mac's MagicDNS name (or an https address), which is what
+        # the browser view is opened with anyway. If a raw 100.x address over
+        # http turns out to matter, NSAllowsArbitraryLoads is the only switch, and
+        # it would have to replace NSAllowsLocalNetworking, which overrides it.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+
+  GuildhallTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: GuildhallTests
+    dependencies:
+      - target: Guildhall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.guildhall.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+        # Hosted in the app, so the tests run under the app's Info.plist (its ATS
+        # rules) and its Keychain access, which is what they check.
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Guildhall.app/Guildhall
+        BUNDLE_LOADER: $(TEST_HOST)
+
+  GuildhallUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: GuildhallUITests
+    dependencies:
+      - target: Guildhall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.guildhall.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Guildhall
+
+schemes:
+  Guildhall:
+    build:
+      targets:
+        Guildhall: all
+        GuildhallTests: [test]
+        GuildhallUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - GuildhallTests
+        - GuildhallUITests

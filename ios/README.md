@@ -1,0 +1,91 @@
+# guildhall for iPhone
+
+A native SwiftUI client for the guildhall server, the same server the browser view
+talks to. See [PLAN.md](PLAN.md) for what it will do and why; this file is about
+building it.
+
+## What you need
+
+- Xcode 26 (the iOS 17+ SDK) and an iPhone simulator runtime.
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`.
+- To put it on a phone: an Apple ID added in Xcode > Settings > Accounts. A free one
+  is enough.
+
+## Building and testing
+
+The Xcode project is generated from `project.yml` and is not committed. Generate it
+whenever files are added or `project.yml` changes:
+
+```
+cd ios && xcodegen generate && open Guildhall.xcodeproj
+```
+
+Run every test in a simulator (it generates the project first, and picks the newest
+available iPhone simulator itself):
+
+```
+ios/tools/test.sh          # unit and UI tests
+ios/tools/test.sh unit     # unit tests only
+ios/tools/test.sh ui       # UI tests only
+```
+
+The tests never contact a real guildhall server or touch the simulator's own
+settings: UI tests launch the app with `-ui-testing`, which gives it blank settings
+stored under separate names.
+
+`ios/tools/make-icon.swift` redraws the placeholder app icon (run with `swift`).
+
+## Putting it on your iPhone
+
+1. First time only: plug the iPhone in, trust this Mac, and turn on
+   Settings > Privacy & Security > Developer Mode on the phone.
+2. Run `ios/tools/install.sh`. It reads your team from Xcode's preferences, builds,
+   and installs over USB or, once paired, Wi-Fi. If Apple says the bundle id is
+   taken, pass your own: `ios/tools/install.sh "" com.example.guildhall`.
+3. First time only: on the phone, Settings > General > VPN & Device Management,
+   trust your developer profile.
+
+**With a free Apple ID the app stops opening after 7 days.** Run
+`ios/tools/install.sh` again; settings and passwords survive a reinstall. A paid
+developer account makes it a year.
+
+The team id is passed to `xcodebuild` at install time and never written into the
+project, because this repository is public.
+
+## Settings, and where they live
+
+Open the gear on the home screen.
+
+| Setting | Stored in | Notes |
+|---|---|---|
+| Server address | UserDefaults (`serverAddress`) | `mymac.tailnet-name.ts.net`, `mymac`, or a full `http://…` URL. Port 4319 is assumed for http when none is given. |
+| Passcode | Keychain, service `dev.guildhall.app` | opens the view |
+| Control password | Keychain, service `dev.guildhall.app` | allows actions |
+
+The passcode is sent once, to `POST /auth`, and exchanged for a session id that is
+kept in the Keychain (one per server address) and sent as `Authorization: Bearer`.
+The control password goes only on control routes, and the first refusal from the
+control gate stops all control traffic until the password is changed (API.md §0.3).
+
+Keychain items are this-device-only (not synced to iCloud) and readable after the
+first unlock.
+
+Plain http is allowed only to `*.ts.net` names, unqualified names such as `mymac`,
+`.local` names and local IP addresses. A Tailscale `100.x` address over plain http
+is refused by iOS, so use the Mac's MagicDNS name; `project.yml` explains why and
+the unit tests check it.
+
+## Deep links
+
+`guildhall://session/<id>` opens a session, where `<id>` is a session UUID or
+`starting-<pid>`. Anything else is refused and the home screen says so.
+
+## Not done yet
+
+- From phase 2, still missing against the browser: the "You" list of your own messages and
+  the Conversation/Everything switch in history; a "/" button for the command menu (it opens
+  when the message starts with "/"); and a new session found after the panel is closed does
+  not open by itself.
+- Usage and limits, the browser's other settings, the pixel office, widgets (phase 3).
+- The icon uses an SF Symbol, which Apple's license does not allow in a distributed
+  app icon. Fine for a personal install; replace it before anything else.

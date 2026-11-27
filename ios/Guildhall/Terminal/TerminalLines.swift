@@ -1,0 +1,220 @@
+import Foundation
+
+/// The grid turned into the lines the screen draws. Pure: no fonts, no views, so the
+/// decisions are testable — a port of the row loop in `web/grid.ts` `paint()` and of
+/// `web/picture.ts`.
+///
+/// Spans are PLACED, not concatenated: a gap between two spans is padded with spaces,
+/// because a terminal row is a fixed number of cells and a missing one shifts
+/// everything after it — that is what keeps a status bar or a gauge where the
+/// terminal put it.
+struct TerminalLine: Equatable, Identifiable, Sendable {
+	enum Kind: Equatable, Sendable {
+		/// Text. In wrapped mode it wraps at the screen's width.
+		case text
+		/// A row whose meaning is in its columns (a box, a meter, the status bar under
+		/// the input box's rule): kept whole on one line and shrunk to fit, wrapped or
+		/// not (`web/grid.ts:403-412`).
+		case fixed
+		/// A divider (one character repeated): clipped at the edge rather than wrapped
+		/// into four lines of dashes (`web/grid.ts:432-438`).
+		case rule
+		/// A picture the terminal draws with kitty placeholders. Drawn as a chip naming
+		/// it; the picture itself is a later phase.
+		case picture(name: String?)
+	}
+
+	/// The first terminal row this line comes from; a picture covers several.
+	var id: Int
+	var kind: Kind
+	/// The runs to draw. `styleID` nil is a gap filled with default-styled spaces.
+	var runs: [Run]
+	/// Text the terminal pushed against its right edge ("✔ Update installed"): drawn
+	/// right-aligned when wrapped, instead of as a run of spaces that forces a wrap.
+	var rightAligned = false
+	/// Cells this line really uses, to size a fixed row so it fits.
+	var used: Int
+	/// The runs styled, filled in by `TerminalRender` for drawing; nil from `build`.
+	var attributed: AttributedString?
+
+	struct Run: Equatable, Sendable {
+		var text: String
+		var styleID: Int?
+	}
+
+	var isBlank: Bool { runs.allSatisfy { $0.text.allSatisfy(\.isWhitespace) } }
+}
+
+enum TerminalLines {
+	/// U+10EEEE: the kitty graphics protocol's placeholder; every cell an image
+	/// covers holds one (`web/picture.ts:1-11`).
+	static let placeholder: Unicode.Scalar = "\u{10EEEE}"
+
+	/// Every line of `grid`, top to bottom. `wrapped` is the browser's reflow mode,
+	/// used when the true grid would be too small to read (see `TerminalLayout`).
+	static func build(_ grid: TerminalGrid, wrapped: Bool) -> [TerminalLine] {
+		let byRow = grid.spansByRow()
+		let texts = byRow.map { $0.map(\.text).joined() }
+		let footer = footerStart(texts)
+		let shown = pictures(byRow)
+		var out: [TerminalLine] = []
+		var r = 0
+		while r < grid.rows {
+			if let pic = shown.first(where: { $0.top == r }) {
+				out.append(TerminalLine(id: r, kind: .picture(name: pic.name), runs: [], used: pic.right + 1))
+				r = pic.bottom + 1
+				continue
+			}
+			out.append(line(r, byRow[r], text: texts[r], grid: grid, wrapped: wrapped, footer: footer))
+			r += 1
+		}
+		return out
+	}
+
+	private static func line(_ r: Int, _ spans: [TerminalSpan], text: String, grid: TerminalGrid, wrapped: Bool, footer: Int) -> TerminalLine {
+		let used = spans.map { $0.column + $0.text.trimmingTrailingSpaces().unicodeScalars.count }.max() ?? 0
+		let fixed = wrapped && (r >= footer || drawn(text))
+		guard wrapped, !fixed else {
+			// Exact, or a fixed row: every cell where the terminal put it.
+			var runs: [TerminalLine.Run] = []
+			var col = 0
+			for s in spans {
+				if s.column > col { runs.append(.init(text: String(repeating: " ", count: s.column - col), styleID: nil)) }
+				runs.append(.init(text: s.text, styleID: s.styleID))
+				col = max(col, s.column + s.width)
+			}
+			return TerminalLine(id: r, kind: fixed ? .fixed : .text, runs: runs, used: used)
+		}
+		// Wrapped: the row is no longer a row, so column gaps place nothing; they
+		// collapse to a readable separation (at most two spaces), and the spaces after
+		// the last visible character are dropped — wrapped, they hang off the edge.
+		// Counted from the first span's COLUMN as well as its leading spaces. The browser
+		// counts only spaces in the joined text, but cmux leaves default-styled blanks out
+		// (`web/reflow.ts:57-59`), so a hint placed at column 46 with no blank span
+		// before it was never seen as pushed right there.
+		let lead = spans.first.map { $0.column + $0.text.unicodeScalars.prefix { $0 == " " }.count } ?? 0
+		let indent = text.allSatisfy(\.isWhitespace) ? 0 : lead
+		let right = !text.allSatisfy(\.isWhitespace) && Double(indent) >= Double(grid.columns) / 3 && used >= grid.columns - 3
+		let lastSeen = spans.lastIndex { !$0.text.allSatisfy(\.isWhitespace) } ?? -1
+		var runs: [TerminalLine.Run] = []
+		var col = 0
+		var first = true
+		var rule = false
+		for (i, s) in spans.enumerated() where i <= lastSeen {
+			if s.column > col, !(right && first) { runs.append(.init(text: String(repeating: " ", count: min(2, s.column - col)), styleID: nil)) }
+			var t = right && first ? String(s.text.drop { $0 == " " }) : s.text
+			if i == lastSeen { t = t.trimmingTrailingSpaces() }
+			if !t.isEmpty { first = false }
+			if isRule(s.text) { rule = true }
+			runs.append(.init(text: t, styleID: s.styleID))
+			col = s.column + s.width
+		}
+		return TerminalLine(id: r, kind: rule ? .rule : .text, runs: runs, rightAligned: right, used: used)
+	}
+
+	/// The first row of the status bar: everything below the last full-width rule
+	/// (`web/grid.ts:367-375`), or the end of the grid when there is none.
+	static func footerStart(_ texts: [String]) -> Int {
+		for r in texts.indices.reversed() where isFullRule(texts[r]) { return r + 1 }
+		return texts.count
+	}
+
+	/// `^\s*─{20,}\s*$`: the input box's top and bottom lines.
+	static func isFullRule(_ text: String) -> Bool {
+		let t = text.trimmingCharacters(in: .whitespaces)
+		return t.unicodeScalars.count >= 20 && t.unicodeScalars.allSatisfy { $0 == "─" }
+	}
+
+	/// A row that is a drawing: two or more box-drawing or block characters
+	/// (U+2500-U+259F). One alone is usually a tree marker in front of prose and
+	/// should still wrap (`web/grid.ts:118-124`).
+	static func drawn(_ text: String) -> Bool {
+		var n = 0
+		for u in text.unicodeScalars where (0x2500...0x259F).contains(u.value) {
+			n += 1
+			if n >= 2 { return true }
+		}
+		return false
+	}
+
+	/// `^(\S)\1{7,}$`: one non-space character repeated eight or more times.
+	static func isRule(_ text: String) -> Bool {
+		let u = Array(text.trimmingCharacters(in: .whitespaces).unicodeScalars)
+		guard u.count >= 8, let c = u.first, !CharacterSet.whitespaces.contains(c) else { return false }
+		return u.allSatisfy { $0 == c }
+	}
+
+	// MARK: Pictures — web/picture.ts
+
+	struct Picture: Equatable {
+		var top: Int
+		var bottom: Int
+		var left: Int
+		var right: Int
+		var name: String?
+	}
+
+	/// Consecutive rows that contain placeholder runs are one picture; its name is the
+	/// last image file named on the row above, or two above when a blank row sits
+	/// between (`web/picture.ts:29-70`). Measured there on a real session: 578
+	/// placeholder cells over 12 rows for one screenshot preview, which drawn as text
+	/// was a tall blank hole.
+	static func pictures(_ byRow: [[TerminalSpan]]) -> [Picture] {
+		var out: [Picture] = []
+		for (r, spans) in byRow.enumerated() {
+			var lo = Int.max
+			var hi = -1
+			for s in spans where s.text.unicodeScalars.first == placeholder {
+				let width = s.text.unicodeScalars.filter { $0 == placeholder }.count
+				lo = min(lo, s.column)
+				hi = max(hi, s.column + max(1, width) - 1)
+			}
+			guard hi >= 0 else { continue }
+			if var last = out.last, last.bottom == r - 1 {
+				last.bottom = r
+				last.left = min(last.left, lo)
+				last.right = max(last.right, hi)
+				out[out.count - 1] = last
+				continue
+			}
+			var name: String?
+			for above in [r - 1, r - 2] where above >= 0 {
+				if let hit = imageNames(byRow[above].map(\.text).joined()).last {
+					name = hit
+					break
+				}
+			}
+			out.append(Picture(top: r, bottom: r, left: lo, right: hi, name: name))
+		}
+		return out
+	}
+
+	private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tif", "tiff", "bmp"]
+
+	/// Image file names in a line, as Claude Code prints one under a Read
+	/// (`/[\w@%+=,.-]+\.(?:png|jpe?g|gif|webp|heic|tiff?|bmp)\b/gi`), without a regex:
+	/// split into runs of file-name characters, keep the ones ending in an image type.
+	static func imageNames(_ text: String) -> [String] {
+		var out: [String] = []
+		var token = ""
+		func flush() {
+			if let dot = token.lastIndex(of: "."), dot > token.startIndex, imageExtensions.contains(token[token.index(after: dot)...].lowercased()) {
+				out.append(token)
+			}
+			token = ""
+		}
+		for ch in text {
+			if ch.isLetter || ch.isNumber || "_@%+=,.-".contains(ch) { token.append(ch) } else { flush() }
+		}
+		flush()
+		return out
+	}
+}
+
+extension String {
+	func trimmingTrailingSpaces() -> String {
+		var s = Substring(self)
+		while s.last?.isWhitespace == true { s = s.dropLast() }
+		return String(s)
+	}
+}

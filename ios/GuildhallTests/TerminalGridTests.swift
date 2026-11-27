@@ -1,0 +1,163 @@
+import Foundation
+import Testing
+
+@testable import Guildhall
+
+/// Decoding `/api/screen` and turning it into lines (ios/API.md §3). Fixtures are
+/// hand-built in the shape of the server's own (`src/serve.control.test.ts`,
+/// `src/reflow.test.ts`), with no real conversations in them.
+struct TerminalGridTests {
+	/// A screen from rows of (column, text, style) runs, as src/reflow.test.ts builds them.
+	static func screen(_ rows: [[(Int, String, Int)]], columns: Int = 40, styles: String = #"[{"id":0}]"#, extra: String = "") -> Data {
+		var spans: [String] = []
+		for (r, runs) in rows.enumerated() {
+			for (c, text, s) in runs {
+				let t = String(data: try! JSONEncoder().encode(text), encoding: .utf8)!
+				spans.append(#"{"row":\#(r),"column":\#(c),"style_id":\#(s),"text":\#(t)}"#)
+			}
+		}
+		return Data(##"{"render_grid":{"rows":\##(rows.count),"columns":\##(columns),"styles":\##(styles),"row_spans":[\##(spans.joined(separator: ","))],"terminal_foreground":"#fff","terminal_background":"#000"\##(extra)}}"##.utf8)
+	}
+
+	static func text(_ line: TerminalLine) -> String { line.runs.map(\.text).joined() }
+
+	@Test func decodesTheFixture() throws {
+		let g = try #require(try TerminalGrid.decode(FakeTerminalBackend.fixture))
+		#expect(g.rows == 18)
+		#expect(g.columns == 64)
+		#expect(g.styles.count == 7)
+		#expect(g.spans.count == 19)
+		#expect(g.foreground == TerminalColor(css: "#e6e6e6"))
+		#expect(g.background == TerminalColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1C / 255))
+		let bold = try #require(g.styles[1])
+		#expect(bold.bold && !bold.italic)
+		#expect(g.styles[5]?.italic == true && g.styles[5]?.underline == true)
+		// The JSON surrogate pairs came through as U+10EEEE, six cells of them.
+		let pic = try #require(g.spans.first { $0.row == 3 })
+		#expect(pic.text.unicodeScalars.allSatisfy { $0 == TerminalLines.placeholder })
+		#expect(pic.width == 6)
+	}
+
+	@Test func ignoresBookkeepingAndUnknownFields() throws {
+		// render_revision changes on every read; it must not make two screens differ,
+		// or the repaint guard never holds (src/serve.control.test.ts:184-196).
+		let a = try TerminalGrid.decode(Self.screen([[(0, "hello", 0)]], extra: #","render_revision":7,"terminal_theme_revision":1204,"surface_id":"x""#))
+		let b = try TerminalGrid.decode(Self.screen([[(0, "hello", 0)]], extra: #","render_revision":8"#))
+		#expect(a != nil)
+		#expect(a == b)
+		let c = try TerminalGrid.decode(Self.screen([[(0, "goodbye", 0)]]))
+		#expect(a != c)
+	}
+
+	@Test func lenientAboutShape() throws {
+		#expect(try TerminalGrid.decode(Data(#"{"error":"x"}"#.utf8)) == nil)
+		#expect(throws: (any Error).self) { try TerminalGrid.decode(Data("not json".utf8)) }
+		// A span off the grid, and a style with only extra fields, are not fatal.
+		let g = try #require(try TerminalGrid.decode(Data(#"{"render_grid":{"rows":1,"columns":10,"styles":[{"id":0,"foreground_source":"default"}],"row_spans":[{"row":5,"column":0,"style_id":0,"text":"lost"},{"row":0,"column":0,"style_id":9,"text":"kept"}]}}"#.utf8)))
+		#expect(g.spans.map(\.text) == ["kept"])
+		#expect(g.foreground == nil)
+	}
+
+	@Test func parsesColors() {
+		#expect(TerminalColor(css: "#fff") == TerminalColor(red: 1, green: 1, blue: 1))
+		#expect(TerminalColor(css: "#000000") == TerminalColor(red: 0, green: 0, blue: 0))
+		#expect(TerminalColor(css: "rgb(255, 0, 0)") == TerminalColor(red: 1, green: 0, blue: 0))
+		#expect(TerminalColor(css: "#ff000080")?.alpha == Double(0x80) / 255)
+		#expect(TerminalColor(css: "red") == nil)
+		#expect(TerminalColor(css: "#ggg") == nil)
+	}
+
+	@Test func inverseSwapsColorsAndTheDefaultBackgroundIsNotPainted() throws {
+		let g = try #require(try TerminalGrid.decode(FakeTerminalBackend.fixture))
+		// The cursor: inverse with no colors of its own draws terminal fg as its bg.
+		let cursor = try #require(g.styles[3]).colors(in: g)
+		#expect(cursor.foreground == g.background)
+		#expect(cursor.background == g.foreground)
+		let plain = TerminalStyle(foreground: nil, background: g.background).colors(in: g)
+		#expect(plain.background == nil)
+	}
+
+	@Test func exactPlacesSpansByColumn() throws {
+		let g = try #require(try TerminalGrid.decode(Self.screen([[(6, "world", 0), (0, "hello", 0)], []])))
+		let lines = TerminalLines.build(g, wrapped: false)
+		#expect(lines.count == 2)
+		#expect(Self.text(lines[0]) == "hello world")
+		#expect(lines[0].runs[1].styleID == nil, "the gap is default-styled padding")
+		#expect(lines[1].isBlank)
+	}
+
+	@Test func widthCountsScalarsNotCharacters() {
+		// "é" as e + combining acute is one Character but two cells to the terminal.
+		#expect(TerminalSpan(row: 0, column: 0, styleID: 0, text: "e\u{301}x").width == 3)
+	}
+
+	@Test func pictureBecomesOneChipNamedFromAbove() throws {
+		let g = try #require(try TerminalGrid.decode(FakeTerminalBackend.fixture))
+		let pics = TerminalLines.pictures(g.spansByRow())
+		#expect(pics == [TerminalLines.Picture(top: 3, bottom: 4, left: 4, right: 9, name: "preview.png")])
+		let lines = TerminalLines.build(g, wrapped: false)
+		#expect(lines.first { $0.id == 3 }?.kind == .picture(name: "preview.png"))
+		#expect(!lines.contains { $0.id == 4 }, "the picture's other rows are the chip")
+		#expect(lines.count == 17)
+	}
+
+	@Test func imageNamesAreFoundInText() {
+		#expect(TerminalLines.imageNames("⎿  Read shots/a-b_c.PNG (12KB) and x.jpeg") == ["a-b_c.PNG", "x.jpeg"])
+		#expect(TerminalLines.imageNames("no pictures here.") == [])
+	}
+
+	@Test func wrappedKeepsBoxesAndTheStatusBarWhole() throws {
+		let g = try #require(try TerminalGrid.decode(FakeTerminalBackend.fixture))
+		let lines = Dictionary(uniqueKeysWithValues: TerminalLines.build(g, wrapped: true).map { ($0.id, $0) })
+		#expect(lines[7]?.kind == .fixed, "a box side is a drawing")
+		#expect(lines[15]?.kind == .fixed, "below the last rule is the status bar")
+		#expect(lines[0]?.kind == .text)
+		#expect(lines[12]?.kind == .fixed, "the input box's rule is a drawing too")
+		// Exact, nothing is fixed: the whole grid is already drawn as the terminal has it.
+		#expect(!TerminalLines.build(g, wrapped: false).contains { $0.kind == .fixed })
+	}
+
+	@Test func wrappedCollapsesGapsAndAlignsRightHints() throws {
+		let g = try #require(try TerminalGrid.decode(Self.screen([
+			[(0, "model", 0), (30, "ctx 42%   ", 0)],
+			[(22, "✔ Update installed", 0)],
+			[(0, "==========", 0)],
+		], columns: 40)))
+		let lines = TerminalLines.build(g, wrapped: true)
+		#expect(Self.text(lines[0]) == "model  ctx 42%", "a 25-cell gap reads as two spaces, trailing blanks go")
+		#expect(!lines[0].rightAligned)
+		#expect(lines[1].rightAligned)
+		#expect(Self.text(lines[1]) == "✔ Update installed")
+		#expect(lines[2].kind == .rule, "a divider is clipped, not wrapped")
+	}
+
+	@Test func footerIsBelowTheLastFullRule() {
+		let rule = String(repeating: "─", count: 30)
+		#expect(TerminalLines.footerStart(["a", rule, "b", "  \(rule)  ", "status"]) == 4)
+		#expect(TerminalLines.footerStart(["a", "──── short"]) == 2)
+		#expect(TerminalLines.drawn("│ x │"))
+		#expect(!TerminalLines.drawn("└ Tip: one marker still wraps"))
+		#expect(TerminalLines.isRule("========"))
+		#expect(!TerminalLines.isRule("=======x"))
+	}
+
+	@Test(arguments: [
+		// columns, width, preferWrapped -> wrapped, size, scrolls
+		(64, 390.0, true, true, 12.0, false),
+		(64, 390.0, false, false, 366.0 / (64 * 0.6), false),
+		(193, 390.0, false, false, 8.0, true),
+		(40, 390.0, true, false, 15.0, false),
+	] as [(Int, Double, Bool, Bool, Double, Bool)])
+	func layoutFollowsTheBrowsersPhoneRules(_ c: (Int, Double, Bool, Bool, Double, Bool)) {
+		let l = TerminalLayout(columns: c.0, width: c.1, preferWrapped: c.2, advance: 0.6)
+		#expect(l.wrapped == c.3)
+		#expect(abs(Double(l.fontSize) - c.4) < 0.01)
+		#expect(l.scrollsSideways == c.5)
+	}
+
+	@Test func narrowGridIsCenteredByInset() {
+		let l = TerminalLayout(columns: 40, width: 390, preferWrapped: true, advance: 0.6)
+		#expect(!l.cramped)
+		#expect(abs(Double(l.inset) - (366 - 40 * 0.6 * 15) / 2) < 0.01)
+	}
+}

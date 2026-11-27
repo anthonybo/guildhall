@@ -1,0 +1,31 @@
+import SwiftUI
+
+/// Connects the store to the settings and to the app's lifecycle.
+///
+/// The settings are applied when the app starts and when Settings is closed, never
+/// while it is open: every changed passcode is a sign-in, and signing in with each
+/// half-typed digit would spend the five free tries before the person finished typing.
+struct SessionFeedDriver: ViewModifier {
+	@Environment(SessionStore.self) private var store
+	@Environment(SettingsStore.self) private var settings
+	@Environment(AppRouter.self) private var router
+	@Environment(\.scenePhase) private var phase
+
+	func body(content: Content) -> some View {
+		content
+			.task { apply() }
+			.onChange(of: router.path) { apply() }
+			.onChange(of: phase) { _, phase in
+				// Background only: `.inactive` is also pulling down Control Center or
+				// the app switcher passing over, and dropping the stream for those
+				// would reconnect for nothing.
+				store.setActive(phase != .background)
+				if phase == .active { apply() }
+			}
+	}
+
+	private func apply() {
+		guard !router.path.contains(.settings) else { return }
+		store.configure(settings.client)
+	}
+}
