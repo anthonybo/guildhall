@@ -1432,3 +1432,17 @@ and asserts both directions.
 
 The lesson is the house one: one real case was fixed without counting how many cases
 went the other way. A 20-line script over every transcript answered it.
+
+## Running the ntfy server from `brew install ntfy`
+
+**Status: wrong instruction, replaced before release.** The README in 820ea18 said to
+install the notification server with Homebrew.
+
+| What was tried | Why it looked right | What happened |
+|---|---|---|
+| `brew install ntfy`, then the launchd plist running `ntfy serve` | It is ntfy's own formula, current version (2.38.2), and installs without complaint | On macOS the formula builds with the `noserver` tag: `ntfy --help` lists only publish and subscribe, `ntfy serve` prints `No help topic for 'serve'`, and launchd restarted it every minute to say so. `go install heckel.io/ntfy/v2@v2.38.2` fails too — `pattern docs: no matching files found`, because the published module leaves out the folders the server embeds |
+
+**What works:** building from the module source with empty `server/docs` and
+`server/site`, as ntfy's Makefile target `cli-darwin-server` does. The README has the
+four lines. Measured: `/v1/health` answers `{"healthy":true}` on the tailnet address,
+and loopback is refused.

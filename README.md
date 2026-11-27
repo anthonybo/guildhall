@@ -485,8 +485,19 @@ session just said — **never goes to a public server**. guildhall refuses any
 address that is not this machine, the LAN or the tailnet unless the setting says
 `"allowPublicHost": true`.
 
-**1. The server.** Install it with `brew install ntfy`, then write
-`~/.config/ntfy/server.yml`:
+**1. The server.** Not `brew install ntfy`: on macOS that is the client only, with
+no `serve` command. Build the server from ntfy's own source with Go, the way its
+Makefile's `cli-darwin-server` target does — the published module leaves out the
+two web folders the server embeds, so give it empty ones:
+
+```sh
+go mod download heckel.io/ntfy/v2@v2.38.2
+cp -R "$(go env GOMODCACHE)/heckel.io/ntfy/v2@v2.38.2" /tmp/ntfy-src && chmod -R u+w /tmp/ntfy-src
+cd /tmp/ntfy-src && mkdir -p server/docs server/site && touch server/docs/index.html server/site/app.html
+CGO_ENABLED=1 go build -o ~/.local/ntfy-server/ntfy -tags sqlite_omit_load_extension,osusergo,netgo .
+```
+
+Then write `~/.config/ntfy/server.yml`:
 
 ```yaml
 base-url: "http://your-mac.your-tailnet.ts.net:2586"   # the Mac's tailnet name

@@ -13,8 +13,9 @@
     launchctl unload ~/Library/LaunchAgents/dev.guildhall.ntfy.plist
 
   **`ntfy` by absolute path.** launchd starts with almost no environment, so
-  Homebrew's PATH is not there: `which ntfy` prints the path to put below
-  (/opt/homebrew/bin/ntfy on Apple silicon).
+  Homebrew's PATH is not there. And not Homebrew's ntfy at all: on macOS it is the
+  client only, and launchd restarts it every minute to print "No help topic for
+  'serve'". Use the server built as the README says (~/.local/ntfy-server/ntfy).
 
   **It listens on the tailnet address only** (`listen-http` in server.yml), which
   does not exist until Tailscale is up. At login ntfy can start first, fail to
