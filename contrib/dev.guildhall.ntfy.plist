@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Runs an ntfy server at login, so guildhall has somewhere on THIS machine to post
+  "finished" and "needs you" notifications, and the ntfy app on your phone has
+  somewhere on the tailnet to fetch them from. See "Notifications on your phone"
+  in the README for the whole setup, including the server.yml this reads.
+
+  guildhall does not install this. Substitute the three CHANGEME paths, then:
+    cp contrib/dev.guildhall.ntfy.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/dev.guildhall.ntfy.plist
+
+  To stop it, or to stop it starting at login:
+    launchctl unload ~/Library/LaunchAgents/dev.guildhall.ntfy.plist
+
+  **`ntfy` by absolute path.** launchd starts with almost no environment, so
+  Homebrew's PATH is not there: `which ntfy` prints the path to put below
+  (/opt/homebrew/bin/ntfy on Apple silicon).
+
+  **It listens on the tailnet address only** (`listen-http` in server.yml), which
+  does not exist until Tailscale is up. At login ntfy can start first, fail to
+  bind and exit; KeepAlive starts it again, and the throttle keeps that from
+  spinning while it waits.
+
+  The log goes to ~/Library/Logs rather than /tmp for the reason given in
+  dev.guildhall.headless.plist: /tmp is readable by every local user.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.guildhall.ntfy</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>/CHANGEME-NTFY</string>
+		<string>serve</string>
+		<string>--config</string>
+		<string>/Users/CHANGEME/.config/ntfy/server.yml</string>
+	</array>
+
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<!-- Same floor as the headless service: retry once Tailscale is up, without spinning. -->
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+
+	<key>StandardOutPath</key>
+	<string>/Users/CHANGEME/Library/Logs/guildhall-ntfy.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/CHANGEME/Library/Logs/guildhall-ntfy.log</string>
+</dict>
+</plist>

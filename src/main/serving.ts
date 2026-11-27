@@ -181,6 +181,8 @@ export function adoptDiskSettings() {
 	// for precisely because something looks wrong.
 	if (!CODEX_PINNED) cfg.codex = disk.codex
 	cfg.control = disk.control
+	// So turning phone notifications on, off or elsewhere reaches a process already running.
+	if (present) cfg.notify = disk.notify
 	/**
 	 * The awake settings, so the menu bar toggle reaches a room that is already open.
 	 *

@@ -58,7 +58,28 @@ export type Config = {
 	 * or a tailnet however it is configured.
 	 */
 	control: boolean
+	/**
+	 * Post to an ntfy server when a session finishes a turn or starts needing you, so a
+	 * phone hears about it. `null` — off — unless deliberately configured; see notify.ts.
+	 *
+	 * Kept here as WRITTEN, and validated where it is used. `save()` writes back what
+	 * `load()` returned, so dropping a setting this file judged wrong would erase it the
+	 * next time any other switch was flipped, and the person who typed it would be left
+	 * wondering where it went. The notifier refuses it instead, and says why.
+	 *
+	 * No token in here: config.json is the file people paste when asking for help. The
+	 * access token, if the server needs one, is `ntfy-token` beside it, mode 0600.
+	 */
+	notify: NotifySettings | null
 }
+
+/**
+ * Where to post. `url` is the ntfy server's base URL, `topic` the topic the phone
+ * subscribes to. `allowPublicHost` exists so that sending session text off the tailnet is
+ * a decision somebody wrote down, never a typo: without it, notify.ts refuses any host
+ * that is not loopback, private, link-local, Tailscale, `.local` or a single-label name.
+ */
+export type NotifySettings = { url: string; topic: string; allowPublicHost?: boolean }
 
 // Vertical needs the graphics protocol, since the plate is a rotated image; on a
 // terminal without it the room falls back to horizontal on its own.
@@ -75,7 +96,16 @@ export type Config = {
  * else can, and sharing is a deliberate change to `the network` in the menu bar
  * settings or this file.
  */
-const DEFAULTS: Config = { serve: false, port: DEFAULT_PORT, host: '127.0.0.1', labels: 'vertical', awakeDisplay: true, awakeMode: 'working', control: false, codex: false }
+const DEFAULTS: Config = { serve: false, port: DEFAULT_PORT, host: '127.0.0.1', labels: 'vertical', awakeDisplay: true, awakeMode: 'working', control: false, codex: false, notify: null }
+
+/** The shape of the `notify` key, or null. Only the shape: what it points at is judged in
+ *  notify.ts, where a refusal can be explained. */
+const notifyOf = (raw: unknown): NotifySettings | null => {
+	if (!raw || typeof raw !== 'object') return null
+	const o = raw as Record<string, unknown>
+	if (typeof o.url !== 'string' || typeof o.topic !== 'string') return null
+	return { url: o.url, topic: o.topic, ...(o.allowPublicHost === true ? { allowPublicHost: true } : {}) }
+}
 
 /**
  * A port this program will accept, in one place.
@@ -111,6 +141,7 @@ export function load(): Config {
 			// second harness, and a regression in reading them must be switchable off by
 			// somebody who is not reading a stack trace.
 			codex: raw.codex === true,
+			notify: notifyOf(raw.notify),
 		}
 	} catch {
 		return { ...DEFAULTS }

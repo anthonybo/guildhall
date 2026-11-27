@@ -118,6 +118,19 @@ async function claim(payload: () => string, file: string): Promise<boolean> {
 	return true
 }
 
+/** The path `answerLocally` was asked to answer at, so `answeringLocally` can check it. */
+let bound = ''
+
+/**
+ * Whether THIS process is the one answering right now — the single guildhall on the machine
+ * that the menu bar is talking to. notify.ts uses it to elect one notifier.
+ *
+ * The inode, not just `server`: a process that lost a rename race still holds a listening
+ * server until its next retry notices, up to `RETRY` later, and during that window two
+ * processes would each believe they answer. Only one of them can own the file.
+ */
+export const answeringLocally = () => server !== null && bound !== '' && ours(bound)
+
 /** Stop listening on a socket whose path now belongs to someone else (or no one). */
 function abandon() {
 	server?.close()
@@ -131,6 +144,7 @@ function abandon() {
  */
 export function answerLocally(payload: () => string, file = socketPath(), every = RETRY) {
 	if (retry) return
+	bound = file
 	// One claim at a time: two racing would each see the path free, and the loser's
 	// stale-socket cleanup would delete the winner's.
 	let claiming = false

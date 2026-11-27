@@ -12,7 +12,8 @@ import { othersNote, withdraw } from '../servers.ts'
 import { BENCH, DEMO, GUARD, HEADLESS, IMAGES, ONCE, cfg, collect } from './run.ts'
 import * as cfgStore from '../config.ts'
 import { snapshot } from '../serve.ts'
-import { answerLocally } from '../serve/local.ts'
+import { answerLocally, answeringLocally } from '../serve/local.ts'
+import { Notifier } from '../notify.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
 import { imageIds, sent } from './images.ts'
 import { adoptDiskSettings, serveError, serveHandover, server, syncServe } from './serving.ts'
@@ -21,6 +22,16 @@ import { draw } from './draw.ts'
 import { cleanup, onInput } from './keys.ts'
 
 let timers: NodeJS.Timeout[] = []
+
+/**
+ * Phone notifications — see notify.ts. Only the process answering the menu bar's socket
+ * posts, and a demo room never answers it, so a demo never notifies. The room has nowhere
+ * to print a problem without drawing over itself, so it stays quiet; the headless service
+ * and the guard log theirs. `cfg.notify` follows the file through `adoptDiskSettings`,
+ * except in the guard, which never re-reads its settings.
+ */
+let logLine: (line: string) => void = () => {}
+const notifier = new Notifier({ settings: () => cfg.notify, leader: answeringLocally, log: (l) => logLine(l) })
 
 function start() {
 	for (const t of timers) clearInterval(t)
@@ -59,6 +70,7 @@ function start() {
 			 */
 			if (cfg.serve && !server && serveHandover) syncServe()
 			setSessions(collect())
+			notifier.observe(sessions)
 			// hold the machine open while anyone is mid-task, and let go when they stop
 			awake.sync(sessions)
 			layout()
@@ -149,9 +161,11 @@ function headless() {
 		console.log(`${stamp()}  serve failed: ${serveError || 'no listener'} — exiting so it gets retried`)
 		process.exit(1)
 	}, 500)
+	logLine = (l) => console.log(`${stamp()}  ${l}`)
 	const tick = () => {
 		adoptDiskSettings()
 		setSessions(collect())
+		notifier.observe(sessions)
 		awake.sync(sessions)
 	}
 	tick()
@@ -187,8 +201,10 @@ function guard() {
 	// timestamp seven hours off their clock is worse than none
 	const stamp = () => new Date().toLocaleString('sv-SE').slice(0, 19)
 	let last = false
+	logLine = (l) => console.log(`${stamp()}  ${l}`)
 	const tick = () => {
 		setSessions(collect())
+		notifier.observe(sessions)
 		awake.sync(sessions)
 		const now = awake.isHolding()
 		if (now !== last) {

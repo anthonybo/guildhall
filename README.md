@@ -472,6 +472,61 @@ network you hand to guests is not a boundary.
 Add it to your phone's home screen and it opens like an app, without browser
 chrome.
 
+### Notifications on your phone — ntfy
+
+guildhall can tell your phone when a session **finishes a turn** or **starts
+needing you** (a permission prompt, a question, a session stuck before it can
+start). It posts to an [ntfy](https://docs.ntfy.sh/) server that you run on the
+Mac, the ntfy iOS app subscribes to it over the tailnet, and tapping a
+notification opens the guildhall app on that session (`guildhall://session/<id>`).
+
+It is off until you configure it, and the text — a project name and what the
+session just said — **never goes to a public server**. guildhall refuses any
+address that is not this machine, the LAN or the tailnet unless the setting says
+`"allowPublicHost": true`.
+
+**1. The server.** Install it with `brew install ntfy`, then write
+`~/.config/ntfy/server.yml`:
+
+```yaml
+base-url: "http://your-mac.your-tailnet.ts.net:2586"   # the Mac's tailnet name
+listen-http: "100.x.y.z:2586"                        # `tailscale ip -4`; tailnet only
+upstream-base-url: "https://ntfy.sh"
+cache-file: "/Users/you/.config/ntfy/cache.db"
+```
+
+`upstream-base-url` is what makes delivery instant on an iPhone. iOS only wakes
+an app for Apple's push service, which a self-hosted server cannot reach, so
+ntfy.sh relays a wake-up carrying **only a message id** and the phone then fetches
+the message itself from your server. Without it, notifications arrive whenever iOS
+next lets the app poll, which can be many minutes.
+
+Run it at login with `contrib/dev.guildhall.ntfy.plist` (substitute the paths
+first; the header says which). In the ntfy app, add a subscription to your topic
+with "Use another server" set to the `base-url` above.
+
+**2. guildhall.** Add this to `~/.config/guildhall/config.json`; a running
+guildhall picks it up within a poll:
+
+```json
+"notify": { "url": "http://your-mac.your-tailnet.ts.net:2586", "topic": "guildhall-a-long-random-name" }
+```
+
+The topic is the only thing between a guesser and your notifications on a server
+without access control, so make it long and random. If the server requires a
+login, put an access token (`ntfy token add`) in `~/.config/guildhall/ntfy-token`
+with `chmod 600` — never in config.json, which is the file people paste when
+asking for help. A token file others can read is refused, not used.
+
+Only one guildhall posts, however many are running: the one answering the menu
+bar (the room, the headless service and the guard elect it between themselves),
+so each event arrives once. A state must hold for about six seconds before it is
+announced, so a prompt you answer at the desk, or a turn followed at once by the
+next, does not reach your phone. "Needs you" is sent at high priority, "done" at
+the default. Problems — an address refused, a server not answering — are logged
+once by the headless service (`~/Library/Logs/guildhall-headless.log`), never once
+per event.
+
 ## Commits and deploys
 
 The **pressroom** button in the browser header opens what has actually shipped:
