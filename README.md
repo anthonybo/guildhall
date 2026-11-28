@@ -115,6 +115,9 @@ already writes, which is why it sees sessions you started anywhere.
 | **The table** | What each session is doing, context left, how long it has been ignored. |
 | **[The browser view](#seeing-it-from-another-machine)** | The same room and list on your phone or another computer, behind a passcode. Off by default — `s`. |
 | **[The live terminal](#typing-into-a-session-from-somewhere-else)** | Open a session's real terminal from the browser, read it, and type into it — and read the conversation back further than the screen goes. Off by default, and behind a second password. |
+| **[The iPhone app](#the-iphone-app)** | A native client for the same server: the office as its home screen, every session's live terminal and history, links you can tap, and new sessions started from the phone. Built from source. |
+| **[Notifications](#notifications-on-your-phone--ntfy)** | Your phone buzzes when a session finishes or needs you, through a self-hosted ntfy. Tapping one opens that session in the app. |
+| **[The menu bar](#the-menu-bar)** | A glance at the top of the screen says whether anything is working or waiting on you. |
 | **[pressroom](#commits-and-deploys)** | What has been committed, pushed, built and deployed, across every repo. |
 | **[Codex sessions](#codex)** | OpenAI's Codex alongside Claude Code, read the same way and shown in the same room. Off by default — `x`. |
 | **[Keeping the machine awake](#keeping-the-machine-awake)** | Hold off sleep while sessions are working, so a long job survives you walking away. |
@@ -561,6 +564,41 @@ once per event, by whichever guildhall is posting: the headless service in
 `~/Library/Logs/guildhall-guard.log`, and the room, which cannot print over its
 own picture, in `~/.config/guildhall/notify.log`.
 
+### The iPhone app
+
+`ios/` is a native SwiftUI app for the same server the browser talks to. Everything
+it shows comes from the server, so it draws the same sessions, the same characters
+and the same states as the terminal and the browser, a couple of seconds apart at
+most.
+
+- **The Office is the home screen.** Working sessions type at desks under the
+  windows. Anyone who needs you queues at your desk with their question in a bubble.
+  The finished and idle are in a live break room, playing, talking and napping on
+  the couch. Tap anyone to open their session.
+- **The live terminal.** The session's real screen, readable at phone width, with a
+  key bar for the keys a prompt needs (Esc, Up, Down, Shift-Tab, Enter and a few
+  Ctrl keys), a composer that
+  sends text, pictures from the camera roll and slash commands, and **links you can
+  tap**. A link that runs off the edge of a row opens whole from either half. The
+  ••• menu lists the links on the screen with **Open**, **Copy Link** and **Share**,
+  because a link to the Mac's own `localhost` opens nothing on a phone and has to be
+  copied instead.
+- **History.** The conversation read from the transcript, further back than the
+  screen goes, with replies formatted, pictures inline and links tappable.
+  Long-press a reply to copy it, copy its code, or open one of its links.
+- **New sessions** in any project, or a new project, started from the **+** on the
+  home screen. A session closed recently can be reopened in its own cmux tab.
+- **New Character**, from the ••• menu on a session's screen.
+
+Watching needs the passcode; typing, starting sessions and changing a character need
+the control password too, exactly as in the browser. Both live in the phone's
+Keychain, on that device only.
+
+It is not on the App Store. You build it with Xcode and install it over USB or
+Wi-Fi with one command. A free Apple ID is enough, but then the app stops opening after seven
+days and the same command puts it back. [ios/README.md](ios/README.md) has the
+steps, the settings and the tests.
+
 ## Commits and deploys
 
 The **pressroom** button in the browser header opens what has actually shipped:
@@ -601,6 +639,8 @@ wrangler, so they are fetched only when you ask — the toggle is remembered.
   it rather than shipped as a binary — it is not code-signed, so a build from
   somewhere else would not run. `npm run install:mac` skips it with a message when
   there is no Swift toolchain, and everything else still installs.
+- Xcode and XcodeGen, only for the iPhone app, for the same reason: you build and
+  sign it yourself. See [ios/README.md](ios/README.md).
 
 ## Layout
 
@@ -623,6 +663,11 @@ src/
   port.ts          which port to use, and how a free one is found
   servers.ts       which guildhalls are serving, and stopping one
   cmuxreach.ts     whether this process may drive cmux, and why not
+  serve.ts, serve/ the browser view's server and its JSON API
+  notify.ts        posts to ntfy when a session finishes or needs you
+web/               the browser client
+swift/             the menu bar app
+ios/               the iPhone app (SwiftUI; its own README)
 ```
 
 `npm test` runs the suite; `npm run check` adds the type check and the rest of the

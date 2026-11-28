@@ -33,6 +33,13 @@ The tests never contact a real guildhall server or touch the simulator's own
 settings: UI tests launch the app with `-ui-testing`, which gives it blank settings
 stored under separate names.
 
+A second set runs against a real server, a throwaway one: `ios/tools/e2e.sh` starts
+`guildhall --headless --demo` on 127.0.0.1 with its own config directory and a
+passcode made for the run, then runs `test.sh e2e`. `terminal`, `links` and `tour`
+also need a scratch Claude session in a scratch cmux workspace, and skip themselves
+without one. `terminal` types into that session, so it is never pointed at a real
+one. `links` and `tour` only tap.
+
 `ios/tools/make-icon.swift` redraws the app icon from the same sprite sheets: one worker's
 head and shoulders on the browser's gold, plus the dark and tinted variants iOS 18 shows
 (run with `swift`; the PNGs are committed).
@@ -90,8 +97,7 @@ the unit tests check it.
 
 ## Not done yet
 
-- From phase 2, still missing against the browser: the "You" list of your own messages and
-  the Conversation/Everything switch in history; a "/" button for the command menu (it opens
-  when the message starts with "/"); and a new session found after the panel is closed does
-  not open by itself.
-- Usage and limits, the browser's other settings, the pixel office, widgets (phase 3).
+- Still missing against the browser: the "You" list of your own messages and the
+  Conversation/Everything switch in history; and a new session found after the panel is
+  closed does not open by itself.
+- Usage and limits, the browser's other settings, widgets (phase 3).
