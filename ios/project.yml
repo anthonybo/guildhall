@@ -25,7 +25,10 @@ settings:
   base:
     # Swift 6 language mode so data races are errors, as in swift/Package.swift.
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
+    # Not the app's version: the "Stamp the version" phase below writes guildhall's own
+    # (package.json) into the built Info.plist, so the app and the server it talks to
+    # count the same way. 0.0.0 is what an unstamped build shows, as src/version.ts does.
+    MARKETING_VERSION: "0.0.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -48,6 +51,24 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_FILE: Guildhall/Info.plist
+        # Off for this target only: the stamp below reads ../package.json and git, outside
+        # the project, and rewrites the Info.plist another phase produced, which a
+        # sandboxed script can do neither of.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      # guildhall's version and commit, as the server reports its own ("0.16.0 · 9ea0377"),
+      # so Settings can show both and a phone running an old build is visible. Written into
+      # the built Info.plist rather than set in this file: a copy here was 0.1.0 through
+      # sixteen releases. Runs before signing, which is always the last step.
+      - name: Stamp the version
+        basedOnDependencyAnalysis: false
+        script: |
+          version="$(sed -n 's/^[[:space:]]*"version": "\(.*\)",$/\1/p' "$SRCROOT/../package.json" | head -1)"
+          commit="$(git -C "$SRCROOT" rev-parse --short=7 HEAD 2>/dev/null || true)"
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          [ -n "$version" ] && /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$plist"
+          /usr/libexec/PlistBuddy -c "Delete :GuildhallCommit" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :GuildhallCommit string $commit" "$plist"
     info:
       path: Guildhall/Info.plist
       properties:

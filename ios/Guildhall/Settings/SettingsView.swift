@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
 	@Environment(SettingsStore.self) private var settings
+	@Environment(SessionStore.self) private var sessions
 	@State private var testing = false
 	@State private var result: ConnectionResult?
 
@@ -77,6 +78,19 @@ struct SettingsView: View {
 				}
 			}
 
+			Section {
+				LabeledContent("This app", value: AppBuild.current)
+					.accessibilityIdentifier("app-version")
+				LabeledContent("guildhall on the Mac", value: sessions.serverVersion ?? "Not connected")
+					.accessibilityIdentifier("server-version")
+			} header: {
+				Text("Version")
+			} footer: {
+				if let server = sessions.serverVersion, AppBuild.number(server) != AppBuild.number(AppBuild.current) {
+					Text("Different versions: something one has may be missing from the other. Reinstall the app, or restart guildhall on the Mac.")
+				}
+			}
+
 			if let error = settings.storageError {
 				Section("Keychain") {
 					Text(error).foregroundStyle(.red)
@@ -111,6 +125,24 @@ struct SettingsView: View {
 		// The session id it gets is stored, so the list picks it up on its next sign-in.
 		result = await ConnectionTest.run(GuildhallAPI(client: client, store: KeychainSidStore(base: client.base)))
 		testing = false
+	}
+}
+
+/// The guildhall version and commit this app was built from, in the server's own shape
+/// ("0.16.0 · 9ea0377"), stamped into the Info.plist at build time (project.yml).
+enum AppBuild {
+	static let current = describe(Bundle.main.infoDictionary ?? [:])
+
+	static func describe(_ info: [String: Any]) -> String {
+		let version = info["CFBundleShortVersionString"] as? String ?? "0.0.0"
+		let commit = info["GuildhallCommit"] as? String ?? ""
+		return commit.isEmpty ? version : "\(version) · \(commit)"
+	}
+
+	/// The number alone: the app and the server are often built from different commits
+	/// of the same release, which is no reason to warn anyone.
+	static func number(_ build: String) -> Substring {
+		build.prefix { $0 != " " }
 	}
 }
 
