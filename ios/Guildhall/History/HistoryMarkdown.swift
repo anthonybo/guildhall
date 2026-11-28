@@ -66,6 +66,8 @@ enum MarkdownBlock: Equatable, Sendable {
 	/// Inline markdown with the line breaks kept; the raw text when it does not parse.
 	static func inline(_ text: String) -> AttributedString {
 		let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+		// Bare addresses come back linked too, trailing full stop left out: Apple's parser
+		// autolinks (checked in `LinkTests`), so the phone needs no linker of its own here.
 		return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
 	}
 

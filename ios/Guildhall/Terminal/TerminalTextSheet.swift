@@ -69,7 +69,9 @@ struct SelectableText: UIViewRepresentable {
 		view.adjustsFontForContentSizeCategory = true
 		view.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
 		view.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 24, right: 12)
-		view.dataDetectorTypes = []
+		// Links only: a tap opens one, a long press offers Copy Link. Phone numbers and
+		// dates in a terminal are mostly ports, hashes and timestamps.
+		view.dataDetectorTypes = .link
 		view.accessibilityIdentifier = "terminal-text"
 		view.text = text
 		return view

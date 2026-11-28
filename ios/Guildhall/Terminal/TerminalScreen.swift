@@ -13,6 +13,7 @@ struct TerminalScreen: View {
 	private let sessionID: String
 	@State private var model: TerminalModel
 	@State private var cramped = false
+	@State private var links: [URL] = []
 	@State private var snapshot: ScreenSnapshot?
 	/// On top of the navigation stack, between onAppear and onDisappear.
 	@State private var visible = false
@@ -125,6 +126,8 @@ struct TerminalScreen: View {
 			}
 			.disabled(model.grid == nil)
 			.accessibilityIdentifier("terminal-copy-screen")
+			// Also here, not only in the long press: this menu is the one that can be seen.
+			LinkMenuItems(urls: model.grid == nil ? [] : links)
 			// Here because this is the one menu a session's own screen has; the character is
 			// the session's, not the terminal's. Dice rather than a person symbol: what it
 			// does is roll a random one, and "person with an arrow" read as switching accounts.
@@ -161,7 +164,7 @@ struct TerminalScreen: View {
 			stopped(error)
 		default:
 			if let grid = model.grid {
-				TerminalGridView(grid: grid, preferWrapped: wrapped, cramped: $cramped, selectText: selectText)
+				TerminalGridView(grid: grid, preferWrapped: wrapped, cramped: $cramped, selectText: selectText, links: $links)
 					.overlay(alignment: .top) { trouble }
 					// A tap on the screen puts the keyboard away. Simultaneous, so the
 					// long-press menu and scrolling still get their own touches.

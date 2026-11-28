@@ -93,7 +93,7 @@ struct SessionScreen: View {
 			// `.equatable()` keeps that here: the terminal below is rebuilt only when the
 			// title, the session or the connection changes, not to allocate a model that
 			// @State throws away.
-			SessionTerminal(id: id, title: session?.name ?? session?.proj ?? "Session", look: session.map(CharacterLook.init), api: api)
+			SessionTerminal(id: id, title: session?.displayName ?? "Session", look: session.map(CharacterLook.init), api: api)
 				.equatable()
 				// A fresh model per session AND per connection. Per session: SwiftUI reuses
 				// the view when a deep link replaces one session with another, and the old

@@ -83,6 +83,7 @@ extension View {
 			} label: {
 				Label("Select Text", systemImage: "selection.pin.in.out")
 			}
+			LinkMenuItems(urls: Links.urls(plain))
 		}
 	}
 }
@@ -125,6 +126,8 @@ private struct SelectableTextView: UIViewRepresentable {
 		view.backgroundColor = .systemBackground
 		view.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 32, right: 12)
 		view.accessibilityIdentifier = "select-text"
+		// A tap on a link opens it, a long press offers Copy Link, as in Notes.
+		view.dataDetectorTypes = .link
 		return view
 	}
 

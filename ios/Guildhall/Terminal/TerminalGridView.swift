@@ -20,6 +20,10 @@ struct TerminalGridView: View {
 	@Binding var cramped: Bool
 	/// The long-press menu's "Select Text": the screen shows the text sheet.
 	var selectText: () -> Void = {}
+	/// The links on the screen, reported up for the screen's menu as `cramped` is; this
+	/// view's long-press menu reads them from here too, because the cache is filled during
+	/// layout, after the menu has been built.
+	var links: Binding<[URL]> = .constant([])
 
 	@State private var atBottom = true
 	@State private var cache = RenderCache()
@@ -68,6 +72,7 @@ struct TerminalGridView: View {
 				}
 			}
 			.onChange(of: layout.cramped, initial: true) { _, now in cramped = now }
+			.onChange(of: cache.urls, initial: true) { _, now in links.wrappedValue = now }
 		}
 		.foregroundStyle(grid.foreground?.color ?? Color.primary)
 		// Not under the navigation bar: there it put the system's dark title on the
@@ -78,6 +83,7 @@ struct TerminalGridView: View {
 				UIPasteboard.general.string = TerminalLines.plainText(grid)
 			}
 			Button("Select Text", systemImage: "text.cursor", action: selectText)
+			LinkMenuItems(urls: links.wrappedValue)
 		}
 		.accessibilityIdentifier("terminal-grid")
 	}
@@ -161,20 +167,26 @@ struct TerminalLineView: View {
 final class RenderCache {
 	private var key: (TerminalGrid, Bool)?
 	private var value: [TerminalLine] = []
+	/// The links in `value`, top to bottom.
+	private(set) var urls: [URL] = []
 
 	func lines(for grid: TerminalGrid, wrapped: Bool) -> [TerminalLine] {
 		if let key, key.0 == grid, key.1 == wrapped { return value }
-		value = TerminalRender.lines(grid, wrapped: wrapped)
+		(value, urls) = TerminalRender.render(grid, wrapped: wrapped)
 		key = (grid, wrapped)
 		return value
 	}
 }
 
-/// Lines with their attributed text attached: what the view draws.
+/// Lines with their attributed text attached, links marked: what the view draws.
 enum TerminalRender {
-	static func lines(_ grid: TerminalGrid, wrapped: Bool) -> [TerminalLine] {
+	static func lines(_ grid: TerminalGrid, wrapped: Bool) -> [TerminalLine] { render(grid, wrapped: wrapped).lines }
+
+	static func render(_ grid: TerminalGrid, wrapped: Bool) -> (lines: [TerminalLine], urls: [URL]) {
 		var lines = TerminalLines.build(grid, wrapped: wrapped)
 		for (i, a) in TerminalText.attributed(lines, grid: grid).enumerated() { lines[i].attributed = a }
-		return lines
+		let marks = TerminalLinks.marks(lines, columns: grid.columns)
+		TerminalLinks.apply(marks, to: &lines)
+		return (lines, TerminalLinks.urls(marks))
 	}
 }
