@@ -66,6 +66,7 @@ enum TerminalLinks {
 			a[lo..<hi].link = m.url
 			a[lo..<hi].underlineStyle = .single
 			lines[m.line].attributed = a
+			if !lines[m.line].links.contains(m.url) { lines[m.line].links.append(m.url) }
 		}
 	}
 }

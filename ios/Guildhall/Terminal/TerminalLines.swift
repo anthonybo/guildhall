@@ -36,6 +36,8 @@ struct TerminalLine: Equatable, Identifiable, Sendable {
 	var used: Int
 	/// The runs styled, filled in by `TerminalRender` for drawing; nil from `build`.
 	var attributed: AttributedString?
+	/// The links on this line, for its own long-press menu; filled in with `attributed`.
+	var links: [URL] = []
 
 	struct Run: Equatable, Sendable {
 		var text: String

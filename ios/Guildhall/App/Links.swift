@@ -41,25 +41,36 @@ enum Links {
 
 /// Open and Copy for each link, for a long-press menu: a link inside a long press is
 /// taken by the menu, and a link to the Mac's own `localhost` opens nothing on a phone,
-/// so copying it has to be one press away. The newest — the last in the text — first.
+/// so copying it has to be one press away. One link: its actions in the menu itself,
+/// Copy first. Several: one submenu each, the newest (the last in the text) first.
 struct LinkMenuItems: View {
 	let urls: [URL]
 	/// A screen can hold dozens; past this they stop being a menu.
 	static let most = 6
 
 	var body: some View {
-		if !urls.isEmpty {
+		if urls.count == 1, let url = urls.first {
+			Section(Links.label(url)) { LinkActions(url: url) }
+		} else if !urls.isEmpty {
 			Section("Links") {
 				ForEach(urls.suffix(Self.most).reversed(), id: \.self) { url in
 					Menu {
-						Link(destination: url) { Label("Open", systemImage: "safari") }
-						Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = url.absoluteString }
-						ShareLink(item: url)
+						LinkActions(url: url)
 					} label: {
 						Label(Links.label(url), systemImage: "link")
 					}
 				}
 			}
 		}
+	}
+}
+
+private struct LinkActions: View {
+	let url: URL
+
+	var body: some View {
+		Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = url.absoluteString }
+		Link(destination: url) { Label("Open", systemImage: "safari") }
+		ShareLink(item: url)
 	}
 }

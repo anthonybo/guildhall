@@ -1446,3 +1446,19 @@ install the notification server with Homebrew.
 `server/site`, as ntfy's Makefile target `cli-darwin-server` does. The README has the
 four lines. Measured: `/v1/health` answers `{"healthy":true}` on the tailnet address,
 and loopback is refused.
+
+## Copying a link on the iPhone from the screen's menu
+
+**Status: shipped in v0.16.0, did not solve it; replaced in the next release.** "I
+cannot click links or copy links" was answered with links that open on a tap and a
+Links section in the terminal's menus.
+
+| What was tried | Why it looked right | What happened |
+|---|---|---|
+| Copy Link under ••• → Links → the link, and the same section in the screen's long-press menu | A contextMenu cannot say where it was pressed, so one menu for the whole screen listing every link was the obvious shape; a UI test tapped through it and passed | "I still cannot copy links." What a person does is long-press the link itself. That brought up the screen's menu, Copy Screen first and the link two levels down, which reads as no Copy at all. The test passed because it walked the path that had been built rather than doing what a person does |
+
+**What works:** each line holding a link gets its own long-press menu, Copy Link first
+(a child's contextMenu takes the press from the screen's), and one link is offered
+directly rather than in a submenu. `LiveLinkUITests` now long-presses the drawn link
+and asserts Copy Link sits above Copy Screen. With the per-line menu removed it fails:
+"the screen's menu came up, not the link's".

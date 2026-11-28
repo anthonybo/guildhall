@@ -36,22 +36,31 @@ final class LiveLinkUITests: XCTestCase {
 		let grid = app.descendants(matching: .any)["terminal-grid"]
 		XCTAssertTrue(grid.waitForExistence(timeout: 15), "the terminal did not open")
 
-		// The screen's menu lists it, under Links, by host and path.
+		// The screen's menu offers it; one link on the screen, so Copy Link is in the menu itself.
 		let label = link.replacingOccurrences(of: "https://", with: "")
 		app.buttons["terminal-more"].firstMatch.tap()
-		let item = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
-		XCTAssertTrue(item.waitForExistence(timeout: 10), "the menu does not list the link")
-		attach(app, "menu")
-		item.tap()
 		let copy = app.buttons["Copy Link"]
-		XCTAssertTrue(copy.waitForExistence(timeout: 5))
+		XCTAssertTrue(copy.waitForExistence(timeout: 10), "the menu does not offer to copy the link")
+		attach(app, "menu")
 		copy.tap()
 		// Not read back: the runner reading the clipboard raises iOS's "would like to paste
 		// from Guildhall" prompt, which no test tap can answer, and the run hung on it (seen).
 
-		// The drawn link itself: a tap opens it in Safari.
+		// A long press on the drawn link brings up THAT link's menu, Copy Link first — not
+		// the screen's, where Copy Screen comes first. What a person actually tries.
 		let drawn = grid.links.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
 		XCTAssertTrue(drawn.waitForExistence(timeout: 10), "the link on the screen is not a link")
+		drawn.press(forDuration: 1.2)
+		let copyHere = app.buttons["Copy Link"]
+		let copyScreen = app.buttons["Copy Screen"]
+		XCTAssertTrue(copyHere.waitForExistence(timeout: 5), "a long press on the link offers no Copy Link")
+		XCTAssertTrue(copyScreen.waitForExistence(timeout: 5))
+		attach(app, "long press on the link")
+		XCTAssertLessThan(copyHere.frame.minY, copyScreen.frame.minY, "the screen's menu came up, not the link's")
+		copyHere.tap()
+
+		// A tap opens it in Safari.
+		XCTAssertTrue(drawn.waitForExistence(timeout: 5))
 		attach(app, "screen with the link")
 		drawn.tap()
 		let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")

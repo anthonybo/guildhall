@@ -41,7 +41,19 @@ struct TerminalGridView: View {
 				ScrollView(layout.scrollsSideways ? [.vertical, .horizontal] : .vertical) {
 					VStack(alignment: .leading, spacing: 0) {
 						ForEach(lines) { line in
-							TerminalLineView(line: line, layout: layout, foreground: grid.foreground)
+							if line.links.isEmpty {
+								TerminalLineView(line: line, layout: layout, foreground: grid.foreground)
+							} else {
+								// A long press on a link is a request for that link: its own menu,
+								// Copy Link first, which takes the press from the screen's menu
+								// below. The screen's menu had them two levels down and was what
+								// came up instead ("I still cannot copy links").
+								TerminalLineView(line: line, layout: layout, foreground: grid.foreground)
+									.contextMenu {
+										LinkMenuItems(urls: line.links)
+										screenMenu
+									}
+							}
 						}
 						Color.clear
 							.frame(height: 1)
@@ -79,13 +91,17 @@ struct TerminalGridView: View {
 		// terminal's dark background in light mode (seen in the first snapshot).
 		.background(grid.background?.color ?? Color(uiColor: .systemBackground), ignoresSafeAreaEdges: [])
 		.contextMenu {
-			Button("Copy Screen", systemImage: "doc.on.doc") {
-				UIPasteboard.general.string = TerminalLines.plainText(grid)
-			}
-			Button("Select Text", systemImage: "text.cursor", action: selectText)
+			screenMenu
 			LinkMenuItems(urls: links.wrappedValue)
 		}
 		.accessibilityIdentifier("terminal-grid")
+	}
+
+	@ViewBuilder private var screenMenu: some View {
+		Button("Copy Screen", systemImage: "doc.on.doc") {
+			UIPasteboard.general.string = TerminalLines.plainText(grid)
+		}
+		Button("Select Text", systemImage: "text.cursor", action: selectText)
 	}
 
 	private nonisolated static let end = "terminal-end"

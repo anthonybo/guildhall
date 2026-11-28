@@ -60,6 +60,8 @@ struct LinkTests {
 			#expect(Self.linked(lines[1]).map(\.0) == ["test/a/very/long/pat"])
 			#expect(Self.linked(lines[1]).map(\.1) == [whole])
 			#expect(Self.linked(lines[2]).map(\.0) == ["h?x=1"], "the prose after it is not the link's")
+			// Each line's own long-press menu: a press on any part offers the whole address.
+			#expect(lines.map { $0.links.map(\.absoluteString) } == [[whole], [whole], [whole]])
 		}
 	}
 
