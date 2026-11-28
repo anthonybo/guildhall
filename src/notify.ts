@@ -39,10 +39,32 @@ import type { Session, State } from './data/types.ts'
 const SETTLE = 6_000
 /** A second "done" for the same session this soon after the last is not news. */
 const DONE_QUIET = 30_000
+/**
+ * The same for "needs you", unless the session did some work in between. A session whose
+ * state flaps between waiting and idle every few seconds would otherwise buzz each time it
+ * settles; a session that asks, is answered, works, and asks again is a new question and
+ * goes out at once — answering from the phone and then waiting 30s for the next prompt to
+ * arrive would make the phone the slow way to work.
+ */
+const NEEDS_QUIET = 30_000
+/**
+ * How long a session missing from the poll keeps its history. One poll can miss a session
+ * that is still there (a transcript mid-rewrite, a process table read at the wrong moment),
+ * and forgetting it at once made its return look like a new session that turned up already
+ * waiting, announced again 6s later. A minute covers a hiccup and is short enough that a
+ * session that really ended is not tracked for long.
+ */
+const GONE_GRACE = 60_000
 /** ntfy answers a local publish in milliseconds; a hung one must not pile up. */
 const TIMEOUT = 4_000
-/** Posts allowed in flight at once. Past this, events are dropped, not queued: a server
- *  that is down must not turn into a backlog fired all at once when it comes back. */
+/**
+ * Posts allowed in flight at once. Judged against the posts still pending from EARLIER
+ * polls, because that is what "the server is slow" means: four sessions settling in the
+ * same poll is ordinary with an agent team and says nothing about the server. Past the
+ * cap, events are dropped, not queued — a server that is down must not turn into a backlog
+ * fired all at once when it comes back. A single poll with more events than the cap sends
+ * one summary instead, so nothing that happened at once is silently lost.
+ */
 const IN_FLIGHT = 3
 
 /** What a state means for notifying: someone else's turn, yours, or nobody's. */
@@ -74,11 +96,28 @@ export function message(e: Event, topic: string) {
 }
 
 /**
+ * One post standing for a poll's worth of events too many to send one by one.
+ *
+ * No `click`: the app opens `guildhall://session/<id>` and refuses any other link, and
+ * picking one of several sessions to open would be arbitrary. Without a click, tapping
+ * opens the ntfy app on the notification, which is honest about there being several.
+ */
+export function summary(events: Event[], topic: string) {
+	const needs = events.filter((e) => e.kind === 'needs').length
+	const done = events.length - needs
+	const sessions = (n: number) => `${n} session${n === 1 ? '' : 's'}`
+	const parts = [needs ? `${sessions(needs)} need${needs === 1 ? 's' : ''} you` : '', done ? `${needs ? done : sessions(done)} finished` : ''].filter(Boolean)
+	const projects = [...new Set(events.map((e) => e.session.proj))]
+	return { topic, title: parts.join(', '), message: cut(projects.join(', '), 240), priority: needs ? 4 : 3, tags: [needs ? 'bell' : 'white_check_mark'] }
+}
+
+/**
  * Whether a hostname is on this machine, this network or the tailnet.
  *
  * Names are judged by shape, not resolved: a lookup per post is a cost, and DNS can say
  * anything. Single-label names count because MagicDNS answers them (`mac-mini`); `.ts.net`
  * because that is MagicDNS's full form; `.local` because it is mDNS and so link-local.
+ * Several of these are private only on the network you happen to be on — see `roaming`.
  */
 export function privateHost(host: string) {
 	const h = host.replace(/^\[|\]$/g, '').toLowerCase()
@@ -88,6 +127,25 @@ export function privateHost(host: string) {
 	}
 	if (net.isIPv6(h)) return h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h)
 	return h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.ts.net') || h.endsWith('.local') || (h !== '' && !h.includes('.'))
+}
+
+/**
+ * Whether a private host is private only on the network this Mac is on right now.
+ *
+ * A LAN address, a `.local` name, or a short name some network's DNS completes all mean a
+ * different machine on a café's Wi-Fi, and the post carries what a session just said.
+ * They are not refused — at home they are exactly right, and people use them — but
+ * whoever configured one is told once that a tailnet name stays put wherever the laptop
+ * goes. Loopback and the tailnet's own ranges (100.64/10, fd7a:115c:a1e0::/48) do not move.
+ */
+export function roaming(host: string) {
+	const h = host.replace(/^\[|\]$/g, '').toLowerCase()
+	if (net.isIPv4(h)) {
+		const [a, b] = h.split('.').map(Number)
+		return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+	}
+	if (net.isIPv6(h)) return h !== '::1' && !h.startsWith('fd7a:115c:a1e0:')
+	return h.endsWith('.local') || (h !== '' && h !== 'localhost' && !h.includes('.'))
 }
 
 /** ntfy's own rule for a topic name. */
@@ -114,18 +172,79 @@ export function target(n: NotifySettings): { url: string } | { why: string } {
 	return { url: u.href.replace(/\/+$/, '') + '/' }
 }
 
-/** The access token beside config.json, if there is one; never in the repo, never in
- *  config.json. Refused when others can read it, rather than used and left exposed. */
+/**
+ * The access token beside config.json, if there is one; never in the repo, never in
+ * config.json. Refused when others can read it, rather than used and left exposed.
+ *
+ * Opened once and judged by the descriptor, not by a stat of the path followed by a
+ * second open: between the two the name can be swapped. NOFOLLOW refuses a symlink, which
+ * could point at a file somebody else controls; NONBLOCK keeps a FIFO with this name from
+ * hanging the poll loop forever on open (the fstat then refuses it as not a file).
+ *
+ * The contents must be one line of printable ASCII. An internal newline (a CRLF file, a
+ * second line pasted by accident) survives `trim()`, fetch rejects the header, and its
+ * error message quotes the header — token included — into a log file. So it is refused
+ * here, and the refusal never repeats what the file holds.
+ */
 export function token(file = path.join(path.dirname(configPath()), 'ntfy-token')): { token?: string } | { why: string } {
-	let st: fs.Stats
+	let fd: number
 	try {
-		st = fs.statSync(file)
-	} catch {
-		return {}
+		fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+	} catch (e) {
+		const code = (e as NodeJS.ErrnoException).code
+		if (code === 'ENOENT') return {}
+		return { why: code === 'ELOOP' ? `${file} is a symlink; put the token in the file itself` : `${file} could not be opened (${code})` }
 	}
-	if (st.mode & 0o077) return { why: `${file} is readable by other users; chmod 600 it` }
-	const t = fs.readFileSync(file, 'utf8').trim()
-	return t ? { token: t } : {}
+	try {
+		const st = fs.fstatSync(fd)
+		if (!st.isFile()) return { why: `${file} is not a regular file` }
+		if (st.uid !== process.getuid?.()) return { why: `${file} belongs to another user` }
+		if (st.mode & 0o077) return { why: `${file} is readable by other users; chmod 600 it` }
+		// A token is tens of bytes; anything this size is the wrong file.
+		if (st.size > 4096) return { why: `${file} is too large to be a token` }
+		const t = fs.readFileSync(fd, 'utf8').trim()
+		if (!t) return {}
+		if (!/^[\x21-\x7e]+$/.test(t)) return { why: `${file} must be one line of printable ASCII (ntfy-token must be one line)` }
+		return { token: t }
+	} finally {
+		fs.closeSync(fd)
+	}
+}
+
+/**
+ * Where the interactive room logs notification problems: `notify.log` beside config.json.
+ *
+ * The room owns the terminal, so a line printed there would draw over the picture, and the
+ * headless and guard logs belong to their launchd services — a second writer would make
+ * a room's problems read as the service's. The config directory is where the token and
+ * the setting already live, so it is where someone fixing notifications is looking, and
+ * GUILDHALL_CONFIG_DIR keeps tests out of the real one. Lines are already one per distinct
+ * problem, so it grows slowly; past 256KB it starts over rather than growing forever.
+ */
+export function fileLog(file = path.join(path.dirname(configPath()), 'notify.log')) {
+	return (line: string) => {
+		try {
+			try {
+				if (fs.lstatSync(file).size > 256 * 1024) fs.unlinkSync(file)
+			} catch {
+				// not there yet
+			}
+			fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+			// O_NONBLOCK so a FIFO left at this path cannot hang the room on open (a regular
+			// file ignores it), then refused unless it is a regular file — as token() does.
+			const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK, 0o600)
+			try {
+				if (!fs.fstatSync(fd).isFile()) return
+				// `mode` applies only on creation; see privatefile.ts.
+				fs.fchmodSync(fd, 0o600)
+				fs.writeSync(fd, `${new Date().toLocaleString('sv-SE').slice(0, 19)}  ${line}\n`)
+			} finally {
+				fs.closeSync(fd)
+			}
+		} catch {
+			// Logging a problem must never become one.
+		}
+	}
 }
 
 /**
@@ -133,8 +252,11 @@ export function token(file = path.join(path.dirname(configPath()), 'ntfy-token')
  * ends is announced from that, not from the settled state being `busy`: answering a prompt
  * and having the rest of the turn take three seconds never settles as busy, and it still
  * finished.
+ *
+ * `busySinceNeeds` is the same question asked since the last "needs you" went out; see
+ * NEEDS_QUIET. `gone` is when the session dropped out of the poll; see GONE_GRACE.
  */
-type Track = { settled: Phase | null; phase: Phase; since: number; worked: boolean; lastDone: number }
+type Track = { settled: Phase | null; phase: Phase; since: number; worked: boolean; lastDone: number; lastNeeds: number; busySinceNeeds: boolean; gone: number | null }
 
 export type Options = {
 	/** The current setting, read each tick so a change on disk reaches a running process. */
@@ -144,6 +266,8 @@ export type Options = {
 	/** Called once per distinct problem, not per tick. */
 	log: (line: string) => void
 	tokenFile?: string
+	/** Tests only: a stand-in for the network. */
+	fetch?: typeof fetch
 }
 
 export class Notifier {
@@ -151,6 +275,8 @@ export class Notifier {
 	private started = false
 	private inFlight = 0
 	private said = ''
+	/** Hosts already warned about in `roaming`, so the warning is once per host, not per post. */
+	private warned = new Set<string>()
 
 	constructor(private o: Options) {}
 
@@ -166,25 +292,38 @@ export class Notifier {
 				// Present at startup: already true, so not news. Appearing later with no
 				// history: settled is null, so a session that turns up already waiting on
 				// you (one stuck before it can start) is announced once it holds.
-				this.seen.set(s.id, { settled: this.started ? null : phase, phase, since: now, worked: phase === 'busy', lastDone: -Infinity })
+				this.seen.set(s.id, { settled: this.started ? null : phase, phase, since: now, worked: phase === 'busy', lastDone: -Infinity, lastNeeds: -Infinity, busySinceNeeds: false, gone: null })
 				continue
 			}
-			if (phase === 'busy') t.worked = true
+			t.gone = null
+			if (phase === 'busy') t.worked = t.busySinceNeeds = true
 			if (phase !== t.phase) {
 				t.phase = phase
 				t.since = now
 			}
 			if (phase === t.settled || now - t.since < SETTLE) continue
+			// Held, not dropped: inside the quiet window the prompt is left unsettled, so a
+			// later poll sends it once the window has passed if it is still waiting. Settling
+			// it here lost it for good — a second prompt 18 s after the first, answered at the
+			// desk between two polls, then left for ten minutes, never buzzed (found in review).
+			if (phase === 'you' && !t.busySinceNeeds && now - t.lastNeeds < NEEDS_QUIET) continue
 			const worked = t.worked
 			t.settled = phase
 			t.worked = phase === 'busy'
-			if (phase === 'you') events.push({ session: s, kind: 'needs' })
-			else if (phase === 'idle' && worked && now - t.lastDone >= DONE_QUIET) {
+			if (phase === 'you') {
+				t.lastNeeds = now
+				t.busySinceNeeds = false
+				events.push({ session: s, kind: 'needs' })
+			} else if (phase === 'idle' && worked && now - t.lastDone >= DONE_QUIET) {
 				t.lastDone = now
 				events.push({ session: s, kind: 'done' })
 			}
 		}
-		for (const id of this.seen.keys()) if (!live.has(id)) this.seen.delete(id)
+		for (const [id, t] of this.seen) {
+			if (live.has(id)) continue
+			t.gone ??= now
+			if (now - t.gone > GONE_GRACE) this.seen.delete(id)
+		}
 		this.started = true
 		if (events.length) this.send(events)
 	}
@@ -204,28 +343,45 @@ export class Notifier {
 		if ('why' in where) return this.say(`notify: not sending — ${where.why}`)
 		const auth = token(this.o.tokenFile)
 		if ('why' in auth) return this.say(`notify: not sending — ${auth.why}`)
-		for (const e of events) {
-			if (this.inFlight >= IN_FLIGHT) {
-				this.say(`notify: ${where.url} is slow to answer; dropping events rather than queueing them`)
-				return
-			}
-			this.inFlight++
-			fetch(where.url, {
-				method: 'POST',
-				headers: { 'content-type': 'application/json', ...(auth.token ? { authorization: `Bearer ${auth.token}` } : {}) },
-				body: JSON.stringify(message(e, n.topic)),
-				signal: AbortSignal.timeout(TIMEOUT),
-			})
-				.then(async (r) => {
-					await r.body?.cancel()
-					if (!r.ok) return this.say(`notify: ${where.url} answered ${r.status}; check the topic and ntfy-token`)
-					if (this.said) {
-						this.said = ''
-						this.o.log('notify: delivering again')
-					}
-				})
-				.catch((err: Error) => this.say(`notify: could not reach ${where.url} — ${err.name === 'TimeoutError' ? 'timed out' : err.message}`))
-				.finally(() => this.inFlight--)
+		// Counted once, before this poll's own posts: see IN_FLIGHT.
+		const room = IN_FLIGHT - this.inFlight
+		if (room <= 0) return this.say(`notify: ${where.url} is slow to answer; dropping events rather than queueing them`)
+		const host = new URL(where.url).hostname
+		if (roaming(host) && !this.warned.has(host)) {
+			this.warned.add(host)
+			this.o.log(`notify: ${host} is private only on the network this Mac is on now; on other Wi-Fi it is a stranger's machine. A tailnet name (.ts.net) is safer`)
 		}
+		const bodies = events.length <= room ? events.map((e) => message(e, n.topic)) : [summary(events, n.topic)]
+		for (const body of bodies) this.post(where.url, auth.token, body)
+	}
+
+	private post(url: string, token: string | undefined, body: object) {
+		this.inFlight++
+		;(this.o.fetch ?? fetch)(url, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(TIMEOUT),
+			// Never follow: a 307/308 re-POSTs the body to wherever it points, which is
+			// whatever host the redirect names — past every check `target()` made.
+			redirect: 'manual',
+		})
+			.then(async (r) => {
+				await r.body?.cancel()
+				if (r.status >= 300 && r.status < 400) return this.say(`notify: ${url} answered with a redirect (${r.status}); not following it — point notify.url at the server itself`)
+				if (!r.ok) return this.say(`notify: ${url} answered ${r.status}; check the topic and ntfy-token`)
+				if (this.said) {
+					this.said = ''
+					this.o.log('notify: delivering again')
+				}
+			})
+			// Never the error's own message. A TypeError raised before the request leaves
+			// (a header fetch refuses) quotes the header, token and all, and this goes to a
+			// log file. The cause's code (ECONNREFUSED, ENOTFOUND) is safe and says enough.
+			.catch((err: Error & { cause?: { code?: unknown } }) => {
+				const code = typeof err.cause?.code === 'string' && /^[A-Z_]+$/.test(err.cause.code) ? err.cause.code : ''
+				this.say(`notify: could not reach ${url} — ${err.name === 'TimeoutError' ? 'timed out' : code || 'the request failed'}`)
+			})
+			.finally(() => this.inFlight--)
 	}
 }

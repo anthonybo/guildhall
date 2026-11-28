@@ -13,10 +13,10 @@ import { BENCH, DEMO, GUARD, HEADLESS, IMAGES, ONCE, cfg, collect } from './run.
 import * as cfgStore from '../config.ts'
 import { snapshot } from '../serve.ts'
 import { answerLocally, answeringLocally } from '../serve/local.ts'
-import { Notifier } from '../notify.ts'
+import { Notifier, fileLog } from '../notify.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
 import { imageIds, sent } from './images.ts'
-import { adoptDiskSettings, serveError, serveHandover, server, syncServe } from './serving.ts'
+import { adoptDiskSettings, adoptNotify, serveError, serveHandover, server, syncServe } from './serving.ts'
 import { animate, layout, sessions, setSessions } from './state.ts'
 import { draw } from './draw.ts'
 import { cleanup, onInput } from './keys.ts'
@@ -26,11 +26,13 @@ let timers: NodeJS.Timeout[] = []
 /**
  * Phone notifications — see notify.ts. Only the process answering the menu bar's socket
  * posts, and a demo room never answers it, so a demo never notifies. The room has nowhere
- * to print a problem without drawing over itself, so it stays quiet; the headless service
- * and the guard log theirs. `cfg.notify` follows the file through `adoptDiskSettings`,
- * except in the guard, which never re-reads its settings.
+ * to print a problem without drawing over itself, so it writes them to `notify.log` in the
+ * config directory (see `fileLog`); the headless service and the guard print theirs to the
+ * log their service already has. `cfg.notify` follows the file through `adoptDiskSettings`,
+ * and in the guard — which re-reads nothing else — through `adoptNotify`, because the guard
+ * can be the one elected to post and must not keep posting after notify is turned off.
  */
-let logLine: (line: string) => void = () => {}
+let logLine: (line: string) => void = fileLog()
 const notifier = new Notifier({ settings: () => cfg.notify, leader: answeringLocally, log: (l) => logLine(l) })
 
 function start() {
@@ -203,6 +205,7 @@ function guard() {
 	let last = false
 	logLine = (l) => console.log(`${stamp()}  ${l}`)
 	const tick = () => {
+		adoptNotify()
 		setSessions(collect())
 		notifier.observe(sessions)
 		awake.sync(sessions)

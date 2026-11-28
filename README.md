@@ -527,16 +527,31 @@ The topic is the only thing between a guesser and your notifications on a server
 without access control, so make it long and random. If the server requires a
 login, put an access token (`ntfy token add`) in `~/.config/guildhall/ntfy-token`
 with `chmod 600` — never in config.json, which is the file people paste when
-asking for help. A token file others can read is refused, not used.
+asking for help. The token must be a single line, in a regular file you own; one
+others can read, a symlink, or one with a second line is refused, not used.
+
+A LAN address or a `.local` name works, but it is private only on the network the
+Mac is on — on someone else's Wi-Fi the same address is a stranger's machine — so
+guildhall says so once in its log. The tailnet name does not have that problem.
+A server that answers with a redirect is not followed: the post would go wherever
+the redirect points.
 
 Only one guildhall posts, however many are running: the one answering the menu
 bar (the room, the headless service and the guard elect it between themselves),
 so each event arrives once. A state must hold for about six seconds before it is
 announced, so a prompt you answer at the desk, or a turn followed at once by the
-next, does not reach your phone. "Needs you" is sent at high priority, "done" at
-the default. Problems — an address refused, a server not answering — are logged
-once by the headless service (`~/Library/Logs/guildhall-headless.log`), never once
-per event.
+next, does not reach your phone. A session that keeps asking without doing any
+work in between is announced at most every 30 seconds; a question that comes sooner
+is held, not dropped, and sent when the 30 seconds are up if it is still waiting. "Needs you" is sent at high
+priority, "done" at the default. When more sessions change at once than can be
+sent together (an agent team finishing), you get one notification counting them
+instead.
+
+Problems — an address refused, a server not answering — are logged once, never
+once per event, by whichever guildhall is posting: the headless service in
+`~/Library/Logs/guildhall-headless.log`, the guard in
+`~/Library/Logs/guildhall-guard.log`, and the room, which cannot print over its
+own picture, in `~/.config/guildhall/notify.log`.
 
 ## Commits and deploys
 

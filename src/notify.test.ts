@@ -15,7 +15,7 @@ import type { Session, State } from './data/types.ts'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-notify-'))
 process.env.GUILDHALL_CONFIG_DIR = dir
-const { Notifier, privateHost, target, token } = await import('./notify.ts')
+const { Notifier, fileLog, privateHost, roaming, target, token } = await import('./notify.ts')
 const { answerLocally, answeringLocally, stopAnswering } = await import('./serve/local.ts')
 
 type Post = { body: Record<string, any>; auth?: string }
@@ -54,6 +54,28 @@ const make = (o: { on?: boolean; leader?: () => boolean; log?: (l: string) => vo
 		log: o.log ?? (() => {}),
 		tokenFile: o.tokenFile ?? path.join(dir, 'no-token'),
 	})
+
+/**
+ * A stand-in for the network that records each post and answers with `answer()`. For what
+ * the real loopback server cannot do on demand: answer instantly, never answer, or throw.
+ */
+type Call = { url: string; body: Record<string, any>; init: RequestInit }
+const fake = (answer: () => Promise<Response> = async () => new Response('{}')) => {
+	const calls: Call[] = []
+	const f = (async (url: string, init: RequestInit) => {
+		calls.push({ url, init, body: JSON.parse(String(init.body)) })
+		return answer()
+	}) as unknown as typeof fetch
+	return { calls, fetch: f }
+}
+/** Lets already-settled promise callbacks run. */
+const flush = () => new Promise((r) => setImmediate(r))
+/** Every session in `ids` goes from working to `state` and holds it past the settling time. */
+const settleAll = (n: InstanceType<typeof Notifier>, ids: string[], state: State, from = 0) => {
+	n.observe(ids.map((id) => session(id, 'working')), from)
+	n.observe(ids.map((id) => session(id, state)), from + 2_000)
+	n.observe(ids.map((id) => session(id, state)), from + 10_000)
+}
 
 /** Long enough for a fetch to the loopback server to land, or to have clearly not. */
 const settle = () => new Promise((r) => setTimeout(r, 250))
@@ -222,4 +244,172 @@ test('two guildhalls running at once: only the one answering the bar socket post
 	assert.match(out, /^ran (true|false)/m, out)
 	assert.equal(got.length, 1, `this process led: ${parentLed}; the other said: ${out}`)
 	await stopAnswering()
+})
+
+test('four sessions needing you at once is one summary post, not three posts and a drop', async () => {
+	const logs: string[] = []
+	const net = fake()
+	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: (l) => logs.push(l), fetch: net.fetch })
+	settleAll(n, ['a', 'b', 'c', 'd'], 'needs')
+	await flush()
+	assert.equal(net.calls.length, 1)
+	assert.equal(net.calls[0].body.title, '4 sessions need you')
+	assert.equal(net.calls[0].body.priority, 4)
+	assert.deepEqual(logs, [])
+	// Three fit, so each is its own post with its own link — and the four before did not
+	// leave the next poll looking "slow".
+	settleAll(n, ['e', 'f', 'g'], 'needs', 20_000)
+	await flush()
+	assert.equal(net.calls.length, 4)
+	assert.deepEqual(net.calls.slice(1).map((c) => c.body.click), ['guildhall://session/e', 'guildhall://session/f', 'guildhall://session/g'])
+	assert.deepEqual(logs, [])
+})
+
+test('posts still pending from earlier polls are what make the server "slow"', async () => {
+	const logs: string[] = []
+	const net = fake(() => new Promise<Response>(() => {}))
+	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: (l) => logs.push(l), fetch: net.fetch })
+	for (const [i, id] of ['a', 'b', 'c', 'd'].entries()) settleAll(n, [id], 'needs', i * 20_000)
+	assert.equal(net.calls.length, 3)
+	assert.equal(logs.length, 1)
+	assert.match(logs[0], /slow to answer/)
+})
+
+test('a token file with a second line is refused without repeating it', async () => {
+	const file = path.join(dir, 'TEST-ONLY-two-line-token')
+	for (const body of ['TEST-ONLY-tok\nsecond', 'TEST-ONLY-tok\r\nsecond\r\n', 'TEST-ONLY tok']) {
+		fs.writeFileSync(file, body, { mode: 0o600 })
+		const got = token(file) as { why: string }
+		assert.match(got.why, /one line/)
+		assert.doesNotMatch(got.why, /TEST-ONLY-tok|second/)
+	}
+	fs.unlinkSync(file)
+})
+
+test('an error fetch raises before sending is logged without its message, which can quote the token', async () => {
+	const file = path.join(dir, 'TEST-ONLY-token-for-errors')
+	fs.writeFileSync(file, 'TEST-ONLY-tok\n', { mode: 0o600 })
+	const logs: string[] = []
+	// What fetch really throws for a bad header, measured: the header value is in the message.
+	const net = fake(async () => {
+		throw new TypeError('Headers.append: "Bearer TEST-ONLY-tok" is an invalid header value.')
+	})
+	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: (l) => logs.push(l), tokenFile: file, fetch: net.fetch })
+	settleAll(n, ['a'], 'needs')
+	await flush()
+	assert.equal(logs.length, 1)
+	assert.match(logs[0], /could not reach/)
+	assert.doesNotMatch(logs[0], /TEST-ONLY-tok/)
+	fs.unlinkSync(file)
+})
+
+test('a redirect is not followed, so the body cannot be re-posted to another host', async () => {
+	const logs: string[] = []
+	const bounce = http.createServer((req, res) => {
+		req.resume()
+		res.writeHead(307, { location: `${URL_}/` }).end()
+	})
+	await new Promise<void>((r) => bounce.listen(0, '127.0.0.1', () => r()))
+	const at = `http://127.0.0.1:${(bounce.address() as { port: number }).port}`
+	const n = new Notifier({ settings: () => ({ url: at, topic: TOPIC }), leader: () => true, log: (l) => logs.push(l) })
+	settleAll(n, ['a'], 'needs')
+	const got = await take()
+	bounce.close()
+	bounce.closeAllConnections()
+	assert.equal(got.length, 0)
+	assert.equal(logs.length, 1)
+	assert.match(logs[0], /redirect \(307\)/)
+})
+
+test('a session missing from one poll keeps its history, and is not announced again', async () => {
+	const net = fake()
+	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: () => {}, fetch: net.fetch })
+	settleAll(n, ['a'], 'needs')
+	n.observe([], 12_000)
+	for (let t = 14_000; t <= 30_000; t += 2_000) n.observe([session('a', 'needs')], t)
+	await flush()
+	assert.equal(net.calls.length, 1)
+	// Gone for longer than the grace period: forgotten, so a return is a new session.
+	n.observe([], 32_000)
+	n.observe([], 100_000)
+	for (let t = 102_000; t <= 112_000; t += 2_000) n.observe([session('a', 'needs')], t)
+	await flush()
+	assert.equal(net.calls.length, 2)
+})
+
+test('needs flapping with idle is quieted; a new question after some work is not', async () => {
+	const net = fake()
+	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: () => {}, fetch: net.fetch })
+	n.observe([session('a', 'done')], 0)
+	// needs for 7s, idle for 7s, for a minute: every needs settles.
+	for (let t = 2_000; t <= 60_000; t += 1_000) n.observe([session('a', Math.floor(t / 7_000) % 2 ? 'needs' : 'done')], t)
+	await flush()
+	assert.equal(net.calls.length, 2)
+	// Asked, answered, worked, asked again twenty seconds after the first: both are news.
+	const m = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: () => {}, fetch: net.fetch })
+	settleAll(m, ['b'], 'needs')
+	m.observe([session('b', 'working')], 12_000)
+	m.observe([session('b', 'working')], 20_000)
+	m.observe([session('b', 'needs')], 22_000)
+	m.observe([session('b', 'needs')], 30_000)
+	await flush()
+	assert.equal(net.calls.length, 4)
+})
+
+test('a second question inside the quiet window is held, then sent, never lost', async () => {
+	const net = fake()
+	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: () => {}, fetch: net.fetch })
+	n.observe([session('a', 'working')], 0)
+	n.observe([session('a', 'needs')], 2_000)
+	n.observe([session('a', 'needs')], 10_000)
+	// Answered at the desk with the tool run falling between two polls, so busy is never
+	// seen; then a second question 18 s after the first, left waiting for ten minutes.
+	for (let t = 12_000; t <= 20_000; t += 2_000) n.observe([session('a', 'done')], t)
+	for (let t = 22_000; t <= 600_000; t += 2_000) n.observe([session('a', 'needs')], t)
+	await flush()
+	assert.equal(net.calls.length, 2, 'the second question never reached the phone')
+	assert.equal(net.calls[1].body.priority, 4)
+})
+
+test('the token is refused through a symlink or a FIFO, and the FIFO does not hang the poll', async () => {
+	const real = path.join(dir, 'TEST-ONLY-real-token')
+	const link = path.join(dir, 'TEST-ONLY-linked-token')
+	fs.writeFileSync(real, 'TEST-ONLY-tok\n', { mode: 0o600 })
+	fs.symlinkSync(real, link)
+	assert.match((token(link) as { why: string }).why, /symlink/)
+	const fifo = path.join(dir, 'TEST-ONLY-fifo-token')
+	await new Promise((r) => spawn('mkfifo', ['-m', '600', fifo]).on('exit', r))
+	assert.match((token(fifo) as { why: string }).why, /not a regular file/)
+	for (const f of [real, link, fifo]) fs.unlinkSync(f)
+})
+
+test('a LAN name is used, with a one-time note that it is private only on this network', async () => {
+	for (const h of ['10.0.0.2', '192.168.1.5', 'mac-mini', 'mac.local', '[fd12::1]']) assert.equal(roaming(h), true, h)
+	for (const h of ['127.0.0.1', 'localhost', '100.64.0.1', 'mac.TEST-ONLY.ts.net', '[::1]', '[fd7a:115c:a1e0::1]']) assert.equal(roaming(h), false, h) // allow-personal: first CGNAT address, not a real machine
+	const logs: string[] = []
+	const net = fake()
+	const n = new Notifier({ settings: () => ({ url: 'http://mac-mini:2586', topic: TOPIC }), leader: () => true, log: (l) => logs.push(l), fetch: net.fetch })
+	settleAll(n, ['a'], 'needs')
+	settleAll(n, ['b'], 'needs', 20_000)
+	await flush()
+	assert.equal(net.calls.length, 2)
+	assert.equal(logs.length, 1)
+	assert.match(logs[0], /mac-mini.*\.ts\.net/)
+	const quiet: string[] = []
+	const m = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: (l) => quiet.push(l), fetch: net.fetch })
+	settleAll(m, ['a'], 'needs')
+	await flush()
+	assert.deepEqual(quiet, [])
+})
+
+test("the room's notify log is private and appends", () => {
+	const file = path.join(dir, 'TEST-ONLY-notify.log')
+	fs.writeFileSync(file, '', { mode: 0o644 })
+	fs.chmodSync(file, 0o644)
+	const log = fileLog(file)
+	log('first')
+	log('second')
+	assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+	assert.match(fs.readFileSync(file, 'utf8'), /first\n.*second\n$/)
+	fs.unlinkSync(file)
 })

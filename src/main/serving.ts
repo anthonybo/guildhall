@@ -181,8 +181,7 @@ export function adoptDiskSettings() {
 	// for precisely because something looks wrong.
 	if (!CODEX_PINNED) cfg.codex = disk.codex
 	cfg.control = disk.control
-	// So turning phone notifications on, off or elsewhere reaches a process already running.
-	if (present) cfg.notify = disk.notify
+	adoptNotify(disk, present)
 	/**
 	 * The awake settings, so the menu bar toggle reaches a room that is already open.
 	 *
@@ -197,6 +196,18 @@ export function adoptDiskSettings() {
 		cfg.awakeDisplay = disk.awakeDisplay
 		applyAwake(disk.awakeMode)
 	}
+}
+
+/**
+ * So turning phone notifications on, off or elsewhere reaches a process already running.
+ *
+ * Its own function because the guard needs exactly this and nothing else from
+ * `adoptDiskSettings`: the guard never serves, so taking up a port change there would bind
+ * a listener in a process that has no business answering one. Only when the file is
+ * there, for the reason given above.
+ */
+export function adoptNotify(disk = cfgStore.load(), present = fs.existsSync(cfgStore.configPath())) {
+	if (present) cfg.notify = disk.notify
 }
 
 /**
