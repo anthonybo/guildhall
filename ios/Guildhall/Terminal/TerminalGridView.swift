@@ -18,9 +18,12 @@ struct TerminalGridView: View {
 	let preferWrapped: Bool
 	/// Reported up so the screen offers Wrapped/Exact only when it would do something.
 	@Binding var cramped: Bool
+	/// The long-press menu's "Select Text": the screen shows the text sheet.
+	var selectText: () -> Void = {}
 
 	@State private var atBottom = true
 	@State private var cache = RenderCache()
+	@Environment(\.dynamicTypeSize) private var typeSize
 
 	/// Within this many points of the end counts as "at the bottom", as the browser
 	/// does (`web/grid.ts:251`), so a pixel of overscroll does not stop following.
@@ -28,7 +31,7 @@ struct TerminalGridView: View {
 
 	var body: some View {
 		GeometryReader { geo in
-			let layout = TerminalLayout(columns: grid.columns, width: geo.size.width, preferWrapped: preferWrapped)
+			let layout = TerminalLayout(columns: grid.columns, width: geo.size.width, preferWrapped: preferWrapped, readable: TerminalLayout.readableSize(UIContentSizeCategory(typeSize)))
 			let lines = cache.lines(for: grid, wrapped: layout.wrapped)
 			ScrollViewReader { proxy in
 				ScrollView(layout.scrollsSideways ? [.vertical, .horizontal] : .vertical) {
@@ -46,11 +49,18 @@ struct TerminalGridView: View {
 					.padding(.leading, 12 + layout.inset)
 					.padding(.trailing, 12)
 					.padding(.vertical, 8)
-					.frame(maxWidth: layout.scrollsSideways ? nil : .infinity, alignment: .leading)
-					.textSelection(.enabled)
+					// At least a screen tall, text at the bottom: a short screen sits on
+					// the composer like the end of a conversation instead of hanging
+					// from the top with the gap below it.
+					.frame(maxWidth: layout.scrollsSideways ? nil : .infinity, minHeight: geo.size.height, alignment: .bottomLeading)
+					// No `.textSelection`: on iOS it offers Copy for ONE line at a time,
+					// which is not a way to copy a reply. The menu below and the text
+					// sheet copy the screen.
 				}
 				.coordinateSpace(name: Self.space)
 				.defaultScrollAnchor(.bottom)
+				// Dragging the screen down takes the keyboard with it, as in Messages.
+				.scrollDismissesKeyboard(.interactively)
 				// Follow new output only while already at the end. Read before layout, so
 				// it is the position from before this screen grew.
 				.onChange(of: grid) {
@@ -63,6 +73,12 @@ struct TerminalGridView: View {
 		// Not under the navigation bar: there it put the system's dark title on the
 		// terminal's dark background in light mode (seen in the first snapshot).
 		.background(grid.background?.color ?? Color(uiColor: .systemBackground), ignoresSafeAreaEdges: [])
+		.contextMenu {
+			Button("Copy Screen", systemImage: "doc.on.doc") {
+				UIPasteboard.general.string = TerminalLines.plainText(grid)
+			}
+			Button("Select Text", systemImage: "text.cursor", action: selectText)
+		}
 		.accessibilityIdentifier("terminal-grid")
 	}
 

@@ -37,21 +37,53 @@ actor FakeTerminalBackend: TerminalBackend {
 	func screen(sessionID: String, ifNoneMatch: String?) async throws -> ScreenRead {
 		screenCalls += 1
 		tagsSent.append(ifNoneMatch)
+		if let screenDelay { try await Task.sleep(for: screenDelay) }
 		if let screenError { throw screenError }
 		let tag = "\"fixture-\(version)\""
 		if ifNoneMatch == tag { return ScreenRead(body: nil, etag: tag) }
 		return ScreenRead(body: body, etag: tag)
 	}
 
+	/// Recorded when it LANDS, after `keyDelays`: the order the server would see. A key
+	/// with an error in `keyErrors` is refused after its delay and not recorded.
 	func key(sessionID: String, key: TerminalKey) async throws {
+		keyCalls += 1
+		if let delay = keyDelays[key] { try await Task.sleep(for: delay) }
+		if let error = keyErrors[key] { throw error }
 		keys.append(key)
+		landed.append("key:\(key.rawValue)")
 	}
+
+	/// Every key POST that reached the server, refused or not.
+	private(set) var keyCalls = 0
+	/// Keys and sends in the order they landed, for ordering between the two.
+	private(set) var landed: [String] = []
+
+	/// How long each key takes to land, so a slow first press can be overtaken.
+	private var keyDelays: [TerminalKey: Duration] = [:]
+	func setKeyDelay(_ delay: Duration?, for key: TerminalKey) { keyDelays[key] = delay }
+	private var keyErrors: [TerminalKey: TerminalError] = [:]
+	func setKeyError(_ error: TerminalError?, for key: TerminalKey) { keyErrors[key] = error }
+
+	/// How many times the refusal latch was cleared, i.e. how many explicit retries.
+	private(set) var refusalsCleared = 0
+	func clearRefusal() async { refusalsCleared += 1 }
+
+	/// How long a screen read takes, so a test can stop the poll mid-read.
+	private var screenDelay: Duration?
+	func setScreenDelay(_ delay: Duration?) { screenDelay = delay }
 
 	func send(sessionID: String, text: String, idempotencyKey: String) async throws -> String? {
 		sends.append(Sent(text: text, key: idempotencyKey))
+		if let sendDelay { try await Task.sleep(for: sendDelay) }
 		if !sendErrors.isEmpty { throw sendErrors.removeFirst() }
+		landed.append("send")
 		return sendNote
 	}
+
+	/// How long a send takes to land, so a key can be tapped while it is in the air.
+	private var sendDelay: Duration?
+	func setSendDelay(_ delay: Duration?) { sendDelay = delay }
 
 	/// Every image uploaded, in order.
 	private(set) var uploads: [Data] = []
@@ -62,8 +94,19 @@ actor FakeTerminalBackend: TerminalBackend {
 	private var commandList: [SlashCommand] = FakeTerminalBackend.commandFixture
 	private var commandsError: TerminalError?
 
+	/// How long an upload takes; one canceled during it is counted.
+	private var uploadDelay: Duration?
+	private(set) var uploadsCanceled = 0
+	func setUploadDelay(_ delay: Duration?) { uploadDelay = delay }
+
 	func upload(image: Data) async throws -> String {
 		uploads.append(image)
+		if let uploadDelay {
+			do { try await Task.sleep(for: uploadDelay) } catch {
+				uploadsCanceled += 1
+				throw error
+			}
+		}
 		if !uploadErrors.isEmpty { throw uploadErrors.removeFirst() }
 		return "/tmp/guildhall-uploads/fixture-\(uploads.count).jpg"
 	}
@@ -72,6 +115,19 @@ actor FakeTerminalBackend: TerminalBackend {
 		commandCalls += 1
 		if let commandsError { throw commandsError }
 		return commandList
+	}
+
+	/// Every `newLook` request, counted whether it succeeded or not.
+	private(set) var lookCalls = 0
+	/// Thrown by the next `newLook`; after that, each call answers the next look in turn.
+	private var lookError: TerminalError?
+	func setLookError(_ error: TerminalError?) { lookError = error }
+
+	func newLook(sessionID: String) async throws -> (palette: Int, hueShift: Int) {
+		lookCalls += 1
+		if let lookError { throw lookError }
+		// Palette 0-5 like the six sprite sheets, hue steps of 55 like the server's.
+		return (palette: lookCalls % 6, hueShift: 55 * (lookCalls / 6))
 	}
 
 	func setUploadErrors(_ errors: [TerminalError]) { uploadErrors = errors }

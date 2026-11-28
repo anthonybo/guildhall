@@ -88,13 +88,26 @@ struct Session: Identifiable, Hashable, Sendable, Decodable {
 	var turns: Int?
 	var agents: String?
 	var agent: String?
+	/// Which worker sprite sheet, and how far its hue is turned: the session's identity
+	/// in the office, assigned by the server so the phone draws the same person.
+	var palette: Int?
+	var hueShift: Double?
+	/// Rank from work done (`levelFor` in src/data/score.ts), and the score behind it.
+	var level: Int?
+	var xp: Double?
 
 	var state: SessionState { SessionState(stateRaw ?? "") }
 
 	/// What the list shows as the name: the project, with the discriminator the server
 	/// adds only when two live sessions share a name.
 	var displayName: String {
-		let base = [name, proj].compactMap { $0 }.first { !$0.isEmpty } ?? "Session"
+		// The project first, as the browser's list and the office's nameplates show it.
+		// `name` is the server's internal label — folder plus a code — so a session started
+		// in ~/projects itself read "projects-5b" here while the browser said "example-project".
+		let base = [proj, name].compactMap { $0 }.first { !$0.isEmpty } ?? "Session"
+		// Then what the browser shows beside it (`web/list.ts`): where it moved to, else
+		// which of two same-named sessions this is.
+		if let away, !away.isEmpty { return "\(base) → \(away)" }
 		guard let distinct, !distinct.isEmpty else { return base }
 		return "\(base) · \(distinct)"
 	}
@@ -114,6 +127,7 @@ struct Session: Identifiable, Hashable, Sendable, Decodable {
 	private enum Keys: String, CodingKey {
 		case id, pid, name, proj, away, distinct, cwd, state, waitingFor, stale, title, doing, short, last
 		case ctxUsed, ctxLimit, tab, workspace, surface, panes, deferred, unread, toolKind, turns, agents, agent
+		case palette, hueShift, level, xp
 	}
 
 	init(from decoder: Decoder) throws {
@@ -146,6 +160,10 @@ struct Session: Identifiable, Hashable, Sendable, Decodable {
 		turns = get(.turns)
 		agents = get(.agents)
 		agent = get(.agent)
+		palette = get(.palette)
+		hueShift = get(.hueShift)
+		level = get(.level)
+		xp = get(.xp)
 	}
 }
 

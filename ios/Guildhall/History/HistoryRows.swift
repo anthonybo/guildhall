@@ -7,48 +7,60 @@ struct HistoryRowView: View {
 	let row: HistoryRow
 	let images: HistoryImages
 	@Binding var expanded: Set<String>
+	/// The message open in the Select Text sheet, held by the list for the same reason
+	/// as `expanded`.
+	@Binding var selecting: SelectedText?
 
 	var body: some View {
 		switch row.content {
 		case .you(let text, let date, let queued):
-			YouCard(text: text, date: date, queued: queued)
+			YouBubble(text: text, date: date, queued: queued, selecting: $selecting)
 		case .notice(let words):
+			// Claude Code's words, not yours: a quiet centered line, as a messaging app
+			// marks something that happened rather than something said.
 			Text(words)
-				.font(.caption)
+				.font(.footnote)
 				.foregroundStyle(.secondary)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal, 8)
-				.padding(.vertical, 4)
-				.overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+				.multilineTextAlignment(.center)
+				.frame(maxWidth: .infinity)
+				.padding(.horizontal, 24)
+				.copyMenu(plain: words, codes: [], selecting: $selecting)
 		case .reply(let text):
 			MarkdownText(text: text)
 				.frame(maxWidth: .infinity, alignment: .leading)
+				// The menu's preview is the reply itself, so it needs a shape to lift.
+				.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10))
+				.copyMenu(plain: MarkdownBlock.plainText(text), codes: MarkdownBlock.codeBlocks(text), selecting: $selecting)
+				.accessibilityIdentifier("history-reply")
 		case .thinking(let text):
 			DisclosureGroup(isExpanded: $expanded.member(row.id)) {
 				Text(text)
 					.italic()
 					.foregroundStyle(.secondary)
-					.textSelection(.enabled)
 					.frame(maxWidth: .infinity, alignment: .leading)
 					.padding(.top, 4)
+					.copyMenu(plain: text, codes: [], selecting: $selecting)
 			} label: {
 				Label("Thinking", systemImage: "brain")
 					.font(.subheadline)
-					.foregroundStyle(.secondary)
+					.foregroundStyle(Color.secondary)
 			}
+			// A grey chevron: in the app's gold, one on every fold read as a column of
+			// buttons beside the conversation.
+			.tint(.secondary)
 		case .run(let steps):
 			RunView(id: row.id, steps: steps, expanded: $expanded)
+				.tint(.secondary)
 		case .image(let ref, let caption, let pasted):
 			HistoryImageView(ref: ref, caption: pasted ? "Pasted picture" : caption, images: images)
 		case .other(let text):
 			Text(text)
 				.font(.callout)
 				.foregroundStyle(.secondary)
-				.textSelection(.enabled)
 				.frame(maxWidth: .infinity, alignment: .leading)
+				.copyMenu(plain: text, codes: [], selecting: $selecting)
 		}
 	}
-
 }
 
 fileprivate extension Binding where Value == Set<String> {
@@ -57,49 +69,6 @@ fileprivate extension Binding where Value == Set<String> {
 		Binding<Bool>(
 			get: { wrappedValue.contains(key) },
 			set: { if $0 { wrappedValue.insert(key) } else { wrappedValue.remove(key) } })
-	}
-}
-
-/// A message you typed: a card of its own, because three of them in ninety-four
-/// entries are the only way to find your place (`web/transcript.ts:75-82`). Pink,
-/// the browser's `--color-you`: a color nothing else in the history uses.
-private struct YouCard: View {
-	let text: String
-	let date: Date?
-	let queued: Bool
-
-	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			// When, on your messages only: against a landmark, "3 hr. ago" is what turns a
-			// wall of conversation into somewhere you can navigate. On every reply it would
-			// be noise — they are all within a minute of the message above them.
-			HStack(spacing: 4) {
-				Text("YOU").fontWeight(.bold)
-				if let date {
-					Text("·")
-					Text(date, format: .relative(presentation: .named))
-				}
-			}
-			.font(.caption)
-			.foregroundStyle(Color.pink)
-			if queued {
-				Text("Sent while Claude was working")
-					.font(.caption2)
-					.foregroundStyle(.secondary)
-			}
-			Text(text)
-				.textSelection(.enabled)
-				.frame(maxWidth: .infinity, alignment: .leading)
-		}
-		.padding(10)
-		.background(Color.pink.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-		.overlay(alignment: .leading) {
-			UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8)
-				.fill(Color.pink)
-				.frame(width: 4)
-		}
-		.padding(.top, 12)
-		.accessibilityElement(children: .combine)
 	}
 }
 
@@ -121,6 +90,9 @@ private struct RunView: View {
 			.padding(.leading, 4)
 		} label: {
 			HStack(spacing: 6) {
+				Image(systemName: "wrench.and.screwdriver")
+					.foregroundStyle(Color.secondary)
+					.accessibilityHidden(true)
 				HStack(spacing: 2) {
 					ForEach(Array(dots.enumerated()), id: \.offset) { _, color in
 						Circle().fill(color).frame(width: 7, height: 7)
@@ -184,13 +156,19 @@ private struct StepView: View {
 		HStack(alignment: .firstTextBaseline, spacing: 6) {
 			if step.failed {
 				Image(systemName: "exclamationmark.triangle.fill")
+					.foregroundStyle(.red)
 					.accessibilityLabel("Failed")
+			} else {
+				// The class of work as a dot, the words in a text color: cyan and green
+				// text on white are under 3:1, and the dot says the same at a glance.
+				Circle().fill(tint).frame(width: 7, height: 7)
+					.accessibilityHidden(true)
 			}
 			Text(step.label)
 				.font(.footnote.monospaced())
+				.foregroundStyle(step.failed ? Color.red : Color.secondary)
 				.lineLimit(3)
 		}
-		.foregroundStyle(tint)
 		.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
 	}
 
@@ -213,8 +191,7 @@ private struct StepView: View {
 			}
 		}
 		.padding(8)
-		.background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
-		.overlay(alignment: .leading) { Rectangle().fill(tint).frame(width: 2) }
+		.background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 	}
 }
 
@@ -227,8 +204,8 @@ private struct Chunk: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 2) {
-			Text(tag)
-				.font(.caption2)
+			Label(tag, systemImage: tag == "removed" ? "minus" : "plus")
+				.font(.caption2.weight(.semibold))
 				.foregroundStyle(color)
 			ScrollView(.horizontal) {
 				Text(text)
@@ -238,7 +215,8 @@ private struct Chunk: View {
 			}
 		}
 		.padding(6)
-		.overlay(alignment: .leading) { Rectangle().fill(color).frame(width: 2) }
+		// A wash of red or green, as a diff view shades it, rather than a stripe down one side.
+		.background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
 		.accessibilityElement(children: .combine)
 	}
 }

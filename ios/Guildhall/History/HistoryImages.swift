@@ -7,26 +7,39 @@ import UIKit
 /// screen — the browser does the same (`web/historyimage.ts`), because one real session
 /// measured 72 pictures and 24 MB, most of which nobody scrolls back to.
 ///
-/// Bounded at 24, the number the browser keeps for the terminal's pictures
-/// (`web/termimages.ts`): a phone that kept every one would be killed for memory long
-/// before anyone scrolled back that far. Each is also shrunk to the longest side a
-/// phone screen can show, for the same reason.
+/// Bounded by what the decoded pictures cost, not only by how many there are: a phone
+/// that kept every one would be killed for memory long before anyone scrolled back that
+/// far. The count alone (24, the number the browser keeps for the terminal's pictures,
+/// `web/termimages.ts`) was not a bound at all here: a 1600 px picture is 6-10 MB once
+/// decoded, so 24 of them could hold 240 MB. 40 MB keeps at least four of the largest
+/// and dozens of ordinary screenshots. Each is also shrunk to the longest side a phone
+/// screen can show, for the same reason.
+///
+/// The cost is bounded rather than `maxSide` lowered: the row shows a picture 360 pt
+/// tall, but a tap opens it full screen, where 1600 px is about what a 3x phone shows.
 actor HistoryImages {
 	static let limit = 24
+	/// Bytes of decoded pixels kept, at most (see above).
+	static let budget = 40 * 1024 * 1024
 	/// Three times a 430-point-wide phone: anything bigger is pixels nobody sees.
 	static let maxSide: CGFloat = 1600
 
 	private let api: TranscriptAPI
 	private let sessionID: SessionID
+	private let budget: Int
 	private var images: [String: UIImage] = [:]
+	private var costs: [String: Int] = [:]
+	/// The sum of `costs`.
+	private var held = 0
 	/// Least recently used first.
 	private var order: [String] = []
 	/// So two rows showing the same picture, or a row redrawn mid-fetch, ask once.
 	private var inFlight: [String: Task<UIImage, Error>] = [:]
 
-	init(api: TranscriptAPI, sessionID: SessionID) {
+	init(api: TranscriptAPI, sessionID: SessionID, budget: Int = HistoryImages.budget) {
 		self.api = api
 		self.sessionID = sessionID
+		self.budget = budget
 	}
 
 	func image(_ ref: String) async throws -> UIImage {
@@ -45,14 +58,31 @@ actor HistoryImages {
 		inFlight[ref] = task
 		defer { inFlight[ref] = nil }
 		let image = try await task.value
-		images[ref] = image
+		if images[ref] == nil {
+			let cost = Self.cost(image)
+			images[ref] = image
+			costs[ref] = cost
+			held += cost
+		}
 		touch(ref)
-		while order.count > Self.limit { images[order.removeFirst()] = nil }
+		// The newest always stays, even alone over budget: it is the one on screen.
+		while order.count > Self.limit || (held > budget && order.count > 1) {
+			let old = order.removeFirst()
+			images[old] = nil
+			held -= costs.removeValue(forKey: old) ?? 0
+		}
 		return image
 	}
 
-	/// How many are held, for tests.
+	/// How many are held, and their decoded bytes, for tests.
 	var count: Int { images.count }
+	var bytes: Int { held }
+
+	/// What a picture costs in memory once drawn: its decoded bitmap.
+	static func cost(_ image: UIImage) -> Int {
+		if let cg = image.cgImage { return cg.bytesPerRow * cg.height }
+		return Int(image.size.width * image.scale * image.size.height * image.scale) * 4
+	}
 
 	private func touch(_ ref: String) {
 		order.removeAll { $0 == ref }

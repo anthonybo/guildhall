@@ -21,7 +21,8 @@ struct TerminalLayout: Equatable {
 	/// 70-column screen, which needs 8.68 to fit a 390 phone, does not scroll.
 	static let legible: CGFloat = 8
 	/// Reflowed text size (`READABLE`): about 50 characters on a 390 screen, a
-	/// comfortable measure for prose.
+	/// comfortable measure for prose. The browser's number, and the default here; the
+	/// screen passes the person's Dynamic Type size instead (`readableSize`).
 	static let readable: CGFloat = 12
 	/// Smallest a fixed row is shrunk to; below it the row is clipped at the right
 	/// (`FIXED_MIN`) — a status bar losing its last cells reads better than one at a
@@ -54,14 +55,17 @@ struct TerminalLayout: Equatable {
 	/// The exact grid is wider than the screen and scrolls sideways.
 	var scrollsSideways: Bool
 	var usable: CGFloat
+	/// The size reflowed text is drawn at, and the most a fixed row grows to.
+	var readable: CGFloat
 
-	init(columns: Int, width: CGFloat, preferWrapped: Bool, advance: CGFloat = TerminalLayout.advance) {
+	init(columns: Int, width: CGFloat, preferWrapped: Bool, readable: CGFloat = TerminalLayout.readable, advance: CGFloat = TerminalLayout.advance) {
 		let cols = CGFloat(max(1, columns))
 		usable = max(200, width - Self.pad)
+		self.readable = readable
 		let exact = min(Self.comfortable, usable / (cols * advance))
-		cramped = exact < Self.readable
+		cramped = exact < readable
 		wrapped = preferWrapped && cramped
-		fontSize = wrapped ? Self.readable : max(Self.legible, exact)
+		fontSize = wrapped ? readable : max(Self.legible, exact)
 		let gridWidth = cols * advance * fontSize
 		inset = wrapped ? 0 : max(0, usable - gridWidth) / 2
 		scrollsSideways = !wrapped && gridWidth > usable + 0.5
@@ -70,6 +74,17 @@ struct TerminalLayout: Equatable {
 	/// The size a fixed row is drawn at in wrapped mode: just small enough for the
 	/// cells it uses to fit, between `fixedMin` and `readable`.
 	func fixedSize(used: Int, advance: CGFloat = TerminalLayout.advance) -> CGFloat {
-		max(Self.fixedMin, min(Self.readable, usable / (CGFloat(max(1, used)) * advance)))
+		max(Self.fixedMin, min(readable, usable / (CGFloat(max(1, used)) * advance)))
+	}
+
+	/// Reflowed text at the person's text size: the footnote style's point size, drawn
+	/// monospaced. 13 at the default size against the browser's fixed 12, which the
+	/// first phone build used and read as small on a phone, and it grows with the
+	/// person's text size as the rest of the app does.
+	/// Capped at 24: past it a 390pt screen holds about 25 cells a line and a reply
+	/// stops reading as text.
+	static func readableSize(_ category: UIContentSizeCategory) -> CGFloat {
+		let traits = UITraitCollection(preferredContentSizeCategory: category)
+		return min(24, UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).pointSize)
 	}
 }

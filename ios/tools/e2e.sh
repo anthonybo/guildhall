@@ -15,6 +15,17 @@ ROOT="$(cd .. && pwd)"
 [ -f "$ROOT/dist/main.mjs" ] || { echo "build guildhall first: npm run build"; exit 1; }
 
 TMP="$(mktemp -d)"
+SERVER=""
+# Set before anything else can fail: the directory is about to hold this run's passcode,
+# and a cleanup armed only after the server starts left it behind whenever an earlier
+# line failed. INT and TERM exit, so the EXIT trap runs once and the script stops there
+# rather than carrying on after the interrupt.
+cleanup() {
+	[ -z "$SERVER" ] || kill "$SERVER" 2>/dev/null || :
+	rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 PORT=$(( 47000 + $$ % 1000 ))
 # A test value made for this run, never a real passcode.
 CODE=$(printf '%04d' $(( $(od -An -N2 -tu2 /dev/urandom) % 10000 )))
@@ -25,7 +36,6 @@ printf '{"serve":true,"host":"127.0.0.1","port":%s,"control":false}\n' "$PORT" >
 GUILDHALL_CONFIG_DIR="$TMP" GUILDHALL_HOME="$TMP" \
 	node "$ROOT/dist/main.mjs" --headless --demo --no-awake --port "$PORT" > "$TMP/server.log" 2>&1 &
 SERVER=$!
-trap 'kill "$SERVER" 2>/dev/null; rm -rf "$TMP"' EXIT INT TERM
 
 # Up when it answers; the passcode page is a 200 or a redirect, either will do.
 i=0

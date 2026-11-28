@@ -8,7 +8,19 @@ import Foundation
 /// so the matching and the give-up can be tested without either.
 struct SpawnWait: Hashable, Sendable {
 	let started: SpawnAPI.Started
-	let since: Date
+	/// When the wait began, moved later by every stretch spent in the background, so
+	/// the 75 s are 75 s of somebody looking. Wall-clock, a trip to another app ran
+	/// the limit out unseen.
+	private(set) var since: Date
+	/// Set while the app is in the background.
+	private(set) var pausedAt: Date?
+	/// When the app last came back from the background; nil if it never left.
+	private(set) var resumedAt: Date?
+
+	init(started: SpawnAPI.Started, since: Date) {
+		self.started = started
+		self.since = since
+	}
 
 	/// Comfortably past a slow 30 s start, so a session that is merely slow is not
 	/// reported as failed. One stuck on the folder-trust prompt does not need longer: it
@@ -24,9 +36,29 @@ struct SpawnWait: Hashable, Sendable {
 
 	/// Found wins over late: a row that arrives on the same message as the deadline is
 	/// still the one asked for, and opening it beats telling someone to go and look.
-	func check(_ sessions: [Session], now: Date) -> Outcome {
+	///
+	/// `receivedAt` is when `sessions` arrived. Back from the background, the list on
+	/// screen is the one from before the app left, which cannot show a session that came
+	/// up meanwhile — judging it said "Not up yet" about a session that was up. So after
+	/// a trip away, it gives up only on a list received since coming back.
+	func check(_ sessions: [Session], now: Date, receivedAt: Date? = nil) -> Outcome {
 		if let match = Self.match(started, in: sessions) { return .found(match) }
-		return now.timeIntervalSince(since) > Self.limit ? .gaveUp : .waiting
+		guard pausedAt == nil, now.timeIntervalSince(since) > Self.limit else { return .waiting }
+		if let resumedAt, (receivedAt ?? .distantPast) < resumedAt { return .waiting }
+		return .gaveUp
+	}
+
+	/// The app went to the background: stop the clock.
+	mutating func pause(at now: Date) {
+		if pausedAt == nil { pausedAt = now }
+	}
+
+	/// The app came back: start the clock again where it stopped.
+	mutating func resume(at now: Date) {
+		guard let pausedAt else { return }
+		since = since.addingTimeInterval(max(0, now.timeIntervalSince(pausedAt)))
+		self.pausedAt = nil
+		resumedAt = now
 	}
 
 	/// The row for `started`, or nil while it has not appeared.

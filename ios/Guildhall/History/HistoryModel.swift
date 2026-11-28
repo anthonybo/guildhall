@@ -52,6 +52,10 @@ final class HistoryModel {
 	private let sleep: @Sendable (Duration) async throws -> Void
 	private var loop: Task<Void, Never>?
 	private var busy = false
+	/// `loadOlder` calls waiting for the read in flight to finish.
+	@ObservationIgnored private var idle: [CheckedContinuation<Void, Never>] = []
+	/// Failed reads in a row, for the backoff.
+	private var failures = 0
 	/// Bumps on a reset, so a read that started before it is thrown away when it lands.
 	private var generation = 0
 
@@ -74,23 +78,33 @@ final class HistoryModel {
 
 	/// Start reading: the newest page if none is loaded, then every 3 s what is new.
 	/// Called when the view appears and when the app comes back to the foreground.
-	func start() {
+	func start() { start(clearingRefusal: false) }
+
+	private func start(clearingRefusal: Bool) {
 		guard loop == nil, !halted else { return }
 		let sleep = self.sleep
+		let api = self.api
 		loop = Task { [weak self] in
+			// Only `resume()` passes true: the person asked, so one request goes out.
+			if clearingRefusal { await api.api.retry() }
 			while !Task.isCancelled {
-				guard await self?.tick() == true else { return }
-				try? await sleep(HistoryModel.interval)
+				guard let delay = await self?.tick() else { return }
+				try? await sleep(delay)
 			}
 		}
 	}
 
-	/// One poll; false ends the loop. Until a page has arrived the poll IS the first read,
-	/// so a history opened with no signal fills in once there is one.
-	private func tick() async -> Bool {
-		guard !halted else { return false }
+	/// One poll, and how long to wait before the next; nil ends the loop. Until a page
+	/// has arrived the poll IS the first read, so a history opened with no signal fills
+	/// in once there is one.
+	///
+	/// Failures back off as the terminal's do (`failureBackoff`): a Mac out of reach was
+	/// asked every 3 s for as long as the history stayed open.
+	private func tick() async -> Duration? {
+		guard !halted else { return nil }
 		if pages.isEmpty { await loadNewest() } else { await catchUp() }
-		return !halted
+		if halted { return nil }
+		return failures > 0 ? failureBackoff(failures) : Self.interval
 	}
 
 	/// Stop polling: the view went away or the app went to the background.
@@ -100,10 +114,13 @@ final class HistoryModel {
 	}
 
 	/// After a refusal, once the person has done something about it. Never automatic.
+	/// Clears the shared refusal latch first, so the tap costs exactly one request —
+	/// before, the latch answered for the server and "Try again" never reached it.
 	func resume() {
 		guard halted else { return }
 		status = pages.isEmpty ? .loading : .live
-		start()
+		failures = 0
+		start(clearingRefusal: true)
 	}
 
 	// MARK: Reading
@@ -112,7 +129,7 @@ final class HistoryModel {
 	func loadNewest() async {
 		guard !busy, !halted else { return }
 		busy = true
-		defer { busy = false }
+		defer { finished() }
 		let started = generation
 		do {
 			let page = try await api.page(sessionID: sessionID)
@@ -123,6 +140,7 @@ final class HistoryModel {
 			exhausted = page.cursor == nil
 			end = page.end
 			status = .live
+			failures = 0
 			rebuild()
 		} catch {
 			fail(error)
@@ -130,12 +148,20 @@ final class HistoryModel {
 	}
 
 	/// Read the page before the oldest one. Called on reaching the top.
+	///
+	/// Waits out a read already in flight rather than returning: the view asks only when
+	/// its top spinner appears, so a call dropped because a catch-up was in the air left
+	/// the spinner on screen with nothing coming until it was scrolled away and back.
 	func loadOlder() async {
+		while busy { await withCheckedContinuation { idle.append($0) } }
+		// The spinner that asked scrolled away while this waited: its task is canceled,
+		// and the page would be fetched for nobody.
+		if Task.isCancelled { return }
 		guard !busy, !halted, !exhausted, let before = cursor, !pages.isEmpty else { return }
 		busy = true
 		loadingOlder = true
 		defer {
-			busy = false
+			finished()
 			loadingOlder = false
 		}
 		let started = generation
@@ -147,6 +173,7 @@ final class HistoryModel {
 			cursor = page.cursor
 			exhausted = page.cursor == nil
 			status = .live
+			failures = 0
 			rebuild()
 		} catch {
 			fail(error)
@@ -162,11 +189,12 @@ final class HistoryModel {
 		do {
 			update = try await api.since(sessionID: sessionID, end: end)
 		} catch {
-			busy = false
+			finished()
 			fail(error)
 			return
 		}
-		busy = false
+		finished()
+		failures = 0
 		guard started == generation else { return }
 		switch update {
 		case .reset:
@@ -191,7 +219,18 @@ final class HistoryModel {
 		rows = pages.flatMap { TranscriptLayout.rows($0.entries, page: $0.key) }
 	}
 
+	/// A read is over: let the next one in, and wake any `loadOlder` waiting for it.
+	private func finished() {
+		busy = false
+		let waiting = idle
+		idle = []
+		for w in waiting { w.resume() }
+	}
+
 	private func fail(_ error: Error) {
+		// Stopped while this was in the air: the failure is the cancellation, not the
+		// server, and showing it flashed "trouble" on every quick stop()/start().
+		if Task.isCancelled { return }
 		let message: String
 		if let e = error as? APIError {
 			message = e.message
@@ -207,6 +246,7 @@ final class HistoryModel {
 		} else {
 			message = error.localizedDescription
 		}
+		failures += 1
 		status = .trouble(message)
 	}
 

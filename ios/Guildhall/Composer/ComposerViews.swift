@@ -32,9 +32,11 @@ struct AttachButton: View {
 			.accessibilityIdentifier("composer-paste")
 		} label: {
 			Image(systemName: "paperclip")
-				.frame(width: 36, height: 36)
+				.font(.title3)
+				.frame(width: 44, height: 44)
+				.contentShape(Rectangle())
 		}
-		.buttonStyle(.bordered)
+		.buttonStyle(.borderless)
 		.disabled(disabled)
 		.accessibilityLabel("Attach a picture")
 		.accessibilityIdentifier("composer-attach")
@@ -78,47 +80,64 @@ struct AttachmentStrip: View {
 	var body: some View {
 		if !composer.attachments.isEmpty {
 			ScrollView(.horizontal, showsIndicators: false) {
-				HStack(spacing: 8) {
+				HStack(spacing: 10) {
 					ForEach(composer.attachments) { chip in
 						AttachmentChip(chip: chip) { composer.remove(chip.id) }
 					}
 				}
-				.padding(.horizontal, 8)
+				// Room inside the scroll view for each chip's remove badge, which sits
+				// over its corner as in Messages and would otherwise be clipped.
+				.padding(.horizontal, 16)
+				.padding(.top, 14)
+				.padding(.bottom, 4)
 			}
-			.padding(.vertical, 4)
 			.accessibilityIdentifier("composer-attachments")
 		}
 	}
 }
 
+/// A thumbnail with a remove badge on its corner, as Messages shows a picture about
+/// to be sent; one that failed says why beside it.
 private struct AttachmentChip: View {
 	let chip: ComposerModel.Attachment
 	let remove: () -> Void
 
 	var body: some View {
-		HStack(spacing: 6) {
+		HStack(spacing: 10) {
 			preview
-				.frame(width: 44, height: 44)
-				.clipShape(RoundedRectangle(cornerRadius: 6))
+				.frame(width: 56, height: 56)
+				.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 			if case .failed(let why) = chip.state {
 				Text(why)
-					.font(.caption2)
+					.font(.footnote)
 					.foregroundStyle(.red)
 					.lineLimit(2)
-					.frame(maxWidth: 180, alignment: .leading)
+					.frame(maxWidth: 200, alignment: .leading)
+					.padding(.trailing, 14)
 			}
+		}
+		.background {
+			if case .failed = chip.state {
+				RoundedRectangle(cornerRadius: 12, style: .continuous)
+					.fill(Color(uiColor: .secondarySystemBackground))
+			}
+		}
+		.overlay(alignment: .topTrailing) {
 			Button(action: remove) {
+				// A cross in the background color on a disc in the text color: it stands
+				// out over any photo, light or dark, in either mode.
 				Image(systemName: "xmark.circle.fill")
-					.font(.system(size: 18))
-					.foregroundStyle(.secondary)
-					.frame(width: 28, height: 44)
+					.symbolRenderingMode(.palette)
+					.foregroundStyle(Color(uiColor: .systemBackground), Color(uiColor: .label).opacity(0.75))
+					.font(.title3)
+					.frame(width: 44, height: 44)
+					.contentShape(Rectangle())
 			}
 			.buttonStyle(.plain)
+			.offset(x: 14, y: -14)
 			.accessibilityLabel(removeLabel)
 			.accessibilityIdentifier("composer-remove-attachment")
 		}
-		.padding(4)
-		.background(RoundedRectangle(cornerRadius: 8).fill(Color(uiColor: .secondarySystemBackground)))
 		.accessibilityElement(children: .contain)
 		.accessibilityLabel(stateLabel)
 	}
@@ -160,77 +179,3 @@ private struct AttachmentChip: View {
 	}
 }
 
-/// The commands matching what follows the slash, above the message box, while the
-/// draft is a command still being written. A tap completes the name; it never sends.
-struct SlashMenuList: View {
-	let composer: ComposerModel
-	let draft: String
-
-	var body: some View {
-		if let hits = composer.menu(for: draft) {
-			VStack(alignment: .leading, spacing: 0) {
-				Text(header(hits.count))
-					.font(.caption2)
-					.foregroundStyle(.secondary)
-					.padding(.horizontal, 12)
-					.padding(.vertical, 4)
-				ScrollView {
-					LazyVStack(alignment: .leading, spacing: 0) {
-						ForEach(hits, id: \.self) { command in
-							row(command)
-							Divider().padding(.leading, 12)
-						}
-					}
-				}
-				// About five rows: enough to choose from without pushing the screen being
-				// answered off the top while the keyboard is up.
-				.frame(maxHeight: 250)
-				.fixedSize(horizontal: false, vertical: true)
-			}
-			.background(Color(uiColor: .systemBackground))
-			.overlay(alignment: .top) { Divider() }
-			.accessibilityIdentifier("slash-menu")
-		}
-	}
-
-	private func header(_ shown: Int) -> String {
-		if composer.loadingCommands, composer.commands == nil { return "Loading commands…" }
-		if let error = composer.commandsError, composer.commands == nil { return error }
-		let total = composer.commands?.count ?? 0
-		if total == 0 { return "No commands found on this machine" }
-		if shown == 0 { return "Nothing matching \"\(SlashMenuRules.query(in: draft) ?? "")\"" }
-		return SlashMenuRules.count(shown: shown, of: total)
-	}
-
-	private func row(_ command: SlashCommand) -> some View {
-		Button {
-			composer.pick(command)
-		} label: {
-			VStack(alignment: .leading, spacing: 2) {
-				HStack(alignment: .firstTextBaseline) {
-					Text("/\(command.name)")
-						.font(.system(size: 15, weight: .semibold, design: .monospaced))
-						.lineLimit(1)
-					Spacer(minLength: 8)
-					if !command.scope.isEmpty {
-						Text(command.scope)
-							.font(.caption2)
-							.foregroundStyle(.secondary)
-					}
-				}
-				if !command.description.isEmpty {
-					// One line: two made the browser's rows a third of the list each.
-					Text(command.description)
-						.font(.caption)
-						.foregroundStyle(.secondary)
-						.lineLimit(1)
-				}
-			}
-			.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-			.padding(.horizontal, 12)
-			.contentShape(Rectangle())
-		}
-		.buttonStyle(.plain)
-		.accessibilityIdentifier("slash-\(command.name)")
-	}
-}

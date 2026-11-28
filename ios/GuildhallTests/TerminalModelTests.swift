@@ -38,7 +38,7 @@ struct TerminalModelTests {
 		// Nothing restarts it but the person: coming back to the foreground does not.
 		m.start()
 		await m.refresh()
-		await m.press(.down)
+		await m.press(.down).value
 		try await Self.settle()
 		#expect(await backend.screenCalls == 1)
 		#expect(await backend.keys.isEmpty)
@@ -87,7 +87,38 @@ struct TerminalModelTests {
 		try await Self.settle()
 		m.stop()
 		#expect(waits.all.count > 2)
-		#expect(Set(waits.all) == [.seconds(2)])
+		// The fixture never changes after the first read, so after five 304s it slows.
+		#expect(Array(waits.all.prefix(5)) == Array(repeating: .seconds(2), count: 5))
+	}
+
+	@Test func aStillScreenSlowsDownAndAChangeSpeedsItUp() async throws {
+		let backend = FakeTerminalBackend()
+		let waits = Waits()
+		let m = Self.model(backend, waits: waits)
+		m.start()
+		try await Self.settle()
+		#expect(Array(waits.all.prefix(7)) == [.seconds(2), .seconds(2), .seconds(2), .seconds(2), .seconds(2), .seconds(5), .seconds(5)])
+		await backend.setScreen(FakeTerminalBackend.fixture + Data(" ".utf8))
+		let before = waits.all.count
+		try await Self.settle()
+		m.stop()
+		#expect(waits.all.dropFirst(before).prefix(3).contains(.seconds(2)), "a changed screen reads at 2 s again")
+	}
+
+	@Test func aKeyPressReadsQuicklyAgain() async throws {
+		let backend = FakeTerminalBackend()
+		let waits = Waits()
+		let m = Self.model(backend, waits: waits)
+		m.start()
+		try await Self.settle()
+		#expect(waits.all.last == .seconds(5))
+		// Counted from before the press: the test's waits are 1 ms, so by the time the
+		// press returns the loop has already slowed again after its quick reads.
+		let before = waits.all.filter { $0 >= .seconds(2) }.count
+		await m.press(.down).value
+		try await Self.settle()
+		m.stop()
+		#expect(waits.all.filter { $0 >= .seconds(2) }.dropFirst(before).contains(.seconds(2)))
 	}
 
 	@Test func stopEndsPolling() async throws {
@@ -96,6 +127,9 @@ struct TerminalModelTests {
 		m.start()
 		try await Self.settle()
 		m.stop()
+		// A read already handed to the backend can still land after stop(): cancelling
+		// does not un-send it. Counting from the instant of stop() failed intermittently.
+		try await Task.sleep(for: .milliseconds(50))
 		let before = await backend.screenCalls
 		try await Self.settle()
 		#expect(await backend.screenCalls == before)
@@ -122,14 +156,15 @@ struct TerminalModelTests {
 	@Test func keysAreExactlyTheOnesTheServerAccepts() {
 		// src/control.ts:348-384; anything else is a 400.
 		#expect(TerminalKey.allCases.map(\.rawValue) == ["up", "down", "enter", "escape", "ctrl+enter", "shift+tab", "ctrl+b", "ctrl+o"])
-		#expect(TerminalKey.allCases.map(\.label) == ["▲", "▼", "⏎", "esc", "⌃⏎ now", "⇧⇥ mode", "⌃B bg", "⌃O log"])
+		#expect(TerminalKey.allCases.map(\.label) == ["Up", "Down", "Return", "Esc", "Send Now", "Mode", "Background", "Transcript"])
+		#expect(TerminalKey.allCases.compactMap(\.symbol) == ["chevron.up", "chevron.down", "return"])
 	}
 
 	@Test func aKeyIsPressedThenTheScreenIsRead() async throws {
 		let backend = FakeTerminalBackend()
 		let waits = Waits()
 		let m = Self.model(backend, waits: waits)
-		await m.press(.down)
+		await m.press(.down).value
 		#expect(await backend.keys == [.down])
 		#expect(waits.all.first == .milliseconds(120), "waits for the program to redraw before looking")
 		#expect(await backend.screenCalls == 1)
@@ -139,11 +174,11 @@ struct TerminalModelTests {
 		let backend = FakeTerminalBackend()
 		let m = Self.model(backend)
 		m.draft = "yes please"
-		await m.press(.enter)
+		await m.press(.enter).value
 		#expect(await backend.keys.isEmpty)
 		#expect(await backend.sends.map(\.text) == ["yes please"])
 		m.draft = "now"
-		await m.press(.ctrlEnter)
+		await m.press(.ctrlEnter).value
 		#expect(await backend.sends.map(\.text) == ["yes please", "now"])
 		#expect(await backend.keys == [.ctrlEnter], "sent first, then interrupts")
 	}

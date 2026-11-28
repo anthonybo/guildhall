@@ -43,6 +43,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.guildhall.app
         PRODUCT_NAME: Guildhall
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # guildhall's gold, from the browser's --color-gold; darker in light mode so text in
+        # it holds 5.5:1 on white. Drives every button, link and selection in the app.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_FILE: Guildhall/Info.plist
     info:
@@ -76,8 +79,14 @@ targets:
         #    there is no narrow way to allow a typed 100.x address.
         #  - An NSExceptionDomains entry for `ts.net` with NSIncludesSubdomains
         #    covers every MagicDNS full name, whatever the user's tailnet is called.
-        #    Tailscale owns ts.net and only issues names under it to tailnet
-        #    machines, so this opens plain http to tailnet hosts and nothing else.
+        #    Tailscale owns ts.net and issues names under it only to tailnet
+        #    machines, but that is not the same as "reachable only over the
+        #    tailnet": a machine with Funnel turned on has its ts.net name resolve
+        #    publicly too. Funnel listens only on 443, 8443 and 10000 and serves
+        #    TLS there (per Tailscale's docs), so plain http to such a name from
+        #    off the tailnet should find nothing — but this exception trusts
+        #    Tailscale's naming, not the network path, and an https address is
+        #    still the safer thing to type.
         #  - NSAllowsArbitraryLoads would open plain http to every host on the
         #    internet. Not needed, so not used. (It is also ignored on iOS 10+ when
         #    NSAllowsLocalNetworking is present.)

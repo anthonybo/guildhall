@@ -47,8 +47,10 @@ case "${1:-all}" in
 	# Against a live server AND a scratch Claude session in a scratch cmux workspace;
 	# it types, so it is never pointed at anyone's real session.
 	terminal) ONLY="-only-testing:GuildhallUITests/LiveTerminalUITests" ;;
+	# Screenshots of every screen against the same server and scratch session; types, never sends.
+	tour) ONLY="-only-testing:GuildhallUITests/LiveTourUITests" ;;
 	all) ;;
-	*) echo "usage: $0 [unit|ui|e2e|terminal]"; exit 2 ;;
+	*) echo "usage: $0 [unit|ui|e2e|terminal|tour]"; exit 2 ;;
 esac
 
 # The exit status is xcodebuild's own, not a pipe's: nothing is piped here, so a

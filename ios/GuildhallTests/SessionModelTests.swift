@@ -55,7 +55,8 @@ struct SessionDecodingTests {
 
 		let full = snapshot.sessions[0]
 		#expect(full.state == .parked)
-		#expect(full.displayName == "example-project-80")
+		// The project, not the internal "-80" name: the browser shows "example-project".
+		#expect(full.displayName == "example-project")
 		#expect(full.panes?.count == 2)
 		#expect(full.hasTerminal)
 		#expect(full.stale == 230983983)
@@ -168,26 +169,46 @@ struct ReconnectPolicyTests {
 
 	@Test func pollsAfterThreeStreamsThatDeliveredNothing() {
 		var policy = ReconnectPolicy()
-		policy.streamEnded()
-		policy.streamEnded()
+		for _ in 0..<2 {
+			policy.streamEnded(delivered: false)
+			policy.probeAnswered()
+		}
 		#expect(!policy.polling)
-		policy.streamEnded()
+		policy.streamEnded(delivered: false)
+		policy.probeAnswered()
 		#expect(policy.polling)
 		#expect(policy.wait == ReconnectPolicy.pollInterval)
 		#expect(!policy.shouldOpenStream(sinceLastAttempt: .seconds(10)))
 		#expect(policy.shouldOpenStream(sinceLastAttempt: ReconnectPolicy.streamRetryInterval))
-		policy.streamDelivered()
+		policy.streamEnded(delivered: true)
 		#expect(!policy.polling)
 		#expect(policy.shouldOpenStream(sinceLastAttempt: .seconds(1)))
 	}
 
+	/// A server restart: the stream fails because nothing is there, and so does the
+	/// probe. That says nothing about streams, so it must not end in polling.
+	@Test func streamsFailingWhileTheServerIsDownDoNotCount() {
+		var policy = ReconnectPolicy()
+		for _ in 0..<5 {
+			policy.streamEnded(delivered: false)
+			policy.probeFailed()
+		}
+		policy.probeAnswered()
+		#expect(!policy.polling)
+		#expect(policy.streamFailures == 0)
+	}
+
+	/// With the probe that follows every ended stream, as the feed's loop runs it:
+	/// without the probe this passed while every delivering stream was being counted
+	/// as a failure the moment the next probe answered.
 	@Test func aStreamThatDeliversNeverFallsBackToPolling() {
 		var policy = ReconnectPolicy()
 		for _ in 0..<10 {
-			policy.streamDelivered()
-			policy.streamEnded()
+			policy.streamEnded(delivered: true)
+			policy.probeAnswered()
 		}
 		#expect(!policy.polling)
+		#expect(policy.streamFailures == 0)
 	}
 }
 

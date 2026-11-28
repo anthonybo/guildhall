@@ -36,6 +36,9 @@ final class NewSessionModel {
 
 	private let spawner: SpawnAPI
 	private let now: () -> Date
+	/// Between `pauseClock()` and `resumeClock()`, kept apart from `waiting` because the
+	/// start's reply can land while the app is away (see `start`).
+	@ObservationIgnored private var backgrounded = false
 
 	init(spawner: SpawnAPI, now: @escaping () -> Date = Date.init) {
 		self.spawner = spawner
@@ -78,7 +81,12 @@ final class NewSessionModel {
 		defer { sending = nil }
 		do {
 			let started = try await spawner.spawn(request)
-			waiting = SpawnWait(started: started, since: now())
+			var wait = SpawnWait(started: started, since: now())
+			// The reply landed in the background: `pauseClock()` found nothing to pause
+			// when the app left, so pause now, or the time away counts and the first look
+			// back judges the list from before the trip.
+			if backgrounded { wait.pause(at: now()) }
+			waiting = wait
 			waitingFor = label
 		} catch where SpawnAPI.isAlreadyOpen(error) {
 			// Two phones, a stale list, or a tap that landed twice. The server already
@@ -97,9 +105,10 @@ final class NewSessionModel {
 	/// Looks for the new session in a feed snapshot. Returns its id once, when found;
 	/// the sheet opens it. Call on every feed message and on a timer, so the give-up
 	/// still happens when the feed is quiet.
-	func observe(_ sessions: [Session]) -> SessionID? {
+	/// `receivedAt` is when `sessions` arrived (`SessionStore.receivedAt`).
+	func observe(_ sessions: [Session], receivedAt: Date? = nil) -> SessionID? {
 		guard let wait = waiting else { return nil }
-		switch wait.check(sessions, now: now()) {
+		switch wait.check(sessions, now: now(), receivedAt: receivedAt) {
 		case .waiting:
 			return nil
 		case .found(let session):
@@ -113,6 +122,27 @@ final class NewSessionModel {
 			gaveUp = "The session in \(wait.started.dir) has not come up, and is not waiting on a prompt either. Look at its tab in cmux."
 			return nil
 		}
+	}
+
+	/// The app went to the background, or came back: the give-up counts only time spent
+	/// looking (see `SpawnWait`).
+	func pauseClock() {
+		backgrounded = true
+		waiting?.pause(at: now())
+	}
+
+	func resumeClock() {
+		backgrounded = false
+		waiting?.resume(at: now())
+	}
+
+	/// The person's "Try again" after the lists could not be read. Clears the shared
+	/// refusal latch first, so the tap reaches the server — before, a refused password
+	/// or control being off was latched and every retry failed without being sent. Not
+	/// for the reload after a 409: that is automatic, and must not resend a refusal.
+	func retry() async {
+		await spawner.api.retry()
+		await load()
 	}
 
 	/// Stops waiting, e.g. the sheet was closed. The session still starts on the Mac;

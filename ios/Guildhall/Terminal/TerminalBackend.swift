@@ -26,6 +26,18 @@ protocol TerminalBackend: Sendable {
 
 	/// `GET /api/commands?id=…`: the slash commands for the menu.
 	func commands(sessionID: String) async throws -> [SlashCommand]
+
+	/// `POST /api/look`: a different character for the session, picked by the server.
+	/// Returns the new look so the title can wear it before the feed brings it. Sent once
+	/// per press and never retried: each request is a new random look.
+	func newLook(sessionID: String) async throws -> (palette: Int, hueShift: Int)
+
+	/// Lets requests through again after a refusal stopped them. Called only for the
+	/// person's own "Try again" (`TerminalModel.resume()`), never from a timer: the
+	/// refusal is latched below this, shared with the history and the feed, and without
+	/// clearing it every retry failed at once without reaching the server — the button
+	/// did nothing. From a timer it would resend a refused password every tick.
+	func clearRefusal() async
 }
 
 /// One `/api/screen` reply.
@@ -49,19 +61,32 @@ enum TerminalKey: String, CaseIterable, Sendable {
 	case ctrlB = "ctrl+b"
 	case ctrlO = "ctrl+o"
 
-	/// The button's face. The browser's labels (`web/termform.ts:196-239`): words as
-	/// well as symbols for the shortcuts, because a phone has no ctrl or shift key and
-	/// ⌃ and ⇧ alone are not something anybody reads at a glance.
+	/// The button's words. The browser's faces (`web/termform.ts:196-239`) were key
+	/// chords with an abbreviation ("⌃⏎ now", "⌃B bg"); on a phone, which has no ctrl
+	/// or shift key, they read as a puzzle, so the shortcuts say what they DO. The
+	/// four plain keys have a symbol as well, and show only that.
 	var label: String {
 		switch self {
-		case .up: "▲"
-		case .down: "▼"
-		case .enter: "⏎"
-		case .escape: "esc"
-		case .ctrlEnter: "⌃⏎ now"
-		case .shiftTab: "⇧⇥ mode"
-		case .ctrlB: "⌃B bg"
-		case .ctrlO: "⌃O log"
+		case .up: "Up"
+		case .down: "Down"
+		case .enter: "Return"
+		case .escape: "Esc"
+		case .ctrlEnter: "Send Now"
+		case .shiftTab: "Mode"
+		case .ctrlB: "Background"
+		case .ctrlO: "Transcript"
+		}
+	}
+
+	/// The SF Symbol for a key that has one: the arrows and Return. nil draws the
+	/// label. Not `escape` for Esc: on the key bar its circled arrow read as History or
+	/// Undo (seen in the tour screenshot), and "Esc" is printed on every keyboard.
+	var symbol: String? {
+		switch self {
+		case .up: "chevron.up"
+		case .down: "chevron.down"
+		case .enter: "return"
+		default: nil
 		}
 	}
 

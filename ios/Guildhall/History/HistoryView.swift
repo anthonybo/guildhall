@@ -16,21 +16,27 @@ struct HistoryView: View {
 	@State private var images: HistoryImages?
 	/// Which runs, steps and thoughts are open, by row id (see `HistoryRowView`).
 	@State private var expanded: Set<String> = []
+	/// The message open in the Select Text sheet.
+	@State private var selecting: SelectedText?
 	/// Whether the last row is on screen, so new replies are followed only by someone
 	/// already at the bottom; someone reading further up stays where they are.
 	@State private var atBottom = true
+	/// On top of the navigation stack, between onAppear and onDisappear.
+	@State private var visible = false
 	@Environment(\.scenePhase) private var scenePhase
+	/// The session's name and worker for the title, with "History" under them; without a
+	/// name the title is plain "History".
+	private let title: String?
+	private let look: CharacterLook?
+	private let sessionID: String
 
-	init(sessionID: String, api: TranscriptAPI) {
+	init(sessionID: String, api: TranscriptAPI, title: String? = nil, look: CharacterLook? = nil) {
+		self.title = title
+		self.look = look
+		self.sessionID = sessionID
 		guard let id = SessionID(sessionID) else { return }
 		_model = State(initialValue: HistoryModel(sessionID: id, api: api))
 		_images = State(initialValue: HistoryImages(api: api, sessionID: id))
-	}
-
-	/// From what `SessionScreen` already holds: the store's `ControlAPI`, whose
-	/// `GuildhallAPI` carries the control latch this shares with the terminal.
-	init(sessionID: String, control: ControlAPI) {
-		self.init(sessionID: sessionID, api: TranscriptAPI(control.api))
 	}
 
 	var body: some View {
@@ -43,12 +49,33 @@ struct HistoryView: View {
 		}
 		.navigationTitle("History")
 		.navigationBarTitleDisplayMode(.inline)
-		.onAppear { model?.start() }
-		.onDisappear { model?.stop() }
+		.toolbar {
+			if let title {
+				ToolbarItem(placement: .principal) {
+					SessionTitle(title: title, caption: "History", look: look, id: sessionID, active: visible)
+				}
+			}
+		}
+		.sheet(item: $selecting) { SelectTextSheet(text: $0.text) }
+		.onAppear {
+			visible = true
+			model?.start()
+		}
+		.onDisappear {
+			visible = false
+			model?.stop()
+		}
 		// Only while somebody is looking: nobody reads a history in the background, and
-		// iOS would suspend the requests anyway. Back in front it catches up at once.
+		// iOS would suspend the requests anyway. Back in front it catches up at once —
+		// if it is the screen on top; anything pushed over it keeps it in the tree, and
+		// starting it there is a second control poll nobody sees (as the terminal under
+		// this one did).
 		.onChange(of: scenePhase) { _, phase in
-			if phase == .active { model?.start() } else { model?.stop() }
+			if phase != .active {
+				model?.stop()
+			} else if visible {
+				model?.start()
+			}
 		}
 	}
 
@@ -80,7 +107,7 @@ struct HistoryView: View {
 				LazyVStack(alignment: .leading, spacing: 12) {
 					top(model, proxy)
 					ForEach(model.rows) { row in
-						HistoryRowView(row: row, images: images, expanded: $expanded)
+						HistoryRowView(row: row, images: images, expanded: $expanded, selecting: $selecting)
 							.id(row.id)
 					}
 					Color.clear

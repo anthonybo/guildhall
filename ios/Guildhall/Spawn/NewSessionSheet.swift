@@ -16,6 +16,7 @@ struct NewSessionSheet: View {
 
 	@Environment(SessionStore.self) private var store
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.scenePhase) private var scenePhase
 	@State private var model: NewSessionModel?
 	@State private var showAllClosed = false
 
@@ -40,14 +41,19 @@ struct NewSessionSheet: View {
 			model = made
 			await made.load()
 		}
-		.onChange(of: store.sessions) { _, sessions in found(model?.observe(sessions)) }
+		.onChange(of: store.sessions) { _, sessions in found(model?.observe(sessions, receivedAt: store.receivedAt)) }
 		// A tick as well as the feed: an idle office pushes twice a minute, and the give-up
 		// should not wait for the next push to be said.
 		.task(id: model?.waiting) {
 			while !Task.isCancelled, model?.waiting != nil {
 				try? await Task.sleep(for: .seconds(1))
-				found(model?.observe(store.sessions))
+				found(model?.observe(store.sessions, receivedAt: store.receivedAt))
 			}
+		}
+		// Background only, as the feed does: `.inactive` is Control Center or the app
+		// switcher passing over, and the clock should not stop for those.
+		.onChange(of: scenePhase) { _, phase in
+			if phase == .background { model?.pauseClock() } else { model?.resumeClock() }
 		}
 	}
 
@@ -82,7 +88,7 @@ struct NewSessionSheet: View {
 					} description: {
 						Text(message)
 					} actions: {
-						Button("Try again") { Task { await model.load() } }
+						Button("Try again") { Task { await model.retry() } }
 					}
 				case .ready:
 					list(model)
@@ -127,7 +133,7 @@ struct NewSessionSheet: View {
 					} label: {
 						ProjectRow(project: project, starting: model.sending == .new(dir: project.dir))
 					}
-					// Names, not links: blue on every row read as a page of hyperlinks.
+					// Names, not links: the tint on every row read as a page of hyperlinks.
 					.tint(.primary)
 				}
 				NavigationLink("New project…") { NewProjectForm(model: model) }
@@ -153,7 +159,12 @@ struct NewSessionSheet: View {
 			let shown = inTab + (showAllClosed ? gone : Array(gone.prefix(3)))
 			Section {
 				if let note = model.closedNote {
-					Text(note).foregroundStyle(.orange)
+					// Orange on the symbol only: orange text on white is near 2:1.
+					Label {
+						Text(note).foregroundStyle(.secondary)
+					} icon: {
+						Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+					}
 				}
 				// The timeline inside each row, not around the ForEach: around it, List took
 				// all the rows for one and drew them as a single block (seen in the simulator).
@@ -210,10 +221,26 @@ private struct ClosedRow: View {
 	private var age: TimeInterval { max(0, now.timeIntervalSince1970 - item.at / 1000) }
 
 	var body: some View {
+		HStack(alignment: .center, spacing: 12) {
+			// The worker the home list draws, at its compact size: these are the same
+			// people, gone home. The look comes from the id (`CharacterLook(closed:)`
+			// says why the server cannot supply one).
+			CharacterView(look: CharacterLook(closed: item.id), id: item.id, scale: SessionRowSize.compact.spriteScale,
+			              rows: SessionRowSize.compact.spriteRows, active: false)
+				.padding(2)
+				// Concentric with the section, whose rows sit 16 pt in from its edge.
+				.background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: Theme.innerRadius(padding: 16), style: .continuous))
+			text
+		}
+	}
+
+	private var text: some View {
 		VStack(alignment: .leading, spacing: 2) {
 			HStack(alignment: .firstTextBaseline) {
 				Text(item.proj)
+					.font(.headline)
 					.foregroundStyle(.primary)
+					.lineLimit(1)
 				// The number, as the browser shows it: it is the key that finds the tab in cmux.
 				if let tab = item.tab {
 					Text("reopens in tab \(tab)")

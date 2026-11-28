@@ -7,7 +7,8 @@ import Foundation
 /// 401/403/429 from the control gate is latched there, so after one refusal every
 /// method here fails at once without sending (API.md §0.3). A caller polling the
 /// screen should stop its timer on `APIError.control`, and resume only after the
-/// person changes the password in Settings (which builds a new `GuildhallAPI`).
+/// person changes the password in Settings (which builds a new `GuildhallAPI`) or
+/// presses Try again, which must call `GuildhallAPI.retry()` to clear the latch.
 struct ControlAPI: Sendable {
 	let api: GuildhallAPI
 

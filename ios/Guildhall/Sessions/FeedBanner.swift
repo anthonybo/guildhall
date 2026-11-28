@@ -59,8 +59,10 @@ struct FeedBanner: View {
 			}
 			HStack {
 				if content.offersSettings {
+					// Bordered like Retry: prominent would put white text on the gold tint,
+					// which in dark mode is about 1.4:1.
 					Button("Open Settings") { router.show(.settings) }
-						.buttonStyle(.borderedProminent)
+						.buttonStyle(.bordered)
 						.accessibilityIdentifier("banner-settings")
 				}
 				if content.offersRetry {

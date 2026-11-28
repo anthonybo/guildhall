@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 
 @testable import Guildhall
 
@@ -129,6 +130,45 @@ struct TerminalGridTests {
 		#expect(lines[1].rightAligned)
 		#expect(Self.text(lines[1]) == "✔ Update installed")
 		#expect(lines[2].kind == .rule, "a divider is clipped, not wrapped")
+	}
+
+	@Test func wrappedFoldsBlankRunsAndExactKeepsThem() throws {
+		// Claude Code's shape: a reply at the top, a screenful of nothing, the prompt.
+		let rows: [[(Int, String, Int)]] = [[(0, "the reply", 0)]] + Array(repeating: [], count: 6)
+			+ [[(0, "    ", 0)], [(0, "> ", 0)], [], []]
+		let g = try #require(try TerminalGrid.decode(Self.screen(rows)))
+		let wrapped = TerminalLines.build(g, wrapped: true)
+		#expect(wrapped.map(Self.text) == ["the reply", "", ">", ""], "each blank run is one line, blank spans included")
+		#expect(TerminalLines.build(g, wrapped: false).count == rows.count, "the true grid keeps every row")
+	}
+
+	@Test func aPictureIsNeverFoldedAsBlank() throws {
+		let g = try #require(try TerminalGrid.decode(FakeTerminalBackend.fixture))
+		#expect(TerminalLines.build(g, wrapped: true).contains { $0.kind == .picture(name: "preview.png") })
+	}
+
+	@Test func plainTextIsTheScreenTrimmed() throws {
+		let g = try #require(try TerminalGrid.decode(Self.screen([
+			[], [(0, "hello", 0), (8, "world   ", 0)], [], [], [(2, "x", 0)], [], [],
+		])))
+		#expect(TerminalLines.plainText(g) == "hello   world\n\n  x", "placed columns kept, trailing spaces and blank ends gone")
+		let fixture = try #require(try TerminalGrid.decode(FakeTerminalBackend.fixture))
+		let text = TerminalLines.plainText(fixture)
+		#expect(text.contains("[picture preview.png]"))
+		#expect(!text.unicodeScalars.contains(TerminalLines.placeholder), "placeholders would paste as garbage")
+	}
+
+	@Test func readableSizeFollowsDynamicType() {
+		let normal = TerminalLayout.readableSize(.large)
+		#expect(normal == UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize)
+		#expect(TerminalLayout.readableSize(.extraExtraExtraLarge) > normal)
+		#expect(TerminalLayout.readableSize(.accessibilityExtraExtraExtraLarge) == 24)
+		// A size bigger than the true grid's fits wraps; the browser's 12 would not.
+		#expect(TerminalLayout(columns: 30, width: 390, preferWrapped: true, readable: 22, advance: 0.6).wrapped)
+	}
+
+	@Test func keySymbolsExist() {
+		for key in TerminalKey.allCases { if let s = key.symbol { #expect(UIImage(systemName: s) != nil, "\(s)") } }
 	}
 
 	@Test func footerIsBelowTheLastFullRule() {

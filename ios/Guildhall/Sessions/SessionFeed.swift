@@ -22,24 +22,43 @@ struct ReconnectPolicy: Sendable {
 
 	private(set) var delay: Duration = firstDelay
 	private(set) var streamFailures = 0
+	/// A stream ended and the probe after it has not answered yet.
+	private var streamUnjudged = false
 
 	var polling: Bool { streamFailures >= Self.failuresBeforePolling }
 
-	/// A stream delivered a message, so streams work here.
-	mutating func streamDelivered() {
-		streamFailures = 0
-		delay = Self.firstDelay
+	/// A stream ended. One that `delivered` a message proves streams work here, and
+	/// is never judged: marking it as well counted every healthy stream that later
+	/// dropped as a failure once the next probe answered, so three ordinary network
+	/// changes put a working feed into polling.
+	///
+	/// One that delivered nothing counts against streams only once the probe after it
+	/// answers: a stream that failed because the Mac was down is not evidence that
+	/// streams do not get through, and counting those dropped a 3 s server restart
+	/// into polling for two minutes.
+	mutating func streamEnded(delivered: Bool) {
+		if delivered {
+			streamFailures = 0
+			streamUnjudged = false
+			delay = Self.firstDelay
+		} else {
+			streamUnjudged = true
+		}
 	}
 
-	/// A stream ended. If it delivered something, `streamDelivered` already reset the
-	/// count and this is the first failure of a new run.
-	mutating func streamEnded() { streamFailures += 1 }
+	/// The server answered a probe: it is awake, so the next wait is short again, and
+	/// a stream that just ended failed with the server up.
+	mutating func probeAnswered() {
+		delay = Self.firstDelay
+		if streamUnjudged { streamFailures += 1 }
+		streamUnjudged = false
+	}
 
-	/// The server answered a probe: it is awake, so the next wait is short again.
-	mutating func probeAnswered() { delay = Self.firstDelay }
-
-	/// No answer: wait longer next time.
-	mutating func probeFailed() { delay = min(delay * 2, Self.maxDelay) }
+	/// No answer: wait longer next time, and do not blame the stream.
+	mutating func probeFailed() {
+		delay = min(delay * 2, Self.maxDelay)
+		streamUnjudged = false
+	}
 
 	/// How long to wait before the next probe or poll.
 	var wait: Duration { polling ? max(delay, Self.pollInterval) : delay }

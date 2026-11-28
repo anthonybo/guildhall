@@ -68,7 +68,52 @@ enum TerminalLines {
 			out.append(line(r, byRow[r], text: texts[r], grid: grid, wrapped: wrapped, footer: footer))
 			r += 1
 		}
+		return wrapped ? collapsingBlankRuns(out) : out
+	}
+
+	/// Runs of blank lines folded to one. Claude Code redraws its whole viewport and
+	/// leaves most of it empty: on a phone the reply sat at the top, scrolled under the
+	/// navigation bar, with a screenful of black between it and the prompt (seen in
+	/// the first tour screenshot). Wrapped mode is for reading, so the empty rows go;
+	/// the true grid keeps every row, because there a row is a position.
+	static func collapsingBlankRuns(_ lines: [TerminalLine]) -> [TerminalLine] {
+		var out: [TerminalLine] = []
+		out.reserveCapacity(lines.count)
+		var previousBlank = false
+		for l in lines {
+			let blank = l.isBlank && !isPicture(l)
+			if blank && previousBlank { continue }
+			out.append(l)
+			previousBlank = blank
+		}
 		return out
+	}
+
+	/// A picture line has no runs, so `isBlank` is true of it; it is never blank.
+	private static func isPicture(_ l: TerminalLine) -> Bool {
+		if case .picture = l.kind { return true }
+		return false
+	}
+
+	/// The screen as plain text, for copying: every row as the TERMINAL placed it, also in
+	/// Wrapped mode — a paragraph copies with a break at each terminal line, because
+	/// rejoining lines would also join the ones the program meant to keep apart. Trailing
+	/// spaces are dropped, runs of blank lines folded to one and blank lines at either end
+	/// removed. A picture becomes `[picture name]`, not the private-use
+	/// placeholder characters that draw it, which would paste as garbage.
+	static func plainText(_ grid: TerminalGrid) -> String {
+		var rows: [String] = []
+		for l in build(grid, wrapped: false) {
+			if case .picture(let name) = l.kind {
+				rows.append(name.map { "[picture \($0)]" } ?? "[picture]")
+			} else {
+				rows.append(l.runs.map(\.text).joined().trimmingTrailingSpaces())
+			}
+		}
+		var out: [String] = []
+		for row in rows where !(row.isEmpty && (out.last?.isEmpty ?? true)) { out.append(row) }
+		while out.last?.isEmpty == true { out.removeLast() }
+		return out.joined(separator: "\n")
 	}
 
 	private static func line(_ r: Int, _ spans: [TerminalSpan], text: String, grid: TerminalGrid, wrapped: Bool, footer: Int) -> TerminalLine {

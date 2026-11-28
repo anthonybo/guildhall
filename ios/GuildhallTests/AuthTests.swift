@@ -101,8 +101,8 @@ struct AuthTests {
 		let (api, _) = server.api()
 		await #expect(throws: APIError.wrongPasscode) { try await api.view("/api/sessions") }
 		await #expect(throws: APIError.wrongPasscode) { try await api.view("/api/sessions") }
-		// One sign-in per call the caller made, never a loop inside one call.
-		#expect(server.requests("POST /auth").count == 2)
+		// Latched: the second caller is told without spending another try.
+		#expect(server.requests("POST /auth").count == 1)
 		#expect(server.requests("GET /api/sessions").isEmpty)
 	}
 

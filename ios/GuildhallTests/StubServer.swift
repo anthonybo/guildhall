@@ -14,6 +14,27 @@ final class StubServer: @unchecked Sendable {
 		/// Delivered as separate network reads, to exercise partial chunks.
 		var chunks: [Data] = []
 		var error: URLError?
+		/// How long the server takes to answer, so two requests can be in flight at once.
+		var delay: TimeInterval = 0
+		/// Never answers; the request ends only when the app cancels it.
+		var hangs = false
+
+		static let hang = Reply(status: 0, hangs: true)
+
+		/// Answered only once `hold` is released, so a test can see which requests are in
+		/// flight together without timing them.
+		var hold: Hold?
+		func held(_ hold: Hold) -> Reply {
+			var copy = self
+			copy.hold = hold
+			return copy
+		}
+
+		func after(_ seconds: TimeInterval) -> Reply {
+			var copy = self
+			copy.delay = seconds
+			return copy
+		}
 
 		static func json(_ status: Int, _ body: String, headers: [String: String] = [:]) -> Reply {
 			Reply(status: status, headers: headers.merging(["Content-Type": "application/json; charset=utf-8"]) { a, _ in a },
@@ -26,6 +47,31 @@ final class StubServer: @unchecked Sendable {
 			Reply(status: 303, headers: ["Location": "/", "Set-Cookie": "gh_sid=\(sid); Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000"])
 		}
 		static func failure(_ code: URLError.Code) -> Reply { Reply(status: 0, error: URLError(code)) }
+	}
+
+	/// Replies waiting for `release()`; after it, held replies answer at once.
+	final class Hold: @unchecked Sendable {
+		private let lock = NSLock()
+		private var released = false
+		private var pending: [@Sendable () -> Void] = []
+
+		func whenReleased(_ answer: @escaping @Sendable () -> Void) {
+			let now = lock.withLock { () -> Bool in
+				if released { return true }
+				pending.append(answer)
+				return false
+			}
+			if now { answer() }
+		}
+
+		func release() {
+			let waiting = lock.withLock { () -> [@Sendable () -> Void] in
+				released = true
+				defer { pending = [] }
+				return pending
+			}
+			for answer in waiting { answer() }
+		}
 	}
 
 	struct Seen: Sendable {
@@ -91,16 +137,22 @@ final class StubServer: @unchecked Sendable {
 		return data
 	}
 
-	/// A URLSession that reaches only stub servers, configured as the app's is.
-	static func session() -> URLSession {
-		GuildhallAPI.makeSession { $0.protocolClasses = [StubProtocol.self] }
-	}
+	/// A URLSession that reaches only stub servers, configured as the app's is. One
+	/// for the whole suite, as the app has one: servers are told apart by host.
+	static func session() -> URLSession { shared }
+	private static let shared = GuildhallAPI.makeSession { $0.protocolClasses = [StubProtocol.self] }
 
 	/// An API for this server with an in-memory session id.
-	func api(passcode: String = "1234", control: String = "TEST-ONLY-control", sid: String? = nil) -> (GuildhallAPI, MemorySidStore) {
+	///
+	/// `confirmed` skips the view read that must precede the first control request
+	/// to a new address (`GuildhallAPI.viewConfirmed`), for tests about something
+	/// else; tests of that rule pass false.
+	func api(
+		passcode: String = "1234", control: String = "TEST-ONLY-control", sid: String? = nil, confirmed: Bool = true
+	) -> (GuildhallAPI, MemorySidStore) {
 		let store = MemorySidStore(sid)
 		let client = APIClient(base: base, passcode: passcode, controlPassword: control)
-		return (GuildhallAPI(client: client, store: store, session: Self.session()), store)
+		return (GuildhallAPI(client: client, store: store, session: Self.session(), viewConfirmed: confirmed), store)
 	}
 }
 
@@ -133,6 +185,17 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
 			return
 		}
 		let reply = server.reply(to: request)
+		if reply.hangs { return }
+		if let hold = reply.hold {
+			hold.whenReleased { self.answer(reply) }
+		} else if reply.delay > 0 {
+			DispatchQueue.global().asyncAfter(deadline: .now() + reply.delay) { self.answer(reply) }
+		} else {
+			answer(reply)
+		}
+	}
+
+	private func answer(_ reply: StubServer.Reply) {
 		if let error = reply.error {
 			client?.urlProtocol(self, didFailWithError: error)
 			return

@@ -29,6 +29,10 @@ final class TerminalModel {
 	private(set) var status: Status = .loading
 	/// What is typed in the composer.
 	var draft = ""
+	/// Whether the message box has the keyboard. Here rather than private to the box so the
+	/// key bar can offer to hide the keyboard and a tap on the screen can put it away:
+	/// nothing could, and the keyboard covered half the screen being answered.
+	var composing = false
 	private(set) var sending = false
 	/// One line above the composer: a send's note ("queued — …"), or why it failed.
 	private(set) var note: String?
@@ -54,10 +58,20 @@ final class TerminalModel {
 	private var polling = false
 	private var again = false
 	private var failures = 0
+	/// 304s in a row; see `quietInterval`.
+	private var unchanged = 0
 	private var cleared: String?
+	/// The newest key's POST; the next waits for it (see `press`).
+	private var lastKey: Task<Bool, Never>?
 
 	/// The browser's tick (`web/terminal.ts:165`).
 	static let interval: Duration = .seconds(2)
+	/// The tick once the screen has sat still for `quietReads` reads in a row (10 s).
+	/// Measured in the simulator, 120 of 139 reads of a screen at rest came back 304: a
+	/// radio woken every 2 s to hear "unchanged". Any change, key or send goes straight
+	/// back to 2 s, so a screen being worked on reads as fast as before.
+	static let quietInterval: Duration = .seconds(5)
+	static let quietReads = 5
 	/// Longest wait between reads while the server is unreachable. The browser keeps
 	/// polling every 2 s whatever happens; on a phone that is a radio kept awake
 	/// for nothing, so failures back off 2, 4, 8, 16, 30 s, and the first success
@@ -80,6 +94,14 @@ final class TerminalModel {
 		composer.terminal = self
 	}
 
+	/// The screen is gone for good — popped, or replaced by a deep link. A history pushed
+	/// over it does not get here: the screen's state lives on beneath it. A picture still
+	/// uploading carried on for up to 150 s into a draft nobody could send any more.
+	deinit {
+		let composer = self.composer
+		Task { @MainActor in composer.cancelAll() }
+	}
+
 	var halted: Bool {
 		if case .stopped = status { return true }
 		return false
@@ -89,10 +111,15 @@ final class TerminalModel {
 
 	/// Start polling, reading at once. Called when the screen appears and when the
 	/// app comes back to the foreground. Does nothing once a refusal stopped it.
-	func start() {
+	func start() { start(clearingRefusal: false) }
+
+	private func start(clearingRefusal: Bool) {
 		guard loop == nil, !halted else { return }
 		let sleep = self.sleep
+		let backend = self.backend
 		loop = Task { [weak self] in
+			// Only `resume()` passes true: the person asked, so one request goes out.
+			if clearingRefusal { await backend.clearRefusal() }
 			while !Task.isCancelled {
 				guard let delay = await self?.tick() else { return }
 				try? await sleep(delay)
@@ -108,20 +135,21 @@ final class TerminalModel {
 	}
 
 	/// After a refusal, once the person has done something about it. Never automatic.
+	/// Clears the shared refusal latch first, so the tap costs exactly one request —
+	/// before, the latch answered for the server and "Try again" never reached it.
 	func resume() {
 		guard halted else { return }
 		status = grid == nil ? .loading : .live
 		failures = 0
-		start()
+		start(clearingRefusal: true)
 	}
 
 	/// One poll, and how long to wait before the next; nil ends the loop.
 	private func tick() async -> Duration? {
 		await refresh()
 		if halted { return nil }
-		guard failures > 0 else { return Self.interval }
-		let seconds = min(30, 2 << min(failures - 1, 4))
-		return .seconds(seconds)
+		guard failures > 0 else { return unchanged >= Self.quietReads ? Self.quietInterval : Self.interval }
+		return failureBackoff(failures)
 	}
 
 	/// Read the screen now, unless a send is in flight. A read already in flight is
@@ -133,11 +161,20 @@ final class TerminalModel {
 			return
 		}
 		polling = true
-		defer { polling = false }
 		repeat {
 			again = false
 			await readOnce()
-		} while again && !halted
+		} while again && !halted && !Task.isCancelled
+		polling = false
+		// A read asked for while a stopped loop's read was still landing (stop(), then
+		// start() again) belongs to the new loop. Run here it would be canceled with the
+		// old one, and the new loop would show nothing for a whole interval. Only if
+		// there is a new loop: after a plain stop() nobody is looking, and the read
+		// went out anyway.
+		if again {
+			again = false
+			if !halted, loop != nil { Task { await self.refresh() } }
+		}
 	}
 
 	private func readOnce() async {
@@ -152,8 +189,10 @@ final class TerminalModel {
 			guard let body = read.body else {
 				// 304: nothing changed, nothing to decode or draw.
 				if grid != nil { status = .live }
+				unchanged += 1
 				return
 			}
+			unchanged = 0
 			etag = read.etag
 			let next: TerminalGrid?
 			do {
@@ -165,6 +204,10 @@ final class TerminalModel {
 			if let next, next != grid { grid = next }
 			status = .live
 		} catch {
+			// Stopped while this was in the air: the failure is the cancellation, not the
+			// server, and reporting it flashed "trouble" over a healthy screen on every
+			// quick stop()/start() (leaving and coming back, a background trip).
+			if Task.isCancelled { return }
 			fail(error)
 		}
 	}
@@ -189,21 +232,57 @@ final class TerminalModel {
 	/// already in flight (bounded at 1.2 s), and read (`web/termpoll.ts:16-45`).
 	/// Without the wait the read races the terminal and fetches the frame from before
 	/// the key.
-	func press(_ key: TerminalKey) async {
-		guard !halted else { return }
+	///
+	/// Not async: the press is queued before this returns, so keys reach the server in
+	/// the order they were tapped. Each tap used to be its own task and POST, and Down,
+	/// Down, Return could land as Down, Return, Down — answering a prompt with the
+	/// wrong option. Only the POSTs are queued; the looks after them coalesce in
+	/// `refresh()`. The returned task is the whole press, for tests.
+	@discardableResult
+	func press(_ key: TerminalKey) -> Task<Void, Never> {
+		guard !halted else { return Task {} }
 		// ⏎ and ⌃⏎ with text in the box mean "send this" (`web/termform.ts:207-254`).
-		if key == .enter, hasText { return await send() }
-		if key == .ctrlEnter, hasText { return await send(thenInterrupt: true) }
+		if key == .enter, hasText { return Task { await self.send() } }
+		if key == .ctrlEnter, hasText { return Task { await self.send(thenInterrupt: true) } }
 		keyPresses += 1
+		let post = enqueue(key)
+		return Task {
+			guard await post.value else { return }
+			await self.look()
+		}
+	}
+
+	/// Puts `key`'s POST at the back of the queue; the task says whether it got there.
+	private func enqueue(_ key: TerminalKey) -> Task<Bool, Never> {
+		let before = lastKey
+		let post = Task { () -> Bool in
+			_ = await before?.value
+			return await self.post(key)
+		}
+		lastKey = post
+		return post
+	}
+
+	/// One key to the server; false if it did not get there.
+	private func post(_ key: TerminalKey) async -> Bool {
+		// A refusal on a key ahead in the queue ends the ones behind it: each would send
+		// the refused password again.
+		guard !halted else { return false }
 		let backend = self.backend
 		let id = sessionID
 		do {
 			try await deadline(Self.readDeadline) { try await backend.key(sessionID: id, key: key) }
+			return true
 		} catch {
 			let e = error as? TerminalError ?? .transient("Could not reach guildhall.")
 			if e.stopsPolling { fail(e) } else { note = e.message }
-			return
+			return false
 		}
+	}
+
+	private func look() async {
+		// Someone is typing: back to the quick tick even if this read is a 304.
+		unchanged = 0
 		try? await sleep(.milliseconds(120))
 		var waited = 0
 		while polling, waited < 12 {
@@ -246,6 +325,16 @@ final class TerminalModel {
 		note = nil
 		sendFailed = false
 		sending = true
+		// Keys tapped before Send land first: an Esc or a Down still queued is meant for
+		// the screen as it was, and the message overtaking it answered a prompt with
+		// the text, or had the Esc land on the message.
+		_ = await lastKey?.value
+		if halted {
+			// A key ahead of it was refused; sending would spend the password again.
+			sending = false
+			if draft.isEmpty { draft = text }
+			return
+		}
 		let backend = self.backend
 		let id = sessionID
 		do {
@@ -256,8 +345,10 @@ final class TerminalModel {
 			note = said
 			sendsConfirmed += 1
 			if thenInterrupt {
+				// Through the queue, so it cannot overtake a key tapped while the send
+				// was in the air.
 				keyPresses += 1
-				try? await deadline(Self.readDeadline) { try await backend.key(sessionID: id, key: .ctrlEnter) }
+				_ = await enqueue(.ctrlEnter).value
 			}
 		} catch {
 			sending = false
@@ -303,6 +394,57 @@ final class TerminalModel {
 		sendFailed = false
 	}
 
+	// MARK: The session's character
+
+	/// A look the server gave this session from this screen, and the look it replaced.
+	struct Reroll: Equatable, Sendable {
+		var palette: Int
+		var hueShift: Int
+		var replacedPalette: Int
+		var replacedHueShift: Double
+	}
+
+	/// The last new character asked for here, worn by the title until the feed has it.
+	private(set) var reroll: Reroll?
+	/// True while one is being asked for: a second press would only change it twice.
+	private(set) var changingLook = false
+	/// Increments on every new character, for the haptic.
+	private(set) var looksChanged = 0
+
+	/// Ask the server for a different character (`POST /api/look`). One request per
+	/// press, never retried. A refused password stops the screen like a refused key does,
+	/// since the latch below would refuse its next read anyway; anything else is a note.
+	func changeLook(from current: CharacterLook?) async {
+		guard !changingLook, !halted else { return }
+		changingLook = true
+		defer { changingLook = false }
+		let backend = self.backend
+		let id = sessionID
+		do {
+			let new = try await deadline(Self.readDeadline) { try await backend.newLook(sessionID: id) }
+			if let current {
+				reroll = Reroll(palette: new.palette, hueShift: new.hueShift, replacedPalette: current.palette, replacedHueShift: current.hueShift)
+			}
+			looksChanged += 1
+		} catch {
+			let e = error as? TerminalError ?? .transient("Could not reach guildhall.")
+			if e.stopsPolling { fail(e) } else { note = e.message }
+		}
+	}
+
+	/// What the title should draw, given what the feed says the session looks like.
+	///
+	/// The new character while the feed still shows the one it replaced — up to one push,
+	/// about 2 s — and the feed's own look the moment it says anything else. Compared
+	/// rather than kept until the next push, so a character changed again from the
+	/// browser later is not hidden behind this one.
+	func titleLook(_ feed: CharacterLook?) -> CharacterLook? {
+		guard var look = feed, let r = reroll, look.palette == r.replacedPalette, look.hueShift == r.replacedHueShift else { return feed }
+		look.palette = r.palette
+		look.hueShift = Double(r.hueShift)
+		return look
+	}
+
 	/// Line breaks become spaces: the server takes one line per message.
 	nonisolated static func oneLine(_ text: String) -> String {
 		text.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
@@ -314,6 +456,16 @@ final class TerminalModel {
 		var rng = SystemRandomNumberGenerator()
 		return (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
 	}
+}
+
+/// The wait after `failures` failed reads in a row: 2, 4, 8, 16, then 30 s.
+///
+/// Shared by the terminal and the history. Both used to poll at their healthy rate
+/// whatever happened; on a phone that is a radio kept awake for nothing while the Mac
+/// is unreachable. 30 s is the browser's own ceiling for reconnecting the event
+/// stream (API.md §2).
+func failureBackoff(_ failures: Int) -> Duration {
+	.seconds(min(30, 2 << min(max(failures, 1) - 1, 4)))
 }
 
 /// Run `op`, or throw a transient "did not answer in time" after `seconds`.

@@ -127,6 +127,14 @@ final class ComposerModel {
 		attachments.remove(at: i)
 	}
 
+	/// Abandon every picture on its way: the terminal screen is gone (`TerminalModel`'s
+	/// deinit). Canceling the job cancels its request.
+	func cancelAll() {
+		for job in jobs.values { job.cancel() }
+		jobs = [:]
+		lastJob = nil
+	}
+
 	private func update(_ id: UUID, _ change: (inout Attachment) -> Void) {
 		guard let i = attachments.firstIndex(where: { $0.id == id }) else { return }
 		change(&attachments[i])
@@ -189,6 +197,17 @@ final class ComposerModel {
 	func pick(_ command: SlashCommand) {
 		guard let terminal else { return }
 		terminal.draft = SlashMenuRules.insert(command.name, into: terminal.draft)
+	}
+
+	/// `pick`, from the full list behind the slash button, which opens over any draft.
+	func pickFromList(_ command: SlashCommand) {
+		guard let terminal else { return }
+		terminal.draft = SlashMenuRules.insertFromList(command.name, into: terminal.draft)
+	}
+
+	/// The full list for `search`, grouped by where each command comes from.
+	func sections(search: String) -> [SlashMenuRules.Section] {
+		SlashMenuRules.sections(commands ?? [], search: search)
 	}
 
 	/// Once per open terminal; again only after a failure, and only when the menu opens

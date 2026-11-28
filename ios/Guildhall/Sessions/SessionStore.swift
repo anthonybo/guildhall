@@ -73,6 +73,11 @@ final class SessionStore {
 			return
 		}
 		api = makeAPI(client)
+		// New settings are a new start: a `.stopped` left by the old ones (a wrong
+		// passcode) would otherwise survive a change made in the background, and
+		// `setActive(true)` does not restart a stopped feed. `start()` replaces this
+		// with `.connecting` when in the foreground.
+		status = .paused
 		start()
 	}
 
@@ -83,7 +88,10 @@ final class SessionStore {
 		guard isActive != active else { return }
 		active = isActive
 		if isActive {
-			if status == .paused { start() }
+			// Anything but a stop restarts. Testing for `.paused` alone missed a feed
+			// whose canceled request had already overwritten it, which then never came
+			// back from the background.
+			if case .stopped = status {} else { start() }
 		} else if api != nil {
 			loop?.cancel()
 			loop = nil
@@ -96,25 +104,48 @@ final class SessionStore {
 	func refresh() async {
 		guard let api else { return }
 		if case .stopped = status {
-			start()
+			start(retrying: true)
 			return
 		}
-		do { try await poll(api) } catch let error as APIError { note(error) } catch {}
+		// Settings may change while the fetch is out, and nothing cancels a refresh:
+		// without the `===` checks the old server's list (or its wrong-passcode stop)
+		// landed in the new server's feed.
+		do {
+			let snapshot = try await fetch(api)
+			if Task.isCancelled { return }
+			guard api === self.api else { return }
+			apply(snapshot, live: false)
+			// The Mac answered, so the backoff the loop is sleeping through is wrong:
+			// reconnect now rather than leave "Can't reach the Mac" over fresh data.
+			if status == .offline { start() }
+		} catch let error as APIError {
+			if !Task.isCancelled, api === self.api { note(error) }
+		} catch {}
 	}
 
-	/// Starts over with the current settings, e.g. from a Retry button.
+	/// Starts over with the current settings, e.g. from a Retry button. A person
+	/// asking is the one thing that may spend another passcode try.
 	func reconnect() {
 		guard api != nil else { return }
-		start()
+		start(retrying: true)
 	}
 
-	private func start() {
+	private func start(retrying: Bool = false) {
 		guard let api, active else { return }
 		loop?.cancel()
 		status = .connecting
-		loop = Task { [weak self] in await self?.run(api) }
+		loop = Task { [weak self] in
+			if retrying { await api.resetSignIn() }
+			await self?.run(api)
+		}
 	}
 
+	/// The feed's loop. Every `await` here can come back after the loop was
+	/// canceled (backgrounded, or settings changed), and what comes back then is the
+	/// cancellation itself, which iOS reports as "unreachable: cancelled". So nothing
+	/// after an await touches state once `Task.isCancelled`: whatever canceled the loop has
+	/// already set the status it means, and overwriting `.paused` with `.offline` is
+	/// what left the feed dead after a trip to the background.
 	private func run(_ api: GuildhallAPI) async {
 		var policy = ReconnectPolicy()
 		let clock = ContinuousClock()
@@ -122,43 +153,49 @@ final class SessionStore {
 		while !Task.isCancelled {
 			if policy.shouldOpenStream(sinceLastAttempt: lastAttempt.map { clock.now - $0 }) {
 				lastAttempt = clock.now
-				if !policy.polling { status = .connecting }
+				// Offline stays offline until something answers: reopening the stream is
+				// the next attempt, not news, and saying "connecting" here hid the
+				// offline banner the moment it appeared.
+				if !policy.polling, status != .offline { status = .connecting }
 				do {
 					let bytes = try await api.stream()
 					try await StreamReader.read(bytes) { [weak self] snapshot in
-						await self?.apply(snapshot, live: true)
+						await self?.applyUnlessCancelled(snapshot)
 					}
 				} catch let error as APIError {
+					if Task.isCancelled { return }
 					if stop(on: error) { return }
 				} catch {}
-				// `apply` reset the count if this stream delivered anything.
-				if status == .live { policy.streamDelivered() }
-				policy.streamEnded()
 				if Task.isCancelled { return }
-				status = policy.polling ? .polling : .connecting
+				// `apply` set `.live` if this stream delivered anything.
+				policy.streamEnded(delivered: status == .live)
+				if status != .offline { status = policy.polling ? .polling : .connecting }
 			}
-			if Task.isCancelled { return }
 			try? await Task.sleep(for: policy.wait)
 			if Task.isCancelled { return }
 			do {
-				try await poll(api)
+				let snapshot = try await fetch(api)
+				if Task.isCancelled { return }
+				apply(snapshot, live: false)
 				policy.probeAnswered()
-				if policy.polling { status = .polling }
+				status = policy.polling ? .polling : .connecting
 			} catch let error as APIError {
+				if Task.isCancelled { return }
 				if stop(on: error) { return }
 				policy.probeFailed()
 				status = .offline
 			} catch {
+				if Task.isCancelled { return }
 				policy.probeFailed()
 				status = .offline
 			}
 		}
 	}
 
-	private func poll(_ api: GuildhallAPI) async throws {
+	private func fetch(_ api: GuildhallAPI) async throws -> SessionsSnapshot {
 		let reply = try await api.view("/api/sessions")
 		guard reply.status == 200 else { throw APIError.server(status: reply.status, message: reply.errorText) }
-		apply(try SessionsSnapshot.decode(reply.data), live: false)
+		return try SessionsSnapshot.decode(reply.data)
 	}
 
 	/// Keeps a snapshot. Every message is the whole list, so it replaces, never merges.
@@ -168,6 +205,13 @@ final class SessionStore {
 		serverVersion = snapshot.version
 		lastError = nil
 		if live { status = .live }
+	}
+
+	/// A stream message, checked for cancellation on the main actor so a message
+	/// already in flight when the app went to the background cannot set `.live`.
+	private func applyUnlessCancelled(_ snapshot: SessionsSnapshot) {
+		guard !Task.isCancelled else { return }
+		apply(snapshot, live: true)
 	}
 
 	/// Records `error`; returns true when it needs a person, after which the loop ends.

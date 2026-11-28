@@ -135,8 +135,9 @@ struct HistoryModelTests {
 		await model.catchUp()
 		await model.loadOlder()
 		await model.loadNewest()
-		model.resume()
 		await model.loadOlder()
+		// `resume()` is the person's own retry and costs one request; see
+		// HistoryLifecycleTests.
 		#expect(server.requests(Self.route).count == 2)
 	}
 

@@ -19,7 +19,7 @@ struct SettingsView: View {
 			} header: {
 				Text("Server")
 			} footer: {
-				Text("The address of the Mac running guildhall, as the browser view opens it. Port \(String(ServerAddress.defaultPort)) is assumed for http when none is given.")
+				Text("Your Mac's address, as the browser opens it. Without a port, \(String(ServerAddress.defaultPort)) is used.")
 			}
 
 			// Two password fields side by side read to iOS as "new password / confirm", and
@@ -34,17 +34,19 @@ struct SettingsView: View {
 					.keyboardType(.numberPad)
 					.accessibilityIdentifier("passcode")
 			} header: {
-				Text("Access")
+				Text("Passcode")
 			} footer: {
-				Text("The four digits the browser view asks for. Kept in this iPhone's Keychain.")
+				Text("The four digits the browser asks for.")
 			}
 
 			Section {
 				SecureField("Control password", text: $settings.controlPassword)
 					.textContentType(.password)
 					.accessibilityIdentifier("control-password")
+			} header: {
+				Text("Control")
 			} footer: {
-				Text("Allows actions: typing, keys, starting sessions. Kept in this iPhone's Keychain.")
+				Text("Lets you type, press keys and start sessions. Both are kept in this iPhone's Keychain.")
 			}
 
 			Section {
@@ -60,9 +62,18 @@ struct SettingsView: View {
 				.disabled(settings.client == nil || testing)
 				.accessibilityIdentifier("test-connection")
 				if let result {
-					Label(result.message, systemImage: result.ok ? "checkmark.circle" : "exclamationmark.triangle")
-						.foregroundStyle(result.ok ? Color.green : Color.orange)
-						.accessibilityIdentifier("test-result")
+					// The verdict bold, what it found beneath it in secondary text; color only
+					// on the symbol, because green and orange text on white are near 2:1.
+					// One `Text`, so the tests still find a single static text with all of it.
+					Label {
+						Text(result.headline).fontWeight(.semibold)
+							+ Text(verbatim: "\n")
+							+ Text(result.detail).font(.subheadline).foregroundStyle(.secondary)
+					} icon: {
+						Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+							.foregroundStyle(result.ok ? Color.green : Color.orange)
+					}
+					.accessibilityIdentifier("test-result")
 				}
 			}
 
@@ -100,5 +111,32 @@ struct SettingsView: View {
 		// The session id it gets is stored, so the list picks it up on its next sign-in.
 		result = await ConnectionTest.run(GuildhallAPI(client: client, store: KeychainSidStore(base: client.base)))
 		testing = false
+	}
+}
+
+extension ConnectionResult {
+	/// The verdict in a word or three, read before anything else.
+	var headline: String {
+		switch self {
+		case .connected(_, let control):
+			switch control {
+			case .accepted: "Connected"
+			case .notSet, .refused: "Connected, view only"
+			case .failed: "Connected"
+			}
+		default: "Not connected"
+		}
+	}
+
+	/// The rest of `message`, without repeating the headline.
+	var detail: String {
+		guard case .connected(let count, let control) = self else { return message }
+		let running = "\(count) \(count == 1 ? "session" : "sessions") running."
+		switch control {
+		case .accepted: return running + " Control password accepted."
+		case .notSet: return running + " No control password entered."
+		case .refused(let refusal): return running + " " + refusal.message
+		case .failed(let why): return running + " Control could not be checked: \(why)"
+		}
 	}
 }

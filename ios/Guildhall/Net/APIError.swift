@@ -108,6 +108,8 @@ struct APIResponse: Sendable {
 	/// that is JSON means the control password is wrong (API.md §0.2).
 	var isHTML: Bool { header("content-type")?.lowercased().hasPrefix("text/html") ?? false }
 
+	var isJSON: Bool { header("content-type")?.lowercased().hasPrefix("application/json") ?? false }
+
 	/// `{"error": "..."}`, which every JSON refusal carries (API.md §0.3).
 	var errorText: String? {
 		struct Body: Decodable { let error: String? }

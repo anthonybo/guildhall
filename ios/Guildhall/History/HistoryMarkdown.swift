@@ -46,7 +46,7 @@ enum MarkdownBlock: Equatable, Sendable {
 				blocks.append(.heading(level: hashes, text: trimmed.dropFirst(hashes + 1).trimmingCharacters(in: .whitespaces)))
 				continue
 			}
-			prose.append(line)
+			prose.append(bulleted(line))
 		}
 		// An unclosed fence is still code: a reply cut off by the server's cap ends mid-block.
 		if let open = code { blocks.append(.code(open.joined(separator: "\n"))) }
@@ -54,10 +54,48 @@ enum MarkdownBlock: Equatable, Sendable {
 		return blocks
 	}
 
+	/// A list item's `- ` or `* ` as a bullet, indentation kept. The inline parser leaves
+	/// list markers as typed, so a reply's list read as "- Apple" on screen.
+	static func bulleted(_ line: Substring) -> Substring {
+		let indent = line.prefix { $0 == " " }
+		let rest = line.dropFirst(indent.count)
+		guard rest.hasPrefix("- ") || rest.hasPrefix("* ") else { return line }
+		return Substring(indent + "• " + rest.dropFirst(2))
+	}
+
 	/// Inline markdown with the line breaks kept; the raw text when it does not parse.
 	static func inline(_ text: String) -> AttributedString {
 		let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
 		return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+	}
+
+	/// A reply as someone pasting it elsewhere wants it: the words without the markup
+	/// (`**`, backticks, `##`), code exactly as written, a blank line between blocks.
+	static func plainText(_ text: String) -> String {
+		parse(text).map { block in
+			switch block {
+			case .heading(_, let words), .prose(let words): unlinked(inline(words))
+			case .code(let code): code
+			}
+		}
+		.joined(separator: "\n\n")
+	}
+
+	/// Plain words with each link's address kept after its text — "docs (https://…)" — or a
+	/// copied reply lost every URL it linked to (found in review). A bare URL, whose text
+	/// already is the address, is not repeated.
+	private static func unlinked(_ text: AttributedString) -> String {
+		text.runs.map { run in
+			let words = String(text[run.range].characters)
+			guard let url = run.link?.absoluteString, url != words else { return words }
+			return "\(words) (\(url))"
+		}
+		.joined()
+	}
+
+	/// The fenced blocks of a reply, for Copy Code.
+	static func codeBlocks(_ text: String) -> [String] {
+		parse(text).compactMap { if case .code(let code) = $0, !code.isEmpty { code } else { nil } }
 	}
 }
 
@@ -71,8 +109,8 @@ struct MarkdownText: View {
 				switch block {
 				case .heading(let level, let words):
 					Text(MarkdownBlock.inline(words))
+						// Weight, not the app's gold: gold is what can be tapped.
 						.font(level <= 2 ? .headline : .subheadline.weight(.semibold))
-						.foregroundStyle(.tint)
 						.accessibilityAddTraits(.isHeader)
 				case .code(let code):
 					ScrollView(.horizontal) {
@@ -81,12 +119,13 @@ struct MarkdownText: View {
 							.fixedSize(horizontal: true, vertical: false)
 							.padding(8)
 					}
-					.background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+					.background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 				case .prose(let words):
 					Text(MarkdownBlock.inline(words))
 				}
 			}
 		}
-		.textSelection(.enabled)
+		// No `.textSelection` here: copying is the row's long-press menu (`copyMenu`),
+		// which offers the whole reply, its code, and Select Text for any part of it.
 	}
 }

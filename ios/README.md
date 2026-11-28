@@ -33,7 +33,15 @@ The tests never contact a real guildhall server or touch the simulator's own
 settings: UI tests launch the app with `-ui-testing`, which gives it blank settings
 stored under separate names.
 
-`ios/tools/make-icon.swift` redraws the placeholder app icon (run with `swift`).
+`ios/tools/make-icon.swift` redraws the app icon from the same sprite sheets: one worker's
+head and shoulders on the browser's gold, plus the dark and tinted variants iOS 18 shows
+(run with `swift`; the PNGs are committed).
+
+The worker sprites on the home screen and in the app icon are the office's own `assets/characters/char_0..5.png`
+from [pixel-agents](https://github.com/pixel-agents-hq/pixel-agents) (MIT), copied into the
+asset catalog as data sets so their bytes reach the app unconverted. The license ships in
+the app as `Characters/LICENSE-pixel-agents.txt`. If the office's sheets change, copy them
+again: `CharacterSpriteTests` holds the phone's frames to the office's pixel for pixel.
 
 ## Putting it on your iPhone
 
@@ -87,5 +95,3 @@ the unit tests check it.
   when the message starts with "/"); and a new session found after the panel is closed does
   not open by itself.
 - Usage and limits, the browser's other settings, the pixel office, widgets (phase 3).
-- The icon uses an SF Symbol, which Apple's license does not allow in a distributed
-  app icon. Fine for a personal install; replace it before anything else.

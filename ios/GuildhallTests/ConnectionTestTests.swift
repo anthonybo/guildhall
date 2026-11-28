@@ -77,4 +77,18 @@ struct ConnectionTestTests {
 			return
 		}
 	}
+
+	/// Settings shows the verdict, then what was found, without saying "Connected" twice;
+	/// a refused control password is still a connection, but one that can only watch.
+	@Test func resultSplitsIntoVerdictAndDetail() {
+		let fine = ConnectionResult.connected(sessions: 1, control: .accepted)
+		#expect(fine.headline == "Connected")
+		#expect(fine.detail == "1 session running. Control password accepted.")
+		let watching = ConnectionResult.connected(sessions: 3, control: .refused(.wrongPassword))
+		#expect(watching.headline == "Connected, view only")
+		#expect(watching.detail == "3 sessions running. " + ControlRefusal.wrongPassword.message)
+		#expect(ConnectionResult.connected(sessions: 2, control: .notSet).headline == "Connected, view only")
+		#expect(ConnectionResult.wrongPasscode.headline == "Not connected")
+		#expect(ConnectionResult.wrongPasscode.detail == ConnectionResult.wrongPasscode.message)
+	}
 }

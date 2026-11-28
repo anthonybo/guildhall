@@ -24,27 +24,60 @@ struct KeychainSidStore: SidStore {
 }
 
 /// Talks to one server with one set of credentials: signs in, sends, signs in again
-/// once when the view session has gone, and stops control traffic on the first refusal.
+/// once when the view session has gone, and stops on the first refused passcode and
+/// the first control refusal until a person asks to try again.
 ///
 /// An actor because the screen poll, a send and the session feed share it: they must
 /// share one sid (so a re-sign-in is done once, not once per caller) and one control
 /// latch (so a refusal seen by the poll also stops the send).
 actor GuildhallAPI {
 	let client: APIClient
-	private let session: URLSession
+	/// Internal, not private, so a test can see that every API shares `shared`.
+	nonisolated let session: URLSession
 	private let store: SidStore
 	private var sid: String?
 	private var signingIn: Task<String, Error>?
+	/// Set by a wrong or locked passcode; every later sign-in fails with it without
+	/// posting `/auth`, until `resetSignIn()`. Without it the feed, the terminal poll
+	/// and the history poll each posted the same wrong code once: three of the five
+	/// free tries spent on one passcode change on the Mac (API.md §0).
+	private(set) var signInRefusal: APIError?
 	/// Set by the first control refusal; every later control call fails with it
 	/// without touching the network, until `resetControl()` (API.md §0.3).
 	private(set) var controlRefusal: ControlRefusal?
+	/// Whether the control password has been accepted since the last reset. Until it
+	/// has, only one control request is in flight at a time: the latch above is only
+	/// set when a reply lands, so without this every call already started (a key press
+	/// overlapping a screen read, a history poll, an upload) went out with the same
+	/// wrong password and one mistake cost two or three tries.
+	private var controlAccepted = false
+	private var controlProbing = false
+	/// Keyed by a token so a canceled waiter can be found and woken alone (see `control`).
+	private var controlWaiters: [UInt64: CheckedContinuation<Void, Never>] = [:]
+	private var nextWaiter: UInt64 = 0
+	/// Whether this address has answered a view request as guildhall, with a sid,
+	/// in this run. The passcode and control password are not keyed by address (the
+	/// sid is), so a newly typed address gets them; this at least keeps the control
+	/// password away from something that does not answer `/api/sessions` with JSON.
+	/// It does not stop a server built to impersonate guildhall: that one already
+	/// had the passcode from `/auth`.
+	private(set) var viewConfirmed: Bool
 
-	init(client: APIClient, store: SidStore, session: URLSession = GuildhallAPI.makeSession()) {
+	/// `viewConfirmed` is for tests whose subject is something else, so their stub
+	/// does not have to answer the confirming read; the app never passes it.
+	init(client: APIClient, store: SidStore, session: URLSession = GuildhallAPI.shared, viewConfirmed: Bool = false) {
 		self.client = client
 		self.store = store
 		self.session = session
+		self.viewConfirmed = viewConfirmed
 		sid = store.load()
 	}
+
+	/// One session for every API. A new `GuildhallAPI` is made on every settings
+	/// change and every Test connection, and a URLSession with a delegate is never
+	/// freed until invalidated, so one each leaked. `NoRedirects` keeps no state, and
+	/// the configuration keeps no cookies or cache, so sharing it shares nothing.
+	static let shared = makeSession()
 
 	/// A session that never follows redirects and never keeps cookies.
 	///
@@ -67,11 +100,16 @@ actor GuildhallAPI {
 	/// retried: a wrong code counts against five free tries.
 	@discardableResult
 	func signIn() async throws -> String {
+		if let signInRefusal { throw signInRefusal }
 		if let signingIn { return try await signingIn.value }
 		let task = Task { try await self.postAuth() }
 		signingIn = task
 		defer { signingIn = nil }
-		let fresh = try await task.value
+		let fresh: String
+		do { fresh = try await task.value } catch let error as APIError {
+			if error == .wrongPasscode || error == .passcodeLocked { signInRefusal = error }
+			throw error
+		}
 		sid = fresh
 		store.save(fresh)
 		return fresh
@@ -107,16 +145,35 @@ actor GuildhallAPI {
 		store.save(nil)
 	}
 
-	/// Lets control traffic through again after the person has changed something.
-	func resetControl() { controlRefusal = nil }
+	/// Lets control traffic through again: the person pressed Try again, or changed
+	/// something. The next control request is again the only one in flight until it
+	/// is accepted, so a reset costs at most one try however many callers are waiting.
+	func resetControl() {
+		controlRefusal = nil
+		controlAccepted = false
+	}
+
+	/// Lets `/auth` be tried again after a wrong or locked passcode. Costs one try.
+	func resetSignIn() { signInRefusal = nil }
+
+	/// What a person's "Try again" means: both latches cleared, one request each.
+	func retry() {
+		resetSignIn()
+		resetControl()
+	}
 
 	// MARK: sending
 
 	/// A view-gated request. A 401 HTML means the session id is no longer valid (the
 	/// passcode was changed on the Mac, API.md §0.1): sign in once and try once more.
 	func view(_ path: String, query: [URLQueryItem] = []) async throws -> APIResponse {
-		try await withSession { sid in self.client.viewRequest(path, query: query, sid: sid) }
+		let reply = try await withSession { sid in self.client.viewRequest(path, query: query, sid: sid) }
+		if path == Self.confirmPath, reply.status == 200, reply.isJSON { viewConfirmed = true }
+		return reply
 	}
+
+	/// The read that proves an address is guildhall and knows this phone's sid.
+	static let confirmPath = "/api/sessions"
 
 	/// A control route. Refuses at once while a refusal is latched; latches the first
 	/// 401/403/429 that came from the control gate. Never retries a control refusal.
@@ -124,17 +181,76 @@ actor GuildhallAPI {
 		_ path: String, query: [URLQueryItem] = [], method: String = "GET", json: Data? = nil,
 		timeout: TimeInterval = APIClient.defaultTimeout, headers: [String: String] = [:]
 	) async throws -> APIResponse {
-		if let controlRefusal { throw APIError.control(controlRefusal) }
-		guard !client.controlPassword.isEmpty else {
-			throw APIError.notConfigured("Enter the control password in Settings.")
+		while true {
+			if let controlRefusal { throw APIError.control(controlRefusal) }
+			guard !client.controlPassword.isEmpty else {
+				throw APIError.notConfigured("Enter the control password in Settings.")
+			}
+			if controlAccepted { break }
+			if controlProbing {
+				// Wait for the one request in flight, then look at the latch again.
+				//
+				// Cancelable: a plain continuation ignores cancellation, so the terminal's
+				// 20 s key and 35 s send deadlines (a task group that cancels the loser)
+				// could not end a call queued here until the probe itself came back.
+				let token = nextWaiter
+				nextWaiter += 1
+				await withTaskCancellationHandler {
+					await withCheckedContinuation { waiter in
+						if Task.isCancelled { waiter.resume() } else { controlWaiters[token] = waiter }
+					}
+				} onCancel: {
+					Task { await self.wakeCanceled(token) }
+				}
+				// Thrown, not looped: a canceled waiter that went round again could become
+				// the next probe and send the password for a caller that has given up.
+				try Task.checkCancellation()
+				continue
+			}
+			controlProbing = true
+			defer {
+				controlProbing = false
+				let waiters = controlWaiters.values
+				controlWaiters = [:]
+				for waiter in waiters { waiter.resume() }
+			}
+			if !viewConfirmed {
+				let reply = try await view(Self.confirmPath)
+				guard viewConfirmed else {
+					throw APIError.server(status: reply.status, message: "this address did not answer as guildhall, so the control password was not sent")
+				}
+			}
+			let reply = try await sendControl(path, query: query, method: method, json: json, timeout: timeout, headers: headers)
+			// Past the gate's password check: 503 is checked before the password, and
+			// 5xx may be a handler that threw before the gate ran (API.md §0.3).
+			if reply.status < 500 { controlAccepted = true }
+			return try Self.unlessCmuxDown(reply)
 		}
+		return try Self.unlessCmuxDown(
+			try await sendControl(path, query: query, method: method, json: json, timeout: timeout, headers: headers))
+	}
+
+	/// A waiter's task was canceled: wake it, if the probe has not already.
+	private func wakeCanceled(_ token: UInt64) {
+		controlWaiters.removeValue(forKey: token)?.resume()
+	}
+
+	/// Sends one control request and latches a refusal.
+	private func sendControl(
+		_ path: String, query: [URLQueryItem], method: String, json: Data?, timeout: TimeInterval, headers: [String: String]
+	) async throws -> APIResponse {
 		let reply = try await withSession { sid in
 			self.client.controlRequest(path, query: query, method: method, json: json, sid: sid, timeout: timeout, headers: headers)
 		}
 		if let refusal = reply.controlRefusal {
 			controlRefusal = refusal
+			controlAccepted = false
 			throw APIError.control(refusal)
 		}
+		return reply
+	}
+
+	private static func unlessCmuxDown(_ reply: APIResponse) throws -> APIResponse {
 		if reply.status == 503 { throw APIError.cmuxUnavailable(reply.errorText ?? "the Mac cannot drive cmux") }
 		return reply
 	}
@@ -153,7 +269,10 @@ actor GuildhallAPI {
 			let response: URLResponse
 			do { (bytes, response) = try await session.bytes(for: request) } catch { throw APIError.from(transport: error) }
 			guard let http = response as? HTTPURLResponse else { throw APIError.badResponse("not HTTP") }
-			if http.statusCode == 200 { return bytes }
+			if http.statusCode == 200 {
+				if http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("text/event-stream") ?? false { viewConfirmed = true }
+				return bytes
+			}
 			bytes.task.cancel()
 			let isHTML = http.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("text/html") ?? false
 			if http.statusCode == 401, isHTML, !retried {

@@ -137,10 +137,26 @@ struct HistoryDecodingTests {
 		let blocks = MarkdownBlock.parse("## TL;DR\nIt **works**.\n- one\n- two\n```swift\nlet x = 1\n```\nafter")
 		#expect(blocks == [
 			.heading(level: 2, text: "TL;DR"),
-			.prose("It **works**.\n- one\n- two"),
+			.prose("It **works**.\n• one\n• two"),
 			.code("let x = 1"),
 			.prose("after"),
 		])
 		#expect(MarkdownBlock.parse("```\ncut off") == [.code("cut off")])
+	}
+
+	/// List markers become bullets, nested ones keep their indent, and bold at the start
+	/// of a line (`**x**`) or a marker inside code is not mistaken for one.
+	@Test func listMarkersBecomeBullets() {
+		#expect(MarkdownBlock.parse("* top\n  - nested\n**bold** line") == [.prose("• top\n  • nested\n**bold** line")])
+		#expect(MarkdownBlock.parse("```\n- kept\n```") == [.code("- kept")])
+	}
+
+	/// What Copy puts on the pasteboard: no markup, code untouched, the blocks apart.
+	@Test func copiesARepliesWordsWithoutMarkup() {
+		let reply = "## TL;DR\nIt **works**, see `x`.\n- one\n```swift\nlet **x** = 1\n```"
+		#expect(MarkdownBlock.plainText(reply) == "TL;DR\n\nIt works, see x.\n• one\n\nlet **x** = 1")
+		#expect(MarkdownBlock.codeBlocks(reply) == ["let **x** = 1"])
+		#expect(MarkdownBlock.codeBlocks("no code here").isEmpty)
+		#expect(MarkdownBlock.plainText("See [the docs](https://example.com/d) now.") == "See the docs (https://example.com/d) now.")
 	}
 }

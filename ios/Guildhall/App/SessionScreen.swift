@@ -44,6 +44,12 @@ struct ControlBackend: TerminalBackend {
 		} catch { throw Self.terminalError(error) }
 	}
 
+	func newLook(sessionID: String) async throws -> (palette: Int, hueShift: Int) {
+		do { return try await control.newLook(sessionID: try id(sessionID)) } catch { throw Self.terminalError(error) }
+	}
+
+	func clearRefusal() async { await control.api.retry() }
+
 	private func id(_ raw: String) throws -> SessionID {
 		guard let id = SessionID(raw) else { throw TerminalError.sessionGone("Not a session id.") }
 		return id
@@ -82,22 +88,19 @@ struct SessionScreen: View {
 	}
 
 	var body: some View {
-		if let control = store.control {
-			TerminalScreen(sessionID: id.rawValue, title: session?.name ?? session?.proj ?? "Session", backend: ControlBackend(control: control))
-				// A fresh model per session: SwiftUI reuses the view when a deep link
-				// replaces one session with another, and the old poll would carry on.
-				.id(id)
-				.toolbar {
-					ToolbarItem(placement: .topBarTrailing) {
-						NavigationLink {
-							HistoryView(sessionID: id.rawValue, control: control)
-								.id(id)
-						} label: {
-							Label("History", systemImage: "text.bubble")
-						}
-						.accessibilityIdentifier("history")
-					}
-				}
+		if let api = store.api {
+			// This body runs on every feed push (~2 s), because the title reads the list.
+			// `.equatable()` keeps that here: the terminal below is rebuilt only when the
+			// title, the session or the connection changes, not to allocate a model that
+			// @State throws away.
+			SessionTerminal(id: id, title: session?.name ?? session?.proj ?? "Session", look: session.map(CharacterLook.init), api: api)
+				.equatable()
+				// A fresh model per session AND per connection. Per session: SwiftUI reuses
+				// the view when a deep link replaces one session with another, and the old
+				// poll would carry on. Per connection: a deep link followed while Settings
+				// was open can draw this before the store swaps in the new server, and the
+				// model would keep the old address, password and refusal latch for its life.
+				.id(Identity(session: id, api: ObjectIdentifier(api)))
 		} else {
 			ContentUnavailableView {
 				Label("Not connected", systemImage: "wifi.slash")
@@ -111,5 +114,93 @@ struct SessionScreen: View {
 					.accessibilityIdentifier("session-id")
 			}
 		}
+	}
+
+	private struct Identity: Hashable {
+		let session: SessionID
+		let api: ObjectIdentifier
+	}
+}
+
+/// The terminal and its History button, for one session over one connection.
+struct SessionTerminal: View, Equatable {
+	let id: SessionID
+	let title: String
+	/// Changes with the session's state, so the worker in the title types while it works.
+	/// Only the title redraws for it: the terminal's model is kept by `.id` above.
+	let look: CharacterLook?
+	let api: GuildhallAPI
+
+	nonisolated static func == (a: SessionTerminal, b: SessionTerminal) -> Bool {
+		a.id == b.id && a.title == b.title && a.look == b.look && a.api === b.api
+	}
+
+	var body: some View {
+		TerminalScreen(sessionID: id.rawValue, title: title, look: look, backend: ControlBackend(control: ControlAPI(api)))
+			.toolbar {
+				ToolbarItem(placement: .topBarTrailing) {
+					// The destination is built with the toolbar, before anyone taps; the
+					// wrapper defers the history's models until it is pushed.
+					NavigationLink {
+						LazyHistory(id: id, title: title, look: look, api: api)
+					} label: {
+						Label("History", systemImage: "text.bubble")
+					}
+					.accessibilityIdentifier("history")
+				}
+			}
+	}
+}
+
+/// Makes `HistoryView` — and its model, image cache and their allocations — only when
+/// its body is asked for, which is when it is shown.
+private struct LazyHistory: View {
+	let id: SessionID
+	let title: String
+	let look: CharacterLook?
+	let api: GuildhallAPI
+
+	var body: some View {
+		HistoryView(sessionID: id.rawValue, api: TranscriptAPI(api), title: title, look: look)
+	}
+}
+
+/// A session screen's title: the session's worker, as on its home row, beside its name —
+/// so tapping a worker lands on a screen with that worker in it — and an optional
+/// caption line naming which view of the session this is.
+struct SessionTitle: View {
+	let title: String
+	var caption: String?
+	let look: CharacterLook?
+	let id: String
+	/// Off while the screen is not on top, so a worker nobody sees does not tick.
+	var active = true
+
+	var body: some View {
+		HStack(spacing: 8) {
+			if let look {
+				// Head and shoulders at the compact row's scale: 32 pt, inside the bar's 44.
+				// Capped, because it grows with Dynamic Type and the bar does not.
+				CharacterView(look: look, id: id, scale: 2, rows: 16, active: active)
+					.opacity(look.receded ? 0.7 : 1)
+					.dynamicTypeSize(...DynamicTypeSize.large)
+			}
+			VStack(alignment: look == nil ? .center : .leading, spacing: 0) {
+				// Truncated in the middle: session names share their starts ("guildhall-…")
+				// and differ at the end, which is the part the default tail truncation cut.
+				Text(title)
+					.font(.headline)
+					.lineLimit(1)
+					.truncationMode(.middle)
+				if let caption {
+					Text(caption)
+						.font(.caption)
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+				}
+			}
+		}
+		.accessibilityElement(children: .combine)
+		.accessibilityAddTraits(.isHeader)
 	}
 }

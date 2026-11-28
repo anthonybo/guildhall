@@ -20,7 +20,6 @@ struct NewProjectForm: View {
 				TextField("project name", text: $name)
 					.textInputAutocapitalization(.never)
 					.autocorrectionDisabled()
-					.font(.body.monospaced())
 					.submitLabel(.go)
 					.onSubmit(create)
 					.accessibilityIdentifier("new-project-name")

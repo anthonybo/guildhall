@@ -205,4 +205,64 @@ struct ComposerModelTests {
 		try await Self.until("loaded") { m.composer.commands != nil }
 		#expect(await backend.commandCalls == 2)
 	}
+
+	// MARK: The full list behind the slash button
+
+	@Test func theListIsGroupedBuiltInYoursPluginsProjectInTheServersOrder() {
+		let all = FakeTerminalBackend.commandFixture + [
+			SlashCommand(name: "my-command", description: "", scope: "user"),
+			SlashCommand(name: "future-1", description: "", scope: "workspace"),
+			SlashCommand(name: "blank", description: "", scope: ""),
+			SlashCommand(name: "future-2", description: "", scope: "workspace"),
+		]
+		let sections = SlashMenuRules.sections(all, search: "")
+		#expect(sections.map(\.title) == ["Built In", "Your Skills and Commands", "Plugins", "This Project", "Workspace", "Other"])
+		#expect(sections.map { $0.commands.map(\.name) } == [
+			["clear", "compact"],
+			["example-skill", "my-command"],
+			["plugin:Example-Tool"],
+			["example-review"],
+			["future-1", "future-2"],
+			["blank"],
+		])
+		#expect(sections.flatMap(\.commands).count == all.count, "nothing dropped")
+	}
+
+	@Test func searchingMatchesNameOrDescriptionAndDropsEmptyGroups() {
+		let all = FakeTerminalBackend.commandFixture
+		let names = { (q: String) in SlashMenuRules.sections(all, search: q).flatMap(\.commands).map(\.name) }
+		#expect(names("SUMMARIZE") == ["compact"], "by description, any case")
+		#expect(names("/comp") == ["compact"], "a habitual slash is ignored")
+		#expect(names("  review ") == ["example-review"])
+		#expect(SlashMenuRules.sections(all, search: "example").map(\.title) == ["Your Skills and Commands", "Plugins", "This Project"])
+		#expect(SlashMenuRules.sections(all, search: "zzz").isEmpty)
+		let many = (0..<60).map { SlashCommand(name: "cmd\($0)", description: "", scope: "user") }
+		#expect(SlashMenuRules.sections(many, search: "").first?.commands.count == 60, "no row limit here")
+	}
+
+	@Test(arguments: [
+		("", "/compact "),
+		("/com", "/compact "),
+		("please", "please /compact "),
+		("please ", "please /compact "),
+		("explain /com", "explain /compact "),
+		("/", "/compact "),
+		// A path is not a half-typed command: it stays, and the command goes after it.
+		("look at /tmp/foo.txt", "look at /tmp/foo.txt /compact "),
+		("/Users/me/shot.png", "/Users/me/shot.png /compact "),
+	])
+	func pickingFromTheListKeepsAWordApart(_ draft: String, _ expected: String) {
+		#expect(SlashMenuRules.insertFromList("compact", into: draft) == expected)
+	}
+
+	@Test func theListLoadsOnOpenAndPicksIntoTheDraft() async throws {
+		let backend = FakeTerminalBackend()
+		let m = Self.model(backend)
+		#expect(m.composer.sections(search: "").isEmpty, "nothing before it loads")
+		await m.composer.loadCommands()
+		#expect(m.composer.sections(search: "").count == 4)
+		m.draft = "tidy up"
+		m.composer.pickFromList(try #require(m.composer.sections(search: "compact").first?.commands.first))
+		#expect(m.draft == "tidy up /compact ")
+	}
 }
