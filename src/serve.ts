@@ -33,7 +33,7 @@ import { demoSessions } from './demo.ts'
 import { press } from './data/press.ts'
 import { usage } from './data/usage.ts'
 import { type Call, MIME, type ServeOptions, addressOf, login, readBody, send, sessionOf } from './serve/http.ts'
-import { clickRoute, fitRoute, keyRoute, sendRoute, spawnRoute, uploadRoute } from './serve/control.ts'
+import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploadRoute } from './serve/control.ts'
 import { releaseLeftovers, sweep } from './fit.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
@@ -52,6 +52,7 @@ const ACTS = new Map<string, (c: Call) => Promise<void>>([
 	['/api/click', clickRoute],
 	['/api/key', keyRoute],
 	['/api/fit', fitRoute],
+	['/api/look', lookRoute],
 ])
 
 /** The routes that read a session's insides, behind the control gate too. Reached only

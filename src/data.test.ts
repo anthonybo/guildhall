@@ -5,6 +5,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { tierOf } from './theme.ts'
 import type { Registry, Session } from './data/types.ts'
+import os from 'node:os'
+
+// collect() remembers each session's look in looks.json beside the config (data/looks.ts).
+// These tests read the real registry, so without this they would rewrite the running
+// server's record of who wears what. Resolved per call, so setting it here is in time.
+process.env.GUILDHALL_CONFIG_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-guildhall-data-'))
 
 /** A session row with only the fields these tests care about spelled out. */
 const row = (id: string, over: Partial<Session> = {}): Session => ({

@@ -36,6 +36,7 @@ import { MAX_ASK, ask } from '../ask.ts'
 import { MAX_UPLOAD, readBytes, saveUpload } from '../upload.ts'
 import { type Result, askCodex, click, newSessionId, press as pressKey, spawn, startIn, trustNew, typable } from '../control.ts'
 import { paneToStartIn, resumableSeat } from '../data/closed.ts'
+import { rerollLook } from '../data/looks.ts'
 import { liveSessions } from '../data/registry.ts'
 import { startingSessions } from '../data/starting.ts'
 import { createProject } from '../data/projects.ts'
@@ -356,4 +357,32 @@ export async function keyRoute(c: Call) {
 	// decision made from away must still be visible to whoever is here.
 	opts.onSend?.(target.proj, `pressed ${String(body.key ?? '').slice(0, 12)}`, out.ok)
 	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true } : { error: out.error }))
+}
+
+/**
+ * A new character for one session: `{ id }` → `{ ok, palette, hueShift }`.
+ *
+ * Behind the control gate like every act, but without the cmux check the others make:
+ * nothing is typed, so a session's look can be changed while cmux is busy or away.
+ * The new look reaches every client on the next poll, since they all draw what the
+ * server says (data/looks.ts).
+ */
+export async function lookRoute(c: Call) {
+	const { req, res, addr, opts, sessions } = c
+	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
+	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
+	const wait = controlLockedFor(addr)
+	if (wait > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(wait / 1000)}s"}`)
+	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	let body: { id?: string }
+	try {
+		body = JSON.parse(await readBody(req))
+	} catch {
+		return send(res, 400, MIME['.json'], '{"error":"bad json"}')
+	}
+	// "Waiting to start" rows (`starting-<pid>`) wear no look of their own; data.ts says why.
+	const live = sessions().filter((s) => !s.id.startsWith('starting-'))
+	const look = rerollLook(String(body.id ?? ''), live.map((s) => s.id))
+	if (!look) return send(res, 404, MIME['.json'], '{"error":"no such session"}')
+	return send(res, 200, MIME['.json'], JSON.stringify({ ok: true, ...look }))
 }

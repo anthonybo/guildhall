@@ -16,7 +16,7 @@
  */
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { assignLooks } from './characters.ts'
+import { stableLooks } from './data/looks.ts'
 import { cmuxMap, seatFields, tabForTty } from './data/cmux.ts'
 import { KIND, doingText, firstSentence, shortText } from './data/describe.ts'
 import { digest } from './data/digest.ts'
@@ -106,16 +106,14 @@ export function collect(codex = false): Session[] {
 	// held names belong to live sessions only, or the map grows for the life of a
 	// program meant to be left running for days
 	prune(registry.map((s) => s.sessionId))
-	// Looks are handed out by index over a stable ordering, so a session keeps the
-	// same character for its whole life and no two collide until the sheets run out.
-	// Ordered by cwd first, so sessions in the same repo read as one team and match
-	// the pod nameplate they sit under.
+	// Each session keeps the look it was first given (see data/looks.ts): handing them
+	// out by index over this ordering, as before, moved everyone after a session that
+	// started or ended ahead of them onto a different character. The order still decides
+	// how NEW sessions are dealt: by cwd first, so sessions in the same repo read as one
+	// team and match the pod nameplate they sit under.
 	// Codex sessions, or nothing at all when the flag is off — which is the default.
-	// Read BEFORE looks are handed out, because their ids have to be appended after
-	// the Claude ones: `assignLooks` assigns by index, so sorting them in among the
-	// existing sessions would silently change what everybody already looks like.
 	const extra = codex ? codexSessions(now) : []
-	const looks = assignLooks([
+	const looks = stableLooks([
 		...[...registry]
 			.sort((a, b) => a.cwd.localeCompare(b.cwd) || a.sessionId.localeCompare(b.sessionId))
 			.map((s) => s.sessionId),
@@ -218,8 +216,8 @@ export function collect(codex = false): Session[] {
  * Only ones with a tab. A row you can do nothing with is noise, and the tab is also the
  * only thing that makes the terminal and its keys reach the right process.
  *
- * Not given a character look (`assignLooks`): adding ids to that ordering would change
- * every other session's look for the minutes this row exists.
+ * Not given a character look: these rows last minutes, and dealing one a look slot would
+ * have the real session that replaces it start out in a different one.
  */
 function waitingToStart(registry: Registry[], idx: Map<string, string>): Session[] {
 	const known = new Set(registry.map((r) => r.sessionId))

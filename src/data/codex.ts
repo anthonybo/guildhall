@@ -451,9 +451,8 @@ function firstSentence(s: string): string {
 /**
  * Codex sessions as this program's own shape.
  *
- * `palette` and `hueShift` are left at zero and filled in by the caller: `assignLooks`
- * hands them out by index, so Codex ids have to be appended after the Claude ones
- * rather than sorted in among them.
+ * `palette` and `hueShift` are left at zero and filled in by the caller (`stableLooks`,
+ * data/looks.ts), which keeps each session's look once given.
  */
 /**
  * The rollout file for every thread worth reading, walking only when it must.
@@ -579,9 +578,10 @@ export function codexSessions(now = Date.now(), at = dir(), locks = lockDir()): 
 
 	// Stable order: by project then id, NOT by mtime.
 	//
-	// `assignLooks` assigns sprites by index, so an mtime order meant two live Codex
-	// workers swapped appearance every time the other one wrote a line. The Claude side
-	// sorts by cwd then id for exactly this reason.
+	// Looks once went by index in this order, so an mtime order meant two live Codex
+	// workers swapped appearance every time the other one wrote a line. They are kept per
+	// session now (data/looks.ts), but the order still decides how new ones are dealt and
+	// what the list shows, so it stays stable.
 	return out.sort((a, b) => a.cwd.localeCompare(b.cwd) || a.id.localeCompare(b.id))
 }
 

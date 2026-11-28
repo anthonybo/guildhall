@@ -312,6 +312,14 @@ Underneath it, the same list the terminal shows, grouped by who needs you first.
 *Both are `--demo`: every project name and sentence above is invented, so the
 images never carry anyone's real work.*
 
+**Every session keeps one character** for its whole life, and it is the same one
+in the terminal, the browser and the iPhone app — the server deals it and every
+client draws what it is told. If you do not like the one a session got, open its
+row and press **New character** (on the iPhone, **⋯ → New Character** on the
+session's screen): the server picks one no other live session is wearing, and
+every screen shows it within a couple of seconds. It changes what everyone sees,
+so it asks for the control password, like typing into a session does.
+
 ### The port, and more than one server
 
 The default is **4319**, and the reason is worth a line: it was 4318, which is

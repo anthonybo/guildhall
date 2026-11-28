@@ -1383,6 +1383,9 @@
     .hover\:border-you:hover {
       border-color: var(--color-you);
     }
+    .hover\:bg-gold:hover {
+      background-color: var(--color-gold);
+    }
     .hover\:bg-hot:hover {
       background-color: var(--color-hot);
     }

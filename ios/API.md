@@ -46,7 +46,7 @@ The router checks in this order (`src/serve.ts:204-311`):
 
 1. `POST /auth` (above).
 2. **POST action routes** — `/api/send`, `/api/spawn`, `/api/upload`, `/api/click`,
-   `/api/key`, `/api/fit` (`src/serve.ts:48-55,231-232`). These are dispatched **before**
+   `/api/key`, `/api/fit`, `/api/look` (`src/serve.ts:47-55`). These are dispatched **before**
    the view-session check, so they need only the control password. Send the Bearer anyway.
 3. Any other non-GET/HEAD: `405`, `Allow` header lists the POST routes, body `read-only`
    (`src/serve.ts:234-240`).
@@ -432,6 +432,28 @@ Each must be an integer, 20…1000 cols and 20…500 rows, else `400 {"error":"n
   a phone it reflows the grid locally instead. Its size: cell width measured from 15 px
   monospace, `cols = floor((width − 24) / cellWidth)`, `rows = floor(height / (15 × 1.25))`
   (`web/termfit.ts:15-34`). An iOS client can skip `/api/fit` in phase 1.
+
+## 8. `POST /api/look` — control
+
+```json
+{ "id": "<sessionId>" }
+```
+
+A different character for one session: the server picks, at random, one of its 36 looks
+(six sprite sheets at six hues) that no other live session is wearing, and keeps it for the
+session's life in `looks.json` beside the config, shared by every guildhall process
+(`src/serve/control.ts` `lookRoute`, `src/data/looks.ts`). Needs no cmux, so it works for
+a session whose terminal cannot be read.
+
+- `200 {"ok":true,"palette":4,"hueShift":110}` — the new look. Every client draws
+  `palette`/`hueShift` from the feed, so it appears everywhere on the next push (~2 s); the
+  reply is only so the client that asked can show it first.
+- `404 {"error":"no such session"}` — not a live session (it ended, or it is a
+  `starting-…` row, which wears no look of its own yet).
+- `400 {"error":"bad json"}`; `401`/`403`/`429` from the control gate as in §0.3.
+- **Never retry it**, even after a timeout: each request is a new random look. The iOS
+  client sends one per press (`ios/Guildhall/Net/LookAPI.swift`), as the browser does
+  (`web/look.ts`).
 
 ---
 

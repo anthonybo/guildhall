@@ -27,6 +27,9 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, statSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -64,7 +67,26 @@ const median = (xs) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2
  * the pixel loop 1.8x — and pretending to finer resolution would only mean failing
  * commits for weather.
  */
-const run = (src) => Number(execFileSync(tsx, ['-e', src], { cwd: ROOT, encoding: 'utf8' }).trim())
+/**
+ * The measured code runs against a COPY of the config: the same settings (so `codex` and
+ * the rest are what the real poll sees), but anything it writes lands in a temp dir.
+ * `collect()` records each session's look in looks.json beside the config, and a
+ * benchmark rewriting the running server's record of who wears what is no benchmark.
+ * Only config.json is copied: it holds no secrets, and nothing measured here reads them.
+ */
+const sandbox = (() => {
+	const real = process.env.GUILDHALL_CONFIG_DIR || path.join(os.homedir(), '.config', 'guildhall')
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-guildhall-perf-'))
+	try {
+		fs.copyFileSync(path.join(real, 'config.json'), path.join(dir, 'config.json'))
+	} catch {
+		// no config yet: the defaults, as the real poll would see
+	}
+	process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }))
+	return dir
+})()
+const run = (src) =>
+	Number(execFileSync(tsx, ['-e', src], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, GUILDHALL_CONFIG_DIR: sandbox } }).trim())
 
 const checks = []
 
@@ -92,7 +114,7 @@ checks.push({
 				// GUI git client, CI, tmux and VS Code's terminal all have no TERM_PROGRAM,
 				// take the half-block branch, and read 3.1-3.8 against a 4.0 ceiling. Same
 				// number, different renderer, failing for weather rather than a regression.
-				const r = spawnSync('npm', ['run', '--silent', 'bench'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, GUILDHALL_FORCE_IMAGES: '1' } })
+				const r = spawnSync('npm', ['run', '--silent', 'bench'], { cwd: ROOT, encoding: 'utf8', env: { ...process.env, GUILDHALL_FORCE_IMAGES: '1', GUILDHALL_CONFIG_DIR: sandbox } })
 				const out = `${r.stdout ?? ''}${r.stderr ?? ''}`
 				const m = /([\d.]+) ms\/frame/.exec(out)
 				if (!m) throw new Error(`bench printed no frame time: ${out.trim().split('\n').pop()}`)

@@ -70,6 +70,21 @@ test('the view passcode does not buy the right to type', () => {
 	})
 })
 
+test('a new character needs the control password, and is given to a live session only', () =>
+	boot().then(async ({ hit, srv }) => {
+		resetControlThrottle()
+		const view = await hit('/api/look', { method: 'POST', body: '{"id":"tidepool"}' })
+		assert.equal(view.status, 401, `a view-only session changed a look: ${view.text}`)
+		resetControlThrottle()
+		const ok = await hit('/api/look', { method: 'POST', body: '{"id":"tidepool"}', headers: { 'x-guildhall-control': PASS } })
+		assert.equal(ok.status, 200, ok.text)
+		const look = JSON.parse(ok.text)
+		assert.ok(Number.isInteger(look.palette) && Number.isInteger(look.hueShift), ok.text)
+		const gone = await hit('/api/look', { method: 'POST', body: '{"id":"nobody"}', headers: { 'x-guildhall-control': PASS } })
+		assert.equal(gone.status, 404)
+		srv.close()
+	}))
+
 test('a wrong control token is refused', () =>
 	boot().then(async ({ hit, srv }) => {
 		// The test above makes five refused attempts, which is exactly the throttle's limit.
