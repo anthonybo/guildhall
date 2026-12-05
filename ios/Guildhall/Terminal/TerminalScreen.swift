@@ -189,6 +189,9 @@ struct TerminalScreen: View {
 				// maps to the cell under it and clicks there.
 				TerminalGridView(grid: grid, preferWrapped: wrapped && model.pane == nil, cramped: $cramped, selectText: selectText, links: $links,
 				                 tapCell: model.pane == nil ? nil : { row, col in Task { await model.click(row: row, col: col) } })
+					// A fresh scroll view per pane: switching from the chat kept the chat's
+					// position (its bottom) for the backlog.
+					.id(model.pane ?? "chat")
 					.overlay(alignment: .top) { trouble }
 					// A tap on the screen puts the keyboard away. Simultaneous, so the
 					// long-press menu and scrolling still get their own touches.

@@ -26,6 +26,9 @@ struct TerminalGridView: View {
 	var links: Binding<[URL]> = .constant([])
 	/// Set while another pane is shown: a tap at (row, col) clicks that cell in it.
 	var tapCell: ((Int, Int) -> Void)?
+	/// Another pane (a backlog) is a TUI drawn from its top row, the rest of its rows blank:
+	/// opened at the bottom like the chat, it showed only black until scrolled up.
+	private var fromTop: Bool { tapCell != nil }
 
 	@State private var atBottom = true
 	@State private var cache = RenderCache()
@@ -58,19 +61,19 @@ struct TerminalGridView: View {
 					// At least a screen tall, text at the bottom: a short screen sits on
 					// the composer like the end of a conversation instead of hanging
 					// from the top with the gap below it.
-					.frame(maxWidth: layout.scrollsSideways ? nil : .infinity, minHeight: geo.size.height, alignment: .bottomLeading)
+					.frame(maxWidth: layout.scrollsSideways ? nil : .infinity, minHeight: geo.size.height, alignment: fromTop ? .topLeading : .bottomLeading)
 					// No `.textSelection`: on iOS it offers Copy for ONE line at a time,
 					// which is not a way to copy a reply. The menu below and the text
 					// sheet copy the screen.
 				}
 				.coordinateSpace(name: Self.space)
-				.defaultScrollAnchor(.bottom)
+				.defaultScrollAnchor(fromTop ? .top : .bottom)
 				// Dragging the screen down takes the keyboard with it, as in Messages.
 				.scrollDismissesKeyboard(.interactively)
 				// Follow new output only while already at the end. Read before layout, so
 				// it is the position from before this screen grew.
 				.onChange(of: grid) {
-					if atBottom { proxy.scrollTo(Self.end, anchor: .bottom) }
+					if atBottom && !fromTop { proxy.scrollTo(Self.end, anchor: .bottom) }
 				}
 			}
 			.onChange(of: layout.cramped, initial: true) { _, now in cramped = now }
