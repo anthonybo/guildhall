@@ -29,7 +29,6 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 |----|-----|------|--------|------|
 | B-01 | P1 | bug | verify | Phone notifications stopped: config.json lost its `notify` settings |
 | B-02 | P2 | feature | verify | Show which session a backlog pane belongs to in a shared cmux tab (iPhone and browser chips) |
-| B-03 | P1 | tech | open | Release the unreleased iPhone backlog work (Backlog key, backlog pane, pane grouping) |
 | B-04 | P2 | tech | open | Perf gate "terminal frame" fails on a busy machine and blocks commits |
 | B-05 | P2 | tech | open | Try two iPhone flows by hand: reopen a closed session in its own tab; start one in a project's existing pane |
 | B-06 | P3 | feature | open | Let the arrow, Enter and Esc keys drive the backlog pane while it is on screen |
@@ -66,3 +65,4 @@ item here, `backlog reopen B-07` moves it back.
 
 | ID | Closed | What |
 |----|--------|------|
+| B-03 | released 2026-12-05 as v0.16.2 (1489bea) · P1 tech · was open | Release the unreleased iPhone backlog work (Backlog key, backlog pane, pane grouping) |
