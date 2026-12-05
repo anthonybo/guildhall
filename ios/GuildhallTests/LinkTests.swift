@@ -65,6 +65,35 @@ struct LinkTests {
 		}
 	}
 
+	/// The rows a real 84-column session drew (2026-11-28): Claude Code wraps the link
+	/// itself and indents the rest to match, so "copy" gave "…/the/edge?te".
+	@Test func aLinkClaudeCodeWrappedOpensWholeFromEitherHalf() throws {
+		let whole = "https://example.com/guildhall/a/deliberately/long/path/so/it/runs/past/the/edge?test=wrap&from=phone"
+		let reply = "  " + whole.prefix(82)
+		#expect(reply.count == 84)
+		for wrapped in [false, true] {
+			let (lines, urls) = try Self.render([[(0, String(reply), 0)], [(0, "  st=wrap&from=phone", 0)]], columns: 84, wrapped: wrapped)
+			#expect(urls.map(\.absoluteString) == [whole], "a reply, wrapped \(wrapped)")
+			#expect(Self.linked(lines[1]).map(\.0) == ["st=wrap&from=phone"], "the indent is not the link's")
+			#expect(lines.map { $0.links.map(\.absoluteString) } == [[whole], [whole]])
+		}
+		// The prompt box: wrapped one column early, padded with a space, indented under "❯ ".
+		let typed = "❯ " + whole.prefix(81) + " "
+		let (lines, urls) = try Self.render([[(0, String(typed), 0)], [(0, "  " + whole.dropFirst(81), 0)]], columns: 84)
+		#expect(urls.map(\.absoluteString) == [whole], "the prompt box")
+		#expect(lines.map { $0.links.map(\.absoluteString) } == [[whole], [whole]])
+	}
+
+	@Test func anIndentedRowAfterALinkIsNotJoinedUnlessItLinesUp() throws {
+		let link = "https://example.test/" + String(repeating: "a", count: 61)
+		// Ends at the edge, but the next row is indented deeper: a nested bullet, not the rest.
+		let (_, urls) = try Self.render([[(0, "  " + link, 0)], [(0, "    next item", 0)]], columns: 84)
+		#expect(urls.map(\.absoluteString) == [link])
+		// At column 0 a row one short of the edge is not full.
+		let (_, flush) = try Self.render([[(0, String(link.prefix(83)), 0)], [(0, "next", 0)]], columns: 84)
+		#expect(flush.map(\.absoluteString) == [String(link.prefix(83))])
+	}
+
 	@Test func aLinkThatEndsShortOfTheEdgeIsNotJoinedToTheNextRow() throws {
 		let (lines, urls) = try Self.render([[(0, "at https://example.test/", 0)], [(0, "next", 0)]], columns: 40)
 		#expect(urls.map(\.absoluteString) == ["https://example.test/"])

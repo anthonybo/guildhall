@@ -16,11 +16,19 @@ enum TerminalLinks {
 	}
 
 	static func marks(_ lines: [TerminalLine], columns: Int) -> [Mark] {
-		let texts = lines.map { l in l.kind == .text || l.kind == .fixed ? l.runs.map(\.text).joined() : "" }
+		// Trailing blanks dropped: Claude Code pads its prompt box's rows with them.
+		let texts = lines.map { l in
+			l.kind == .text || l.kind == .fixed ? String(l.runs.map(\.text).joined().reversed().drop(while: \.isWhitespace).reversed()) : ""
+		}
 		var out: [Mark] = []
 		// Characters already part of a link carried over from the row above.
 		var carried: [Int: Int] = [:]
 		for (i, text) in texts.enumerated() {
+			// Claude Code wraps its own text, and indents the continuation to line up with
+			// the line it continues: a reply's two spaces, the prompt box's "❯ ". So the
+			// rest of a link starts after that indent, not at column 0 (seen on this
+			// session's 84-column screen: "  https://…?te" then "  st=wrap&from=phone").
+			let indent = text.prefixMatch(of: /\s*(?:[❯⏺•›>*\-]\s)?/)?.output.count ?? 0
 			for (range, url) in Links.find(text) {
 				let start = text.distance(from: text.startIndex, to: range.lowerBound)
 				guard start >= carried[i, default: 0] else { continue }
@@ -32,17 +40,24 @@ enum TerminalLinks {
 				var tail = String(text[range.lowerBound...])
 				var j = i
 				// Off the edge: the row is full and the link runs to its end with no space.
-				while !tail.contains(where: \.isWhitespace), lines[j].used >= columns, j + 1 < lines.count, lines[j + 1].id == lines[j].id + 1 {
-					let joined = tail + texts[j + 1]
+				// "Full" is one short for an indented row: the prompt box wraps a column
+				// before the edge (83 of 84, same screen). Only when indented, because at
+				// column 0 a link that merely ends there would swallow the next row's word.
+				while !tail.contains(where: \.isWhitespace), lines[j].used >= columns - (indent > 0 ? 1 : 0),
+				      j + 1 < lines.count, lines[j + 1].id == lines[j].id + 1 {
+					let next = texts[j + 1]
+					guard next.count > indent, next.prefix(indent).allSatisfy(\.isWhitespace),
+					      !next.dropFirst(indent).first!.isWhitespace else { break }
+					let joined = tail + next.dropFirst(indent)
 					guard let first = Links.find(joined).first, first.range.lowerBound == joined.startIndex else { break }
 					let more = joined.distance(from: joined.startIndex, to: first.range.upperBound) - tail.count
 					guard more > 0 else { break }
 					pieces[pieces.count - 1].1 = pieces[pieces.count - 1].1.lowerBound..<texts[j].count
 					j += 1
-					pieces.append((j, 0..<more))
-					carried[j] = more
+					pieces.append((j, indent..<indent + more))
+					carried[j] = indent + more
 					href = String(joined[first.range])
-					tail += texts[j]
+					tail += next.dropFirst(indent)
 				}
 				let whole = URL(string: href) ?? url
 				out += pieces.map { Mark(line: $0.0, range: $0.1, url: whole) }
