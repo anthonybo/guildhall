@@ -17,6 +17,7 @@ import { shownImage } from '../data/shown.ts'
 import { commands } from '../data/commands.ts'
 import { closedSessions } from '../data/closed.ts'
 import { spawnable } from '../data/projects.ts'
+import { sizeOffScreen } from '../reveal.ts'
 import { type Call, MIME, cmuxRefusal, send } from './http.ts'
 
 /**
@@ -46,6 +47,10 @@ export async function screenRoute(c: Call) {
 	const asked = url.searchParams.get('pane')
 	const other = asked ? target.panes?.find((p) => p.surface === asked) : undefined
 	if (asked && !other) return send(res, 404, MIME['.json'], '{"error":"no such pane in this tab"}')
+	// A pane opened while its tab was off screen has cmux's default size until the tab is
+	// drawn (src/reveal.ts). Not waited for: this read answers with what is there now, and
+	// the next poll gets the real size.
+	if (other) void sizeOffScreen(target.workspace, other.surface)
 	const out = await readGrid({ workspace: target.workspace, surface: other?.surface ?? target.surface })
 	if (!out.ok) return send(res, 400, MIME['.json'], JSON.stringify({ error: out.error }))
 	// Do not send a screen that has not changed.

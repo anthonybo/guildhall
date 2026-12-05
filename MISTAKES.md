@@ -1462,3 +1462,30 @@ Links section in the terminal's menus.
 directly rather than in a submenu. `LiveLinkUITests` now long-presses the drawn link
 and asserts Copy Link sits above Copy Screen. With the per-line menu removed it fails:
 "the screen's menu came up, not the link's".
+
+## A backlog pane on the iPhone that scrolls sideways
+
+**Status: fixed (B-08), but the obvious diagnosis is wrong, so it is written down.** "Your
+backlog doesn't fit the screen, it has to scroll across, it seems to not wrap correctly."
+
+| What looks right | Why it is wrong | What was measured |
+|---|---|---|
+| Fix the phone's wrapping, or fit the grid to the width | The phone draws another pane at its true width on purpose: a TUI is boxes and columns, and rewrapping it breaks every border. The pane really was that wide | `stty -a` on the pane's tty: guildhall's backlog **99x35**, the IPTV tab's **50x60**, same plugin, same split ratio (0.55) |
+| Change the plugin's `--pane-width` | It already asks for 50; cmux could not apply it | The chat beside it was still at its pre-split 84 columns, so nothing in that tab had been laid out since the split |
+
+**The cause: cmux sizes a terminal only when its tab is drawn.** A pane split off in a tab
+the Mac is not showing — a backlog opened by `/backlog` from the phone, a session started
+from the phone — starts at a default 99x35 and stays there. Reproduced in a scratch tab:
+a hidden `new-split --command` came up 99x35. (Without `--command` the hidden pane has no
+tty at all, so that version of the test shows nothing.)
+
+**What works:** showing the tab for 2 s and putting the old one back sizes it (99x35 to
+56x29 in the scratch tab, 99x35 to 51x60 for the real backlog). `src/reveal.ts` does that
+once per pane, when the phone first looks at a pane in an off-screen tab, and only after
+two minutes with no key or mouse on the Mac.
+
+**Two traps on the way:** `cmux current-workspace` run inside a cmux pane names the
+CALLER's tab, not the one on screen (it named Guildhall while IPTV was showing); ask with
+no caller context (`rpc workspace.current` from the headless service). And the
+`select-workspace` refusal recorded above was for a launchd process under `cmuxOnly`;
+with `socketControlMode: allowAll` the headless service is allowed.
