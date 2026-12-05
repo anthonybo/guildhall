@@ -15,6 +15,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# A tool that reinstalls before the 7 days run out can pass a folder it keeps, so a refresh
+# rebuilds incrementally instead of from scratch.
+DD="${RENEW_DERIVED_DATA:-$TMP/dd}"
 
 TEAM="${1:-$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null | sed -nE 's/.*teamID = ([A-Z0-9]{10});/\1/p' | head -1)}"
 [ -n "$TEAM" ] || { echo "no team: add your Apple ID in Xcode > Settings > Accounts"; exit 1; }
@@ -34,8 +37,8 @@ EOF
 [ "$#" -eq 2 ] || { echo "no iPhone found: plug it in and unlock it"; exit 1; }
 
 xcodebuild -project Guildhall.xcodeproj -scheme Guildhall -configuration Release -destination "id=$2" \
-	-derivedDataPath "$TMP/dd" -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+	-derivedDataPath "$DD" -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
 	DEVELOPMENT_TEAM="$TEAM" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" \
 	-quiet build
-xcrun devicectl device install app --device "$1" "$TMP/dd/Build/Products/Release-iphoneos/Guildhall.app" >/dev/null
+xcrun devicectl device install app --device "$1" "$DD/Build/Products/Release-iphoneos/Guildhall.app" >/dev/null
 echo "installed on the iPhone; with a free Apple ID, run this again within 7 days"
