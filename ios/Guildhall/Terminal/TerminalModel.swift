@@ -181,10 +181,11 @@ final class TerminalModel {
 		let backend = self.backend
 		let id = sessionID
 		let tag = etag
+		let asked = pane
 		do {
-			let read = try await deadline(Self.readDeadline) { try await backend.screen(sessionID: id, ifNoneMatch: tag) }
-			// The screen went away while this was in the air.
-			if halted { return }
+			let read = try await deadline(Self.readDeadline) { try await backend.screen(sessionID: id, pane: asked, ifNoneMatch: tag) }
+			// The screen went away, or another pane was picked, while this was in the air.
+			if halted || pane != asked { return }
 			failures = 0
 			guard let body = read.body else {
 				// 304: nothing changed, nothing to decode or draw.
@@ -209,6 +210,36 @@ final class TerminalModel {
 			// quick stop()/start() (leaving and coming back, a background trip).
 			if Task.isCancelled { return }
 			fail(error)
+		}
+	}
+
+	// MARK: Other panes
+
+	/// Which pane of the tab is on screen: nil for the session's own, or the surface of
+	/// another (a backlog beside the chat). Viewing only: keys and sends still go to the
+	/// session. A change drops the old screen at once, so the chat is never shown under
+	/// the backlog's name, and reads the new one.
+	var pane: String? {
+		didSet {
+			guard pane != oldValue else { return }
+			(etag, grid, unchanged) = (nil, nil, 0)
+			if !halted { status = .loading; Task { await refresh() } }
+		}
+	}
+
+	/// A tap at a cell of the pane on screen, then a look once it has redrawn (the
+	/// browser's 250 ms). Never the session's own pane, which the server refuses anyway.
+	func click(row: Int, col: Int) async {
+		guard let pane, !halted else { return }
+		let backend = self.backend
+		let id = sessionID
+		do {
+			try await deadline(Self.readDeadline) { try await backend.click(sessionID: id, pane: pane, row: row, col: col) }
+			try? await sleep(.milliseconds(250))
+			await refresh()
+		} catch {
+			let e = error as? TerminalError ?? .transient("Could not reach guildhall.")
+			if e.stopsPolling { fail(e) } else { note = e.message }
 		}
 	}
 
@@ -455,33 +486,5 @@ final class TerminalModel {
 	nonisolated static func newKey() -> String {
 		var rng = SystemRandomNumberGenerator()
 		return (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &rng)) }.joined()
-	}
-}
-
-/// The wait after `failures` failed reads in a row: 2, 4, 8, 16, then 30 s.
-///
-/// Shared by the terminal and the history. Both used to poll at their healthy rate
-/// whatever happened; on a phone that is a radio kept awake for nothing while the Mac
-/// is unreachable. 30 s is the browser's own ceiling for reconnecting the event
-/// stream (API.md §2).
-func failureBackoff(_ failures: Int) -> Duration {
-	.seconds(min(30, 2 << min(max(failures, 1) - 1, 4)))
-}
-
-/// Run `op`, or throw a transient "did not answer in time" after `seconds`.
-///
-/// Here rather than trusting the backend's own timeout: the 35 s for a send is a
-/// rule of this screen (API.md §5), and a request with no deadline never settles on a
-/// phone changing networks — which left the browser's Send button disabled forever.
-func deadline<T: Sendable>(_ seconds: Double, _ op: @escaping @Sendable () async throws -> T) async throws -> T {
-	try await withThrowingTaskGroup(of: T.self) { group in
-		group.addTask { try await op() }
-		group.addTask {
-			try await Task.sleep(for: .seconds(seconds))
-			throw TerminalError.transient("The Mac did not answer in time.")
-		}
-		defer { group.cancelAll() }
-		guard let first = try await group.next() else { throw CancellationError() }
-		return first
 	}
 }

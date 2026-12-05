@@ -25,7 +25,10 @@ struct TerminalSnapshotTests {
 		window.rootViewController = host
 		window.isHidden = false
 		defer { window.isHidden = true }
-		try await Task.sleep(for: .milliseconds(800))
+		// Until the first poll, up to 10 s, then long enough to draw. A flat 800 ms lost the
+		// race twice at a load average of 143 on 12 cores (2026-12-05).
+		for _ in 0..<100 where await backend.screenCalls == 0 { try await Task.sleep(for: .milliseconds(100)) }
+		try await Task.sleep(for: .milliseconds(300))
 		#expect(await backend.screenCalls >= 1, "it polled on appearing")
 		guard let dir = ProcessInfo.processInfo.environment["TERMINAL_SNAPSHOT_DIR"] else { return }
 		let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in

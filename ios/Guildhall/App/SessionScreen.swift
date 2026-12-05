@@ -8,13 +8,17 @@ import SwiftUI
 struct ControlBackend: TerminalBackend {
 	let control: ControlAPI
 
-	func screen(sessionID: String, ifNoneMatch: String?) async throws -> ScreenRead {
+	func screen(sessionID: String, pane: String?, ifNoneMatch: String?) async throws -> ScreenRead {
 		do {
-			switch try await control.screen(sessionID: try id(sessionID), etag: ifNoneMatch) {
+			switch try await control.screen(sessionID: try id(sessionID), pane: pane, etag: ifNoneMatch) {
 			case .unchanged: return ScreenRead(body: nil, etag: ifNoneMatch)
 			case .changed(let data, let etag): return ScreenRead(body: data, etag: etag)
 			}
 		} catch { throw Self.terminalError(error) }
+	}
+
+	func click(sessionID: String, pane: String, row: Int, col: Int) async throws {
+		do { try await control.click(sessionID: try id(sessionID), pane: pane, row: row, col: col) } catch { throw Self.terminalError(error) }
 	}
 
 	func key(sessionID: String, key: TerminalKey) async throws {
@@ -93,7 +97,9 @@ struct SessionScreen: View {
 			// `.equatable()` keeps that here: the terminal below is rebuilt only when the
 			// title, the session or the connection changes, not to allocate a model that
 			// @State throws away.
-			SessionTerminal(id: id, title: session?.displayName ?? "Session", look: session.map(CharacterLook.init), api: api)
+			SessionTerminal(id: id, title: session?.displayName ?? "Session", look: session.map(CharacterLook.init),
+			                panes: (session?.panes ?? []).map { TerminalPane(surface: $0.surface, title: $0.title ?? "") },
+			                ownPane: session?.surface, api: api)
 				.equatable()
 				// A fresh model per session AND per connection. Per session: SwiftUI reuses
 				// the view when a deep link replaces one session with another, and the old
@@ -129,14 +135,17 @@ struct SessionTerminal: View, Equatable {
 	/// Changes with the session's state, so the worker in the title types while it works.
 	/// Only the title redraws for it: the terminal's model is kept by `.id` above.
 	let look: CharacterLook?
+	/// The tab's panes, for the chips over the screen; they change when a backlog opens.
+	let panes: [TerminalPane]
+	let ownPane: String?
 	let api: GuildhallAPI
 
 	nonisolated static func == (a: SessionTerminal, b: SessionTerminal) -> Bool {
-		a.id == b.id && a.title == b.title && a.look == b.look && a.api === b.api
+		a.id == b.id && a.title == b.title && a.look == b.look && a.panes == b.panes && a.ownPane == b.ownPane && a.api === b.api
 	}
 
 	var body: some View {
-		TerminalScreen(sessionID: id.rawValue, title: title, look: look, backend: ControlBackend(control: ControlAPI(api)))
+		TerminalScreen(sessionID: id.rawValue, title: title, look: look, panes: panes, ownPane: ownPane, backend: ControlBackend(control: ControlAPI(api)))
 			.toolbar {
 				ToolbarItem(placement: .topBarTrailing) {
 					// The destination is built with the toolbar, before anyone taps; the

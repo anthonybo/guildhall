@@ -34,9 +34,14 @@ actor FakeTerminalBackend: TerminalBackend {
 		self.sendNote = sendNote
 	}
 
-	func screen(sessionID: String, ifNoneMatch: String?) async throws -> ScreenRead {
+	func screen(sessionID: String, pane: String?, ifNoneMatch: String?) async throws -> ScreenRead {
 		screenCalls += 1
 		tagsSent.append(ifNoneMatch)
+		panesRead.append(pane)
+		if let pane, let other = paneScreens[pane] {
+			let tag = "\"pane-\(pane)\""
+			return ScreenRead(body: ifNoneMatch == tag ? nil : other, etag: tag)
+		}
 		if let screenDelay { try await Task.sleep(for: screenDelay) }
 		if let screenError { throw screenError }
 		let tag = "\"fixture-\(version)\""
@@ -52,6 +57,17 @@ actor FakeTerminalBackend: TerminalBackend {
 		if let error = keyErrors[key] { throw error }
 		keys.append(key)
 		landed.append("key:\(key.rawValue)")
+	}
+
+	/// Which pane each read asked for, nil for the session's own.
+	private(set) var panesRead: [String?] = []
+	/// Other panes of the tab and what they show.
+	private var paneScreens: [String: Data] = [:]
+	func setPaneScreen(_ body: Data, for pane: String) { paneScreens[pane] = body }
+	/// Every tap in another pane, as the server would see it.
+	private(set) var clicks: [(pane: String, row: Int, col: Int)] = []
+	func click(sessionID: String, pane: String, row: Int, col: Int) async throws {
+		clicks.append((pane, row, col))
 	}
 
 	/// Every key POST that reached the server, refused or not.

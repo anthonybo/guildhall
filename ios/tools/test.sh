@@ -49,10 +49,12 @@ case "${1:-all}" in
 	terminal) ONLY="-only-testing:GuildhallUITests/LiveTerminalUITests" ;;
 	# A link on the scratch session's screen: copied from the menu, opened by a tap. Taps only.
 	links) ONLY="-only-testing:GuildhallUITests/LiveLinkUITests" ;;
+	# The scratch session's backlog pane: its chip, a tap in it, the Backlog key. Taps only.
+	backlog) ONLY="-only-testing:GuildhallUITests/LiveBacklogUITests" ;;
 	# Screenshots of every screen against the same server and scratch session; types, never sends.
 	tour) ONLY="-only-testing:GuildhallUITests/LiveTourUITests" ;;
 	all) ;;
-	*) echo "usage: $0 [unit|ui|e2e|terminal|links|tour]"; exit 2 ;;
+	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour]"; exit 2 ;;
 esac
 
 # The exit status is xcodebuild's own, not a pipe's: nothing is piped here, so a

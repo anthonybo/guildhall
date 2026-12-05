@@ -8,9 +8,14 @@ import Foundation
 /// server refused, so the screen can tell the cases apart (`TerminalError.fromHTTP`
 /// does the mapping from a reply, in one place).
 protocol TerminalBackend: Sendable {
-	/// `GET /api/screen?id=…`, conditional on `ifNoneMatch` (ios/API.md §3).
-	/// A `304` comes back as a `ScreenRead` with no body.
-	func screen(sessionID: String, ifNoneMatch: String?) async throws -> ScreenRead
+	/// `GET /api/screen?id=…[&pane=…]`, conditional on `ifNoneMatch` (ios/API.md §3).
+	/// A `304` comes back as a `ScreenRead` with no body. `pane` reads another pane of the
+	/// session's tab, a backlog beside the chat; nil is the session's own.
+	func screen(sessionID: String, pane: String?, ifNoneMatch: String?) async throws -> ScreenRead
+
+	/// `POST /api/click`: a tap at a cell of another pane of the tab (API.md §6). Refused
+	/// for the session's own pane, which is driven by typing and keys.
+	func click(sessionID: String, pane: String, row: Int, col: Int) async throws
 
 	/// `POST /api/key` with one of the keys the server accepts (API.md §4).
 	func key(sessionID: String, key: TerminalKey) async throws

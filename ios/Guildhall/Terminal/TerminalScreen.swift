@@ -10,6 +10,10 @@ struct TerminalScreen: View {
 	/// The session's worker, drawn beside the title; nil where there is no session to
 	/// draw (previews, tests), and then the title stands alone.
 	var look: CharacterLook?
+	/// Every pane in the session's tab and which is the session's own, when the tab is
+	/// split (a backlog beside the chat); empty otherwise.
+	var panes: [TerminalPane] = []
+	var ownPane: String?
 	private let sessionID: String
 	@State private var model: TerminalModel
 	@State private var cramped = false
@@ -26,21 +30,38 @@ struct TerminalScreen: View {
 	@Environment(\.scenePhase) private var scenePhase
 	@Environment(\.colorScheme) private var colorScheme
 
-	init(sessionID: String, title: String, look: CharacterLook? = nil, backend: any TerminalBackend) {
+	init(sessionID: String, title: String, look: CharacterLook? = nil, panes: [TerminalPane] = [], ownPane: String? = nil, backend: any TerminalBackend) {
 		self.title = title
 		self.look = look
+		self.panes = panes
+		self.ownPane = ownPane
 		self.sessionID = sessionID
 		_model = State(initialValue: TerminalModel(sessionID: sessionID, backend: backend))
 	}
 
+	/// The other panes are reachable only with the session's own known, as the server
+	/// requires (it refuses a tap there); a tab of one pane has nothing to pick.
+	private var split: Bool { panes.count > 1 && ownPane != nil }
+	private var backlogPane: TerminalPane? { split ? panes.first { $0.isBacklog && $0.surface != ownPane } : nil }
+
 	var body: some View {
 		VStack(spacing: 0) {
+			if split, let ownPane {
+				PaneStrip(panes: panes, own: ownPane, model: model)
+				Divider()
+			}
 			screen
 				.frame(maxWidth: .infinity, maxHeight: .infinity)
 			Divider()
 			TerminalNote(model: model)
-			TerminalKeyBar(model: model)
+			TerminalKeyBar(model: model, backlog: BacklogKey.offered(commands: model.composer.commands, pane: backlogPane), backlogPane: backlogPane)
 			TerminalComposer(model: model)
+		}
+		// Once per screen: the list says whether this project has /backlog, for its key.
+		.task { await model.composer.loadCommands() }
+		// The pane that was on screen closed (the backlog quit): back to the chat.
+		.onChange(of: panes) { _, now in
+			if let p = model.pane, !now.contains(where: { $0.surface == p }) { model.pane = nil }
 		}
 		// The keys, the box, the keyboard and any notice in the terminal's own scheme, on
 		// its own background: in light mode they were white bands around a dark slab, which
@@ -164,7 +185,10 @@ struct TerminalScreen: View {
 			stopped(error)
 		default:
 			if let grid = model.grid {
-				TerminalGridView(grid: grid, preferWrapped: wrapped, cramped: $cramped, selectText: selectText, links: $links)
+				// Another pane is a TUI, laid out by position: always the true grid, where a tap
+				// maps to the cell under it and clicks there.
+				TerminalGridView(grid: grid, preferWrapped: wrapped && model.pane == nil, cramped: $cramped, selectText: selectText, links: $links,
+				                 tapCell: model.pane == nil ? nil : { row, col in Task { await model.click(row: row, col: col) } })
 					.overlay(alignment: .top) { trouble }
 					// A tap on the screen puts the keyboard away. Simultaneous, so the
 					// long-press menu and scrolling still get their own touches.

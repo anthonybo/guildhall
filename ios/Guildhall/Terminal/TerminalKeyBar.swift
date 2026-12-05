@@ -12,6 +12,9 @@ import SwiftUI
 /// they exist to answer.
 struct TerminalKeyBar: View {
 	let model: TerminalModel
+	/// Show the Backlog key (`BacklogKey.offered`), with the tab's backlog pane if open.
+	var backlog = false
+	var backlogPane: TerminalPane?
 
 	private static let fade: CGFloat = 32
 
@@ -31,6 +34,13 @@ struct TerminalKeyBar: View {
 					.buttonStyle(KeyStyle())
 					.accessibilityLabel("Hide the keyboard")
 					.accessibilityIdentifier("key-hide-keyboard")
+				}
+				// Before the answer keys, which run off the edge: it is asked for by name, and
+				// a key that has to be scrolled to is one nobody knows is there.
+				if backlog {
+					BacklogKey(model: model, pane: backlogPane)
+						.menuStyle(.button)
+						.buttonStyle(KeyStyle())
 				}
 				ForEach(TerminalKey.allCases, id: \.self) { key in
 					Button {

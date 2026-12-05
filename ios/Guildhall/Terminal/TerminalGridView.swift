@@ -24,6 +24,8 @@ struct TerminalGridView: View {
 	/// view's long-press menu reads them from here too, because the cache is filled during
 	/// layout, after the menu has been built.
 	var links: Binding<[URL]> = .constant([])
+	/// Set while another pane is shown: a tap at (row, col) clicks that cell in it.
+	var tapCell: ((Int, Int) -> Void)?
 
 	@State private var atBottom = true
 	@State private var cache = RenderCache()
@@ -41,19 +43,7 @@ struct TerminalGridView: View {
 				ScrollView(layout.scrollsSideways ? [.vertical, .horizontal] : .vertical) {
 					VStack(alignment: .leading, spacing: 0) {
 						ForEach(lines) { line in
-							if line.links.isEmpty {
-								TerminalLineView(line: line, layout: layout, foreground: grid.foreground)
-							} else {
-								// A long press on a link is a request for that link: its own menu,
-								// Copy Link first, which takes the press from the screen's menu
-								// below. The screen's menu had them two levels down and was what
-								// came up instead ("I still cannot copy links").
-								TerminalLineView(line: line, layout: layout, foreground: grid.foreground)
-									.contextMenu {
-										LinkMenuItems(urls: line.links)
-										screenMenu
-									}
-							}
+							row(line, layout: layout)
 						}
 						Color.clear
 							.frame(height: 1)
@@ -95,6 +85,32 @@ struct TerminalGridView: View {
 			LinkMenuItems(urls: links.wrappedValue)
 		}
 		.accessibilityIdentifier("terminal-grid")
+	}
+
+	@ViewBuilder private func row(_ line: TerminalLine, layout: TerminalLayout) -> some View {
+		let drawn = TerminalLineView(line: line, layout: layout, foreground: grid.foreground)
+		if let tapCell, !layout.wrapped {
+			// Another pane, a TUI: a tap is a click at the cell under the finger. Only on the
+			// true grid, where every row is one terminal row at one size, so the cell is a
+			// division; reflowed text has no columns to map back to.
+			drawn
+				.contentShape(Rectangle())
+				.onTapGesture { at in
+					let col = Int(at.x / (layout.fontSize * TerminalLayout.advance))
+					tapCell(line.id, min(max(0, col), grid.columns - 1))
+				}
+		} else if line.links.isEmpty {
+			drawn
+		} else {
+			// A long press on a link is a request for that link: its own menu, Copy Link
+			// first, which takes the press from the screen's menu below. The screen's menu
+			// had them two levels down and was what came up instead ("I still cannot copy
+			// links").
+			drawn.contextMenu {
+				LinkMenuItems(urls: line.links)
+				screenMenu
+			}
+		}
 	}
 
 	@ViewBuilder private var screenMenu: some View {
