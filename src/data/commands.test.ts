@@ -151,6 +151,24 @@ test('a skill from an enabled plugin is offered', () => {
 	assert.equal(hit.description, 'from a plugin')
 })
 
+test("a command a plugin's mod registers in code is offered", () => {
+	// /backlog is registered by the backlog plugin's mod, not written as a file, and was
+	// missing from the picker. The registration below is the plugin's own two lines.
+	plugin('backlog@example', 'installed/backlog')
+	const root = path.join(HOME, 'installed/backlog')
+	fs.mkdirSync(path.join(root, 'hooks'), { recursive: true })
+	fs.writeFileSync(path.join(root, 'hooks', 'hooks.json'), JSON.stringify({ modules: ['./register.tsx'] }))
+	fs.writeFileSync(
+		path.join(root, 'hooks', 'register.tsx'),
+		"    await $.command.register({ name: 'backlog', description: 'Open the backlog panel (BACKLOG.md, live)' })\n" +
+			"    await $.command.register({ name: 'backlog-view', description: 'Show the backlog as: pane | panel | both | off' })\n" +
+			'    await $.command.register({ name: dynamicName })\n',
+	)
+	const got = found().filter((c) => c.name.startsWith('backlog'))
+	assert.deepEqual(got.map((c) => [c.name, c.scope]), [['backlog', 'plugin'], ['backlog-view', 'plugin']])
+	assert.equal(got[0].description, 'Open the backlog panel (BACKLOG.md, live)')
+})
+
 test('a plugin that is NOT enabled is not offered', () => {
 	// ~/.claude/plugins/marketplaces is a catalog of everything on offer. Listing it
 	// would put commands in the picker that are not installed and will not run — the

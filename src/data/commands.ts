@@ -195,6 +195,38 @@ function skills(dir: string, scope: 'skill' | 'plugin' = 'skill'): Command[] {
 }
 
 /**
+ * Commands a plugin's mod registers in code — `$.command.register({ name, description })`
+ * in a module its `hooks/hooks.json` lists — rather than as files. `/backlog` is one, and
+ * was missing from the picker and from the phone's Backlog key for that reason.
+ *
+ * Read as text, not run: this is a picker, and running a plugin's code to list it would
+ * be running a plugin's code. A registration built at run time (a name from a variable)
+ * is not found, which costs that command its place in the list and nothing else.
+ */
+function registered(root: string): Command[] {
+	let modules: unknown
+	try {
+		modules = (JSON.parse(fs.readFileSync(path.join(root, 'hooks', 'hooks.json'), 'utf8')) as { modules?: unknown }).modules
+	} catch {
+		return []
+	}
+	if (!Array.isArray(modules)) return []
+	const out: Command[] = []
+	for (const m of modules) {
+		if (typeof m !== 'string') continue
+		let text: string
+		try {
+			text = fs.readFileSync(path.resolve(root, 'hooks', m), 'utf8')
+		} catch {
+			continue
+		}
+		const call = /command\.register\(\s*\{\s*name:\s*(['"])([\w:-]+)\1\s*(?:,\s*description:\s*(['"])(.*?)\3)?/g
+		for (const r of text.matchAll(call)) out.push({ name: r[2], description: (r[4] ?? '').slice(0, DESC), scope: 'plugin' })
+	}
+	return out
+}
+
+/**
  * What this session can be sent, most specific first.
  *
  * `cwd` is the session's directory, because a project's own commands are only available
@@ -209,7 +241,7 @@ export function commands(cwd?: string): Command[] {
 		...skills(path.join(h, '.claude', 'skills')),
 		// An installed plugin lays its skills and commands out the same way a project
 		// does, one level down. `frontend-design` lives here and was missing entirely.
-		...plugins.flatMap((root) => [...skills(path.join(root, 'skills'), 'plugin'), ...commandsIn(path.join(root, 'commands'), 'plugin')]),
+		...plugins.flatMap((root) => [...skills(path.join(root, 'skills'), 'plugin'), ...commandsIn(path.join(root, 'commands'), 'plugin'), ...registered(root)]),
 		// Last, so anything on disk with the same name wins: a command somebody wrote is
 		// the one that would actually run.
 		...BUILT_IN.map(([name, description]): Command => ({ name, description, scope: 'built-in' })),
