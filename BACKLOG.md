@@ -18,6 +18,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-04 | pending@2848c13 | Open the Backlog chip on the phone: it shows the top of the backlog (its header and P1 group) straight away, no scrolling up | B-09 |
+| V-03 | pending@2848c13 | Next time a backlog opens from the phone while you are away from the Mac, it fits the phone's width on the first or second look, no sideways scrolling | B-08 |
 | V-02 | pending@9394d1b | When a session finishes a turn, a notification arrives on the phone | B-01 |
 | V-01 | pending@9394d1b | On the phone, open a session whose cmux tab has other terminals and a backlog: Chat and Backlog sit together in one gold-outlined pill with a link icon, the other terminals after a divider | B-02 |
 
@@ -32,6 +34,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-05 | P2 | tech | open | Try two iPhone flows by hand: reopen a closed session in its own tab; start one in a project's existing pane |
 | B-06 | P3 | feature | open | Let the arrow, Enter and Esc keys drive the backlog pane while it is on screen |
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
+| B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
+| B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
 
 ## Notes
 
@@ -49,6 +53,11 @@ indented. Items without a note need no bullet.
 - **B-06 Keys.** Today they always go to the chat, in the browser too, so text meant for Claude never lands in
   the backlog. Needs a design that keeps that guarantee.
 - **B-07 Remote desktop.** Parked; options drafted, none picked.
+- **B-08 Off-screen pane size.** cmux sizes a terminal only when its tab is drawn: guildhall's backlog pane,
+  opened from the phone, sat at 99x35 beside a chat still at 84 columns, while the IPTV tab's was 50 wide.
+  Showing the tab for 2 s made it 51x60 (measured 2026-12-05). Options: guildhall shows the tab for a moment
+  after a backlog command from the phone (moves the Mac's screen), the plugin waits to open the pane until the
+  tab is shown, or the phone fits a wide pane to its width.
 
 ## Done
 
