@@ -22,8 +22,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * a number that means something else is exactly the mistake worth designing out.
  * It is stable across reorders, which a position is not.
  */
-/** One terminal pane in a tab, by the surface id cmux addresses it with. */
-export type PaneInfo = { surface: string; title: string }
+/** One terminal pane in a tab, by the surface id cmux addresses it with. `dir` is where its
+ *  shell is, which is how a client tells a session's own backlog from another project's in
+ *  a tab shared by several. */
+export type PaneInfo = { surface: string; title: string; dir?: string }
 /** Where a session is: the tab, and the pane inside it when that is known. */
 export type Seat = { tab: number; workspace: string; unread: boolean; surface?: string; panes: PaneInfo[] }
 
@@ -63,7 +65,11 @@ export function cmuxMap() {
 			// `pane.list` reported for it. The user's own title wins, as cmux shows it.
 			const panes: PaneInfo[] = (ws.panels ?? [])
 				.filter((pn: any) => pn.type === 'terminal' && UUID.test(String(pn.id ?? '')))
-				.map((pn: any) => ({ surface: String(pn.id), title: String(pn.customTitle || pn.title || 'terminal').slice(0, 40) }))
+				.map((pn: any) => ({
+					surface: String(pn.id),
+					title: String(pn.customTitle || pn.title || 'terminal').slice(0, 40),
+					...(pn.directory ? { dir: String(pn.directory) } : {}),
+				}))
 			const tab = { tab: i + 1, workspace: String(ws.workspaceId ?? ''), unread: !!ws.hasUnreadIndicator, panes }
 			for (const pn of ws.panels ?? []) {
 				// This panel's own seat: the tab, narrowed to the pane the session is in.

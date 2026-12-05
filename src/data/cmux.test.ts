@@ -81,8 +81,8 @@ test('in a split tab a session is seated in ITS pane, not the focused one, and t
 			workspaceId: 'W1',
 			focusedPanelId: BACKLOG,
 			panels: [
-				{ id: CHAT, type: 'terminal', title: 'TEST-ONLY game handoff', ttyName: 'TEST-ONLY-tty-chat', ...attached('s1') },
-				{ id: BACKLOG, type: 'terminal', title: 'Backlog', customTitle: 'Backlog', ttyName: 'TEST-ONLY-tty-backlog', terminal: {} },
+				{ id: CHAT, type: 'terminal', title: 'TEST-ONLY game handoff', ttyName: 'TEST-ONLY-tty-chat', directory: '/TEST-ONLY/game', ...attached('s1') },
+				{ id: BACKLOG, type: 'terminal', title: 'Backlog', customTitle: 'Backlog', ttyName: 'TEST-ONLY-tty-backlog', directory: '/TEST-ONLY/game', terminal: {} },
 			],
 		},
 	])
@@ -91,6 +91,11 @@ test('in a split tab a session is seated in ITS pane, not the focused one, and t
 	assert.deepEqual(
 		seat?.panes.map((p) => p.title),
 		['TEST-ONLY game handoff', 'Backlog'],
+	)
+	// Where each pane is, so a client can tell this session's backlog from another project's.
+	assert.deepEqual(
+		seat?.panes.map((p) => p.dir),
+		['/TEST-ONLY/game', '/TEST-ONLY/game'],
 	)
 	assert.equal(seatFields(seat!).panes?.length, 2)
 	// One pane: nothing to choose between, so no list is offered.

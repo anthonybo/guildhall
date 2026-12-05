@@ -75,6 +75,42 @@ struct TerminalPaneTests {
 		#expect(m.draft == "half a message")
 	}
 
+	/// The tab that was reported: three projects' terminals, the Apple TV session's backlog
+	/// last in tab order.
+	static let sharedTab = [
+		TerminalPane(surface: "epg", title: "~/projects/epg", dir: "/TEST-ONLY/epg"),
+		TerminalPane(surface: "tv", title: "~/projects/tv", dir: "/TEST-ONLY/tv"),
+		TerminalPane(surface: "chat", title: "TEST-ONLY spike", dir: "/TEST-ONLY/appletv"),
+		TerminalPane(surface: "shell", title: "shell", dir: "/TEST-ONLY/epg"),
+		TerminalPane(surface: "bl", title: "Backlog", dir: "/TEST-ONLY/appletv"),
+	]
+
+	@Test func theSessionsOwnBacklogSitsBesideTheChat() {
+		let (mine, others) = PaneStrip.arrange(Self.sharedTab, own: "chat")
+		#expect(mine.map(\.surface) == ["bl"])
+		#expect(others.map(\.surface) == ["epg", "tv", "shell"])
+		#expect(PaneStrip.backlog(of: Self.sharedTab, own: "chat")?.surface == "bl")
+		#expect(mine[0].chipName(own: Self.sharedTab[2]) == "Backlog")
+	}
+
+	@Test func anotherProjectsBacklogIsNamedAndNotTheKeys() {
+		// From the epg session the same backlog is someone else's.
+		let (mine, others) = PaneStrip.arrange(Self.sharedTab, own: "epg")
+		#expect(mine.map(\.surface) == ["shell"])
+		#expect(others.map(\.surface) == ["tv", "chat", "bl"])
+		#expect(PaneStrip.backlog(of: Self.sharedTab, own: "epg") == nil)
+		#expect(Self.sharedTab[4].chipName(own: Self.sharedTab[0]) == "Backlog · appletv")
+	}
+
+	@Test func aServerThatSaysNothingOfFoldersKeepsTheOldStrip() {
+		let bare = Self.sharedTab.map { TerminalPane(surface: $0.surface, title: $0.title) }
+		let (mine, others) = PaneStrip.arrange(bare, own: "chat")
+		#expect(mine.isEmpty)
+		#expect(others.map(\.surface) == ["epg", "tv", "shell", "bl"])
+		#expect(PaneStrip.backlog(of: bare, own: "chat")?.surface == "bl")
+		#expect(bare[4].chipName(own: bare[2]) == "Backlog")
+	}
+
 	@Test func theKeyIsOfferedWhereTheProjectHasTheCommandOrAPaneIsOpen() {
 		let cmd = SlashCommand(name: "backlog", description: "", scope: "plugin")
 		let other = SlashCommand(name: "compact", description: "", scope: "built-in")

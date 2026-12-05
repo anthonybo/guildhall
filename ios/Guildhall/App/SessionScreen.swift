@@ -98,7 +98,7 @@ struct SessionScreen: View {
 			// title, the session or the connection changes, not to allocate a model that
 			// @State throws away.
 			SessionTerminal(id: id, title: session?.displayName ?? "Session", look: session.map(CharacterLook.init),
-			                panes: (session?.panes ?? []).map { TerminalPane(surface: $0.surface, title: $0.title ?? "") },
+			                panes: (session?.panes ?? []).map { TerminalPane(surface: $0.surface, title: $0.title ?? "", dir: $0.dir) },
 			                ownPane: session?.surface, api: api)
 				.equatable()
 				// A fresh model per session AND per connection. Per session: SwiftUI reuses

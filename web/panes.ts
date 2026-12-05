@@ -12,7 +12,30 @@
  */
 import { tap } from './dom.ts'
 
-export type PaneInfo = { surface: string; title: string }
+export type PaneInfo = { surface: string; title: string; dir?: string }
+
+const isBacklog = (p: PaneInfo) => /backlog/i.test(p.title)
+/** One folder inside the other: Claude can be a level down from where the backlog opened. */
+const sameProject = (a: PaneInfo, b: PaneInfo | undefined) =>
+	!!a.dir && !!b?.dir && (a.dir === b.dir || a.dir.startsWith(b.dir + '/') || b.dir.startsWith(a.dir + '/'))
+
+/**
+ * The session's own panes (its backlog first) and the rest of the tab. In a tab shared by
+ * several projects the backlog was the last chip, past the edge, with nothing to say whose
+ * it was. Same rule as the iPhone's `PaneStrip.arrange`.
+ */
+export function arrangePanes(panes: PaneInfo[], own: string) {
+	const me = panes.find((p) => p.surface === own)
+	const rest = panes.filter((p) => p.surface !== own)
+	const mine = rest.filter((p) => sameProject(p, me))
+	return {
+		mine: [...mine.filter(isBacklog), ...mine.filter((p) => !isBacklog(p))],
+		others: rest.filter((p) => !sameProject(p, me)),
+		/** Another project's backlog is named for it, or it reads as everybody's. */
+		name: (p: PaneInfo) =>
+			isBacklog(p) && p.dir && me?.dir && !sameProject(p, me) ? `Backlog · ${p.dir.split('/').filter(Boolean).pop()}` : p.title,
+	}
+}
 
 /**
  * Taps on the drawn screen, as terminal cells — so a TUI in another pane can be
@@ -52,8 +75,12 @@ export function paneStrip(panes: PaneInfo[] | undefined, own: string | undefined
 	hint.className = 'shrink-0 text-[0.72rem] text-faint'
 	const chips: [HTMLButtonElement, string | null][] = []
 	// The chat first and named as such: it is what the panel is for, and its own title
-	// is usually the conversation's subject, which says nothing about being the chat.
-	const ordered = [...panes.filter((p) => p.surface === own), ...panes.filter((p) => p.surface !== own)]
+	// is usually the conversation's subject, which says nothing about being the chat. Its
+	// own project's panes share its outlined group, so the connection is drawn.
+	const { mine, others, name } = arrangePanes(panes, own)
+	const group = document.createElement('div')
+	group.className = 'flex shrink-0 items-center gap-1 rounded border border-gold/50 bg-gold/10 p-0.5'
+	group.title = 'This session and the panes that belong to it'
 	const paint = (on: string | null) => {
 		for (const [b, s] of chips) {
 			const active = s === on
@@ -62,20 +89,22 @@ export function paneStrip(panes: PaneInfo[] | undefined, own: string | undefined
 		}
 		hint.textContent = on ? 'tap to click it · messages still go to the chat' : ''
 	}
-	for (const p of ordered) {
-		const mine = p.surface === own
+	const chip = (label: string, tip: string, value: string | null, into: HTMLElement) => {
 		const b = document.createElement('button')
 		b.type = 'button'
-		b.textContent = mine ? 'Chat' : p.title
-		b.title = mine ? 'The session itself' : `${p.title} — another pane in this tab, view only`
-		const value = mine ? null : p.surface
+		b.textContent = label
+		b.title = tip
 		chips.push([b, value])
 		tap(b, () => {
 			paint(value)
 			pick(value)
 		})
-		strip.append(b)
+		into.append(b)
 	}
+	chip('Chat', 'The session itself', null, group)
+	for (const p of mine) chip(isBacklog(p) ? 'Backlog' : p.title, `${p.title} — this session's project, view only`, p.surface, group)
+	strip.append(group)
+	for (const p of others) chip(name(p), `${p.title} — another pane in this tab, view only`, p.surface, strip)
 	strip.append(hint)
 	paint(null)
 	return strip

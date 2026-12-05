@@ -58,6 +58,8 @@ struct Session: Identifiable, Hashable, Sendable, Decodable {
 	struct Pane: Hashable, Sendable, Decodable {
 		let surface: String
 		let title: String?
+		/// Where the pane's shell is; absent from servers before 0.16.2.
+		var dir: String? = nil
 	}
 
 	let id: String

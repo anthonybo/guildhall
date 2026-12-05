@@ -42,7 +42,7 @@ struct TerminalScreen: View {
 	/// The other panes are reachable only with the session's own known, as the server
 	/// requires (it refuses a tap there); a tab of one pane has nothing to pick.
 	private var split: Bool { panes.count > 1 && ownPane != nil }
-	private var backlogPane: TerminalPane? { split ? panes.first { $0.isBacklog && $0.surface != ownPane } : nil }
+	private var backlogPane: TerminalPane? { split ? PaneStrip.backlog(of: panes, own: ownPane) : nil }
 
 	var body: some View {
 		VStack(spacing: 0) {

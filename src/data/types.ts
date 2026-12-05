@@ -56,7 +56,7 @@ export type Session = {
 	surface?: string
 	/** Every terminal pane in the tab, when there is more than one — so the browser can
 	 *  show the others (a backlog beside the chat) as well as the session's own. */
-	panes?: { surface: string; title: string }[]
+	panes?: { surface: string; title: string; dir?: string }[]
 	/**
 	 * A warning to hand back with a send that will not be read promptly.
 	 *
