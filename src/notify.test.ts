@@ -15,7 +15,17 @@ import type { Session, State } from './data/types.ts'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-notify-'))
 process.env.GUILDHALL_CONFIG_DIR = dir
-const { Notifier, fileLog, privateHost, roaming, target, token } = await import('./notify.ts')
+const real = await import('./notify.ts')
+const { fileLog, privateHost, roaming, target, token } = real
+/** Every notifier a test makes, so `take` can wait for their posts rather than guess. */
+const made: InstanceType<typeof real.Notifier>[] = []
+class Notifier extends real.Notifier {
+	constructor(...a: ConstructorParameters<typeof real.Notifier>) {
+		super(...a)
+		// Not one given a fake network: some of those never answer, by design.
+		if (!a[0].fetch) made.push(this)
+	}
+}
 const { answerLocally, answeringLocally, stopAnswering } = await import('./serve/local.ts')
 
 type Post = { body: Record<string, any>; auth?: string }
@@ -79,8 +89,15 @@ const settleAll = (n: InstanceType<typeof Notifier>, ids: string[], state: State
 
 /** Long enough for a fetch to the loopback server to land, or to have clearly not. */
 const settle = () => new Promise((r) => setTimeout(r, 250))
+/**
+ * The posts so far, once none is still on its way. The flat 250 ms alone lost the race at a
+ * load average of 150-236 on 12 cores (2026-12-05): the first post landed late, failed its
+ * own test and then turned up in the next one, which expected none.
+ */
 const take = async () => {
 	await settle()
+	const busy = () => made.some((n) => (n as unknown as { inFlight: number }).inFlight > 0)
+	for (let i = 0; i < 400 && busy(); i++) await new Promise((r) => setTimeout(r, 25))
 	return posts.splice(0)
 }
 
