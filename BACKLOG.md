@@ -1,0 +1,59 @@
+# Backlog
+
+Everything outstanding: requests, bugs, ideas and unfinished work. **Every new request, bug or idea goes here
+when it is raised**, before work on it starts, so nothing is lost. An item comes off when it ships (the commit
+names its ID). "What's outstanding?" is answered from this file, highest priority first.
+
+- **Priority:** **P0** now (critical), **P1** next, **P2** soon, **P3** later.
+- **Type:** **bug** (wrong or broken), **feature** (new), **tech** (engineering, platform, performance).
+- **Status:** **open** (not started), **partly** (some shipped, the rest named in the notes), **verify** (shipped,
+  waiting on the checks in To verify; closes into Done by itself when they are ok), **blocked** (waiting on what the
+  notes name), **needs design** (decisions first).
+
+## To verify
+
+Things only the owner can confirm, one row each. Status: **pending**, **ok** (confirmed good, with the date) or
+**bad** (not right, with the date and what was wrong). `backlog --watch` marks them with a key or a click,
+`backlog verify V-01 ok` from any shell. "For" names the item a result unblocks or reopens.
+
+| ID | Status | What to check | For |
+|----|--------|---------------|-----|
+| V-02 | pending@9394d1b | When a session finishes a turn, a notification arrives on the phone | B-01 |
+| V-01 | pending@9394d1b | On the phone, open a session whose cmux tab has other terminals and a backlog: Chat and Backlog sit together in one gold-outlined pill with a link icon, the other terminals after a divider | B-02 |
+
+## Items
+
+| ID | Pri | Type | Status | What |
+|----|-----|------|--------|------|
+| B-01 | P1 | bug | verify | Phone notifications stopped: config.json lost its `notify` settings |
+| B-02 | P2 | feature | verify | Show which session a backlog pane belongs to in a shared cmux tab (iPhone and browser chips) |
+| B-03 | P1 | tech | open | Release the unreleased iPhone backlog work (Backlog key, backlog pane, pane grouping) |
+| B-04 | P2 | tech | open | Perf gate "terminal frame" fails on a busy machine and blocks commits |
+| B-05 | P2 | tech | open | Try two iPhone flows by hand: reopen a closed session in its own tab; start one in a project's existing pane |
+| B-06 | P3 | feature | open | Let the arrow, Enter and Esc keys drive the backlog pane while it is on screen |
+| B-07 | P3 | feature | needs design | Remote desktop in the browser |
+
+## Notes
+
+Optional detail per item, one bullet each, starting with the bold ID and a short title. Continuation lines are
+indented. Items without a note need no bullet.
+
+- **B-01 Notifications.** A terminal room left running on code from before notifications rewrote config.json
+  without `notify` on 2026-12-03, and the headless service follows that file. Restored and the room restarted
+  2026-12-05; a notification arriving on the phone has not been seen since.
+- **B-02 Backlog chips.** The backlog was the last chip in a five-terminal tab with nothing saying whose it was.
+  Now joined to the chat in one pill, matched by the panes' folders; another project's is named for it.
+- **B-03 Release.** User-facing changes since v0.16.1; `npm run release` only on the owner's go.
+- **B-04 Perf gate.** Reads 4.2-4.7 cpu-ms against 4.0 at load averages of 50-150, on the last commit as well as
+  with changes, so it fails for load rather than code. Raise the ceiling or judge it against load.
+- **B-06 Keys.** Today they always go to the chat, in the browser too, so text meant for Claude never lands in
+  the backlog. Needs a design that keeps that guarantee.
+- **B-07 Remote desktop.** Parked; options drafted, none picked.
+
+## Done
+
+Closed work, newest first. A check marked ok lands here by itself; `backlog close B-07 "fixed (abc123)"` moves an
+item here, `backlog reopen B-07` moves it back.
+
+| ID | Closed | What |
+|----|--------|------|

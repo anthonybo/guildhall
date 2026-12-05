@@ -11,3 +11,9 @@ dist/
 # 222MB of exactly this kind of output, committed because nothing refused it.
 swift/.build/
 *.app/
+
+# The backlog plugin's per-machine state: which sessions have read the backlog and its
+# open panels, keyed by session ids and absolute paths. backlog-view.json, the project's
+# choice of view, is shared and stays tracked.
+.claude/backlog-seen.json*
+.claude/backlog-panels/
