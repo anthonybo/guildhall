@@ -38,6 +38,18 @@ test('a long message showing only its END in the box is submitted, not re-typed'
 	assert.equal(t.writes.filter((w) => w !== '\r').length, 1, 'the message was typed more than once')
 })
 
+test('a path wrapped mid-word by a narrow pane is still seen in the box and submitted', async () => {
+	// Seen on the phone: a picture's path sent to a session in a ~50-column pane beside
+	// its backlog wrapped at "guildhall|/uploads", and collapsing the break to a space
+	// left a string the path is not a substring of. No Enter, "did not arrive".
+	const path = '/tmp/TEST-ONLY-home/Library/Caches/guildhall/uploads/a4d40bd57777.jpg'
+	const t = fake([screen([`❯ ${path.slice(0, 41)}`, `  ${path.slice(41)}`]), screen(['❯ '])])
+	const r = await ask(WS, path, t.io)
+	assert.equal(r.ok, true)
+	assert.equal(t.enters(), 1)
+	assert.equal(t.writes.filter((w) => w !== '\r').length, 1)
+})
+
 test("Claude Code's paste marker counts as the message being in the box", async () => {
 	const t = fake([screen(['❯ [Pasted text #1 +1 lines]']), screen(['❯ '])])
 	assert.equal((await ask(WS, long, t.io)).ok, true)

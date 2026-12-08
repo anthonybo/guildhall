@@ -146,13 +146,18 @@ export async function settled(pane: Pane, body: string, io: Io = cmuxIo): Promis
 	// Compared with whitespace collapsed. The TUI wraps a long message across
 	// several lines, so a raw substring test would miss text that plainly arrived.
 	const flat = (s: string) => s.replace(/\s+/g, ' ').trim()
-	const head = flat(body).slice(0, 60)
-	const tail = flat(body).slice(-60)
+	// And compared with whitespace REMOVED: a word longer than the pane is broken
+	// mid-word, so collapsing the break to a space still misses it. A picture's path
+	// sent to a ~50-column pane wrapped at "guildhall|/uploads", was never recognized,
+	// never got its Enter, and was reported as "did not arrive" (2026-12-07).
+	const bare = (s: string) => s.replace(/\s+/g, '')
+	const head = bare(body).slice(0, 60)
+	const tail = bare(body).slice(-60)
 	// Its start, its end, or the marker Claude Code folds a paste into. The start
 	// alone was the old test and it is the part a long message scrolls OUT of the
 	// box: measured, a 3,900-character line showed only its last eleven rows.
 	// Codex folds a big paste into `[Pasted Content N chars]`.
-	const holds = (box: string) => box.includes(head) || box.includes(tail) || /\[Pasted (text #|Content )\d+/.test(box)
+	const holds = (box: string) => bare(box).includes(head) || bare(box).includes(tail) || /\[Pasted (text #|Content )\d+/.test(box)
 	const enter = () => io.input(pane, '\r')
 	let pressed = 0
 
