@@ -11,15 +11,19 @@ import test, { after, beforeEach } from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import http from 'node:http'
 
 process.env.GUILDHALL_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-serve-grants-'))
+// /api/projects and /api/closed ask whether cmux can be driven before the password; this
+// lets them reach the lockout check outside cmux too. Nothing is typed by these tests.
+process.env.CMUX_SOCKET_CAPABILITY ??= 'TEST-ONLY-no-cmux-needed'
 
 import { createServer } from './serve.ts'
 import { issue } from './auth.ts'
 import { resetControlThrottle, setControlPass } from './controlauth.ts'
 import { resetGrants } from './grants.ts'
 import type { Call, GrantEvent } from './serve/http.ts'
-import { actor, controlPasses } from './serve/grants.ts'
+import { actor, controlPasses, ourHost } from './serve/grants.ts'
 
 const PASS = 'TEST-ONLY-grants-not-a-real-passphrase' // allow-secret: a test fixture, and it says so
 setControlPass(PASS)
@@ -47,7 +51,8 @@ async function hit(base: string, p: string, init: RequestInit & { headers?: Reco
 	const res = await fetch(base + p, { ...init, redirect: 'manual' })
 	return { status: res.status, text: await res.text() }
 }
-const post = (base: string, p: string, body: unknown, headers: Record<string, string> = {}) => hit(base, p, { method: 'POST', body: JSON.stringify(body), headers })
+const post = (base: string, p: string, body: unknown, headers: Record<string, string> = {}) =>
+	hit(base, p, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } })
 /** The owner's browser: signed in with the passcode, and holding the control password. */
 const owner = { 'x-guildhall-control': PASS, cookie: `gh_sid=${issue()}` }
 
@@ -184,6 +189,72 @@ test('control off: nobody may ask, and a grant stops working at once', async () 
 	assert.equal((await post(V4, '/api/grant/request', {})).status, 403)
 	assert.equal((await hit(V4, '/api/sessions', { headers: { 'x-guildhall-grant': token } })).status, 401)
 	assert.equal((await post(V4, '/api/look', { id: 'tidepool' }, { 'x-guildhall-grant': token })).status, 403)
+})
+
+/** A raw request, for the headers fetch will not let a caller set (Host). */
+function raw(method: string, p: string, headers: Record<string, string>, body = ''): Promise<{ status: number; text: string }> {
+	return new Promise((resolve, reject) => {
+		const r = http.request({ host: '127.0.0.1', port, method, path: p, headers }, (res) => {
+			let t = ''
+			res.on('data', (d) => (t += d))
+			res.on('end', () => resolve({ status: res.statusCode ?? 0, text: t }))
+		})
+		r.on('error', reject)
+		r.end(body)
+	})
+}
+
+test('a web page cannot ask for control, nor read the answer', async () => {
+	const fromPage = await post(V4, '/api/grant/request', {}, { origin: 'https://evil.example' })
+	assert.equal(fromPage.status, 403, fromPage.text)
+	const form = await hit(V4, '/api/grant/request', { method: 'POST', body: 'label=x', headers: { 'content-type': 'text/plain' } })
+	assert.equal(form.status, 403, 'a POST a page can send without a preflight')
+	const rebound = await raw('POST', '/api/grant/request', { host: 'evil.example:80', 'content-type': 'application/json' }, '{}')
+	assert.equal(rebound.status, 403, `a DNS-rebinding page's Host: ${rebound.text}`)
+	assert.equal(events.length, 0, 'nothing was announced')
+	// a real request, then the same refusals on its poll
+	const { id } = JSON.parse((await post(V4, '/api/grant/request', {})).text)
+	assert.equal((await hit(V4, `/api/grant/request?id=${id}`, { headers: { origin: 'https://evil.example' } })).status, 403)
+	assert.equal((await raw('GET', `/api/grant/request?id=${id}`, { host: 'evil.example' })).status, 403)
+	assert.equal((await raw('GET', `/api/grant/request?id=${id}`, { host: `localhost:${port}` })).status, 200)
+})
+
+test('which Host names this machine', () => {
+	for (const h of ['127.0.0.1:4319', 'localhost', '[::1]:4319', 'pc', 'PC:4319', 'pc.tail1234.ts.net:4319', '100.64.0.5:4319']) assert.equal(ourHost(h, 'PC', '100.64.0.5'), true, h) // allow-personal: synthetic CGNAT address
+	for (const h of ['', 'evil.example', 'pc.evil.example', 'other.tail1234.ts.net', '100.64.0.6', '192.168.1.5']) assert.equal(ourHost(h, 'PC', '100.64.0.5'), false, h) // allow-personal: synthetic CGNAT addresses
+})
+
+test('approving without a duration gives an hour, not what was asked for', async () => {
+	const { id } = JSON.parse((await post(V4, '/api/grant/request', { minutes: 480 })).text)
+	const r = JSON.parse((await post(V4, '/api/grant/approve', { id }, owner)).text)
+	assert.ok(r.expires <= Date.now() + 60 * 60_000 && r.expires > Date.now() + 59 * 60_000, String(r.expires - Date.now()))
+})
+
+test('switching control off ends every grant, so switching it back on does not revive one', async () => {
+	const { token } = await granted()
+	on = false
+	await hit(V4, '/api/sessions')
+	on = true
+	assert.equal((await hit(V4, '/api/sessions', { headers: { 'x-guildhall-grant': token } })).status, 401)
+})
+
+test('projects and closed check the lockout first, like every control route', async () => {
+	const bad = { 'x-guildhall-grant': 'TEST-ONLY-not-a-grant-cccccccccccccccccccccccc' }
+	for (let i = 0; i < 5; i++) await post(V4, '/api/look', { id: 'tidepool' }, bad)
+	for (const p of ['/api/projects', '/api/closed']) {
+		const r = await hit(V4, p, { headers: owner })
+		assert.equal(r.status, 429, `${p}: ${r.text}`)
+	}
+})
+
+test('a new control password ends every grant', async () => {
+	const { token } = await granted()
+	setControlPass('TEST-ONLY-grants-changed-passphrase') // allow-secret: a test fixture
+	try {
+		assert.equal((await hit(V4, '/api/sessions', { headers: { 'x-guildhall-grant': token } })).status, 401)
+	} finally {
+		setControlPass(PASS)
+	}
 })
 
 test('the request rate is limited per address', async () => {

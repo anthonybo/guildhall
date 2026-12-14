@@ -25,7 +25,8 @@
  * that only ever grew, so nothing is added without a cap and an expiry.
  */
 import crypto from 'node:crypto'
-import { controlReachable } from './controlauth.ts'
+import fs from 'node:fs'
+import { controlPassPath, controlReachable } from './controlauth.ts'
 
 /** The durations on offer, in minutes. A request or approval is rounded DOWN to one of
  *  these, never up: asking for 61 minutes gets an hour, not eight. */
@@ -67,17 +68,59 @@ export function clampMinutes(m: unknown): number {
  * Letters, digits and a little punctuation only — no escapes for the terminal to obey.
  */
 export function cleanLabel(raw: unknown): string {
-	return String(raw ?? '')
-		.replace(/[^\p{L}\p{N} ._@()'-]/gu, '')
-		.replace(/\s+/g, ' ')
-		.trim()
-		.slice(0, 40)
+	return (
+		String(raw ?? '')
+			.replace(/[^\p{L}\p{N} ._@()'-]/gu, '')
+			// No run of four digits, however spaced: a label reading "code 1234" would sit
+			// next to the real code and could be compared instead of it.
+			.replace(/\p{N}(?:[ ._@()'-]*\p{N}){3,}/gu, '')
+			.replace(/\s+/g, ' ')
+			.trim()
+			.slice(0, 40)
+	)
 }
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest()
 
+/** Told when grants end without the owner revoking one: expiry, or all at once. */
+let ended: ((g: { from: string; label: string }, why: string) => void) | null = null
+export const onGrantEnd = (f: typeof ended) => (ended = f)
+
+/**
+ * The control password as it was when the current grants were given. A grant is the
+ * owner's password lent out for a while; changing the password is how an owner takes
+ * every loan back, so a grant must not outlive it. Compared by reading the stored hash,
+ * because the password is usually changed by ANOTHER process (`--set-control-password`,
+ * the menu bar), which cannot reach this one's memory.
+ */
+let passStamp: string | null = null
+function stampNow() {
+	try {
+		return hash(fs.readFileSync(controlPassPath(), 'utf8')).toString('hex')
+	} catch {
+		return ''
+	}
+}
+
+/** Whether anything is held at all, so a caller can skip work when nothing is. */
+export const grantsHeld = () => grants.size > 0 || pending.size > 0
+
+/** End every grant and request at once: the password changed, or control was switched off. */
+export function revokeAll(why: string) {
+	for (const g of grants.values()) if (g.hash) ended?.(g, why)
+	pending.clear()
+	grants.clear()
+	passStamp = null
+}
+
 /** Drop whatever has run out. Called on every entry point, so nothing outlives its time. */
 export function prune(now = Date.now()) {
+	// Read only while there is something to protect: the room calls this every frame.
+	if (grants.size || pending.size) {
+		const s = stampNow()
+		if (passStamp === null) passStamp = s
+		else if (s !== passStamp) revokeAll('the control password changed')
+	}
 	for (const [id, p] of pending) {
 		// Kept a minute past its time, so a requester polling then is told "expired" rather
 		// than "no such request" — which would read like a restart.
@@ -87,7 +130,11 @@ export function prune(now = Date.now()) {
 		const g = grants.get(id)
 		if (g && !g.hash) grants.delete(id)
 	}
-	for (const [id, g] of grants) if (now >= g.expires) grants.delete(id)
+	for (const [id, g] of grants) {
+		if (now < g.expires) continue
+		grants.delete(id)
+		if (g.hash) ended?.(g, 'expired')
+	}
 	for (const [a, times] of asked) {
 		const keep = times.filter((t) => now - t < 60_000)
 		if (keep.length) asked.set(a, keep)
@@ -156,7 +203,10 @@ export function pollGrant(addr: string, id: string, now = Date.now()): PollAnswe
 	return { state: 'pending', code: p.code }
 }
 
-/** The owner said yes. `minutes` from the approver wins over what was asked for. */
+/**
+ * The owner said yes, for `minutes` — the APPROVER's choice. Left out, it is an hour, never
+ * what the request asked for: the asking side must not pick how long it is trusted.
+ */
 export function approveGrant(id: string, minutes: unknown, now = Date.now()): { ok: true; grant: { id: string; from: string; label: string; expires: number } } | Refusal {
 	prune(now)
 	const p = pending.get(id)
@@ -166,7 +216,7 @@ export function approveGrant(id: string, minutes: unknown, now = Date.now()): { 
 	// Time to collect it, counted from now: an approval in the request's last second must
 	// still reach a requester polling every two.
 	p.until = Math.max(p.until, now + 60_000)
-	const g: Grant = { id, from: p.from, label: p.label, expires: now + clampMinutes(minutes ?? p.minutes) * 60_000, hash: null }
+	const g: Grant = { id, from: p.from, label: p.label, expires: now + clampMinutes(minutes) * 60_000, hash: null }
 	grants.set(id, g)
 	return { ok: true, grant: { id, from: g.from, label: g.label, expires: g.expires } }
 }
@@ -218,12 +268,30 @@ export function listGrants(now = Date.now()) {
 	}
 }
 
-/** The newest request still waiting, for the room's line and its approve key. */
-export function newestPending(now = Date.now()): Pending | null {
+/** Requests still waiting on the owner, newest first, for the room's line. */
+export function waitingRequests(now = Date.now()): Pending[] {
 	prune(now)
-	let best: Pending | null = null
-	for (const p of pending.values()) if (p.state === 'pending' && now <= p.until && (!best || p.created > best.created)) best = p
-	return best
+	return [...pending.values()].filter((p) => p.state === 'pending' && now <= p.until).sort((a, b) => b.created - a.created)
+}
+
+/** How long a request must have been on screen before one key may approve it. */
+export const ROOM_SEEN_MS = 5000
+
+/**
+ * The room's one-key approval, for an hour — and only when it cannot pick the wrong one.
+ *
+ * "Approve the newest" was exploitable: a tailnet peer re-asking every 12 seconds (inside
+ * the rate limit, each replacing its own) could make its request the newest at the moment
+ * the owner pressed the key meant for their own Mac. So: exactly one request waiting, and
+ * on screen long enough for its code to have been read. Anything else goes to the browser,
+ * where each request has its own button.
+ */
+export function approveFromRoom(now = Date.now()): ReturnType<typeof approveGrant> | { ok: false; why: string } {
+	const list = waitingRequests(now)
+	if (!list.length) return { ok: false, why: 'no computer is asking for control' }
+	if (list.length > 1) return { ok: false, why: 'more than one computer is asking — approve in the browser' }
+	if (now - list[0].created < ROOM_SEEN_MS) return { ok: false, why: 'that request is new — check its code, then press G again' }
+	return approveGrant(list[0].id, 60, now)
 }
 
 /** Tests only: how much is being held, to show pruning keeps it bounded. */
@@ -234,4 +302,5 @@ export function resetGrants() {
 	pending.clear()
 	grants.clear()
 	asked.clear()
+	passStamp = null
 }

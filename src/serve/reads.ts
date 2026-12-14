@@ -210,6 +210,10 @@ export async function projectsRoute(c: Call) {
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	if (await hostRefusal(res)) return
+	// The lockout first, as every other control route does: without it a locked address
+	// was told 401, which reads as "wrong password" rather than "wait".
+	const wait = controlLockedFor(addr)
+	if (wait > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(wait / 1000)}s"}`)
 	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	return send(res, 200, MIME['.json'], JSON.stringify({ projects: spawnable() }))
 }
@@ -227,6 +231,10 @@ export async function closedRoute(c: Call) {
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	if (await hostRefusal(res)) return
+	// The lockout first, as every other control route does: without it a locked address
+	// was told 401, which reads as "wrong password" rather than "wait".
+	const wait = controlLockedFor(addr)
+	if (wait > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(wait / 1000)}s"}`)
 	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	return send(res, 200, MIME['.json'], JSON.stringify({ closed: closedSessions() }))
 }

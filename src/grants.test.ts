@@ -4,7 +4,16 @@
  */
 import assert from 'node:assert/strict'
 import test, { beforeEach } from 'node:test'
-import { approveGrant, clampMinutes, cleanLabel, denyGrant, grantFor, heldCounts, listGrants, pollGrant, requestGrant, resetGrants, revokeGrant } from './grants.ts'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+// The store reads the control password's hash; never the real one.
+process.env.GUILDHALL_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-grants-'))
+
+const { ROOM_SEEN_MS, approveFromRoom, approveGrant, clampMinutes, cleanLabel, denyGrant, grantFor, heldCounts, listGrants, onGrantEnd, pollGrant, requestGrant, resetGrants, revokeGrant } =
+	await import('./grants.ts')
+const { setControlPass } = await import('./controlauth.ts')
 
 /** Synthetic tailnet addresses: the range is what matters, never a real machine. */
 const peer = (n: number) => `100.64.0.${n}` // allow-personal: synthetic CGNAT addresses for the binding tests
@@ -145,4 +154,60 @@ test('the number of waiting requests is capped', () => {
 	let refused = 0
 	for (let i = 0; i < 40; i++) if (!requestGrant(peer(100 + i), {}, T0).ok) refused++
 	assert.equal(refused, 40 - 16)
+})
+
+test('a label cannot carry anything that reads like a code', () => {
+	assert.equal(cleanLabel('code 1234 MacBook'), 'code MacBook')
+	assert.equal(cleanLabel('1 2 3 4 mini'), 'mini')
+	assert.equal(cleanLabel('١٢٣٤ mini'), 'mini', 'other scripts’ digits too')
+	assert.equal(cleanLabel('mac2 m1-pro 123'), 'mac2 m1-pro 123', 'short numbers stay')
+})
+
+test('the approver picks the duration; left out, it is an hour, whatever was asked', () => {
+	const r = requestGrant(MAC, { minutes: 480 }, T0)
+	assert.ok(r.ok)
+	const a = approveGrant(r.request.id, undefined, T0)
+	assert.ok(a.ok)
+	assert.equal(a.grant.expires, T0 + 60 * 60_000)
+})
+
+test('the room key approves only a lone request that has been on screen a while', () => {
+	assert.equal(approveFromRoom(T0).ok, false, 'nothing waiting')
+	assert.ok(requestGrant(MAC, {}, T0).ok)
+	const early = approveFromRoom(T0 + ROOM_SEEN_MS - 1)
+	assert.equal(early.ok, false)
+	assert.match((early as { why: string }).why, /new/)
+	// a second computer asks: no key may choose between them
+	assert.ok(requestGrant(OTHER, {}, T0 + 1000).ok)
+	const two = approveFromRoom(T0 + 60_000)
+	assert.equal(two.ok, false)
+	assert.match((two as { why: string }).why, /more than one computer/)
+	resetGrants()
+	assert.ok(requestGrant(MAC, {}, T0).ok)
+	const ok = approveFromRoom(T0 + ROOM_SEEN_MS)
+	assert.ok(ok.ok)
+	assert.equal((ok as { grant: { expires: number } }).grant.expires, T0 + ROOM_SEEN_MS + 60 * 60_000)
+})
+
+test('a new control password ends every grant and request, and says so', () => {
+	setControlPass('TEST-ONLY-grants-first-pass') // allow-secret: a test fixture
+	const ends: string[] = []
+	onGrantEnd((_g, why) => ends.push(why))
+	const { token } = granted()
+	assert.ok(requestGrant(OTHER, {}, T0).ok)
+	assert.ok(grantFor(MAC, token, T0 + 1))
+	setControlPass('TEST-ONLY-grants-second-pass') // allow-secret: a test fixture
+	assert.equal(grantFor(MAC, token, T0 + 2), null)
+	assert.deepEqual(listGrants(T0 + 2), { pending: [], active: [] })
+	assert.deepEqual(ends, ['the control password changed'])
+	onGrantEnd(null)
+})
+
+test('an expired grant is announced as ended', () => {
+	const ends: string[] = []
+	onGrantEnd((_g, why) => ends.push(why))
+	granted(MAC, 15)
+	listGrants(T0 + 15 * 60_000)
+	assert.deepEqual(ends, ['expired'])
+	onGrantEnd(null)
 })

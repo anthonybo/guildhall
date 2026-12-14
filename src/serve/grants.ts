@@ -9,6 +9,8 @@
  *   POST /api/grant/deny      … refuses one                        │ a grant is refused here,
  *   POST /api/grant/revoke    … ends one early                     ┘ so it cannot escalate
  */
+import os from 'node:os'
+import { tailscaleAddress } from '../sharing.ts'
 import { controlAttempt, controlLockedFor, controlReachable } from '../controlauth.ts'
 import { approveGrant, denyGrant, grantFor, listGrants, pollGrant, requestGrant, revokeGrant } from '../grants.ts'
 import { type Call, MIME, readBody, send } from './http.ts'
@@ -54,10 +56,49 @@ export const actor = (c: Call) => (c.grant ? `grant ${c.grant.label}` : undefine
 
 const json = (c: Call, status: number, body: unknown) => send(c.res, status, MIME['.json'], JSON.stringify(body))
 
+/**
+ * Whether a request without credentials came from a program rather than a web page.
+ *
+ * Asking needs no credential, so the source address is all there is — and a web page can
+ * borrow this machine's. A page on any site can POST to 127.0.0.1 from the owner's own
+ * browser, and a DNS-rebinding page can even read the answer; either would file a request
+ * that shows as "127.0.0.1", the most trusted-looking address there is. So:
+ *
+ *  - no `Origin` header: a browser always sends one on a cross-site POST or fetch, and the
+ *    command line never does;
+ *  - `Host` must name this machine (loopback, its Tailscale address, its own name or its
+ *    MagicDNS name), which is what a rebinding page cannot fake — its Host is its own domain;
+ *  - a POST must say `content-type: application/json`, which a cross-site page can only
+ *    send after a preflight this server never answers.
+ */
+export function fromAProgram(c: Call, post: boolean): string | null {
+	const h = c.req.headers
+	if (h.origin !== undefined) return 'a web page cannot ask for control'
+	if (post && !/^application\/json\b/i.test(String(h['content-type'] ?? ''))) return 'send content-type: application/json'
+	if (!ourHost(String(h.host ?? ''))) return "unknown Host: use this computer's name or its Tailscale address"
+	return null
+}
+
+/** Host header (`name[:port]`, `[v6]:port`) → whether it names this machine. */
+export function ourHost(host: string, me = os.hostname(), ts = tailscaleAddress()): boolean {
+	const name = host
+		.replace(/:\d+$/, '')
+		.replace(/^\[|\]$/g, '')
+		.toLowerCase()
+	if (!name) return false
+	if (name === 'localhost' || name === '::1' || /^127\./.test(name)) return true
+	if (ts && name === ts) return true
+	const short = me.split('.')[0]!.toLowerCase()
+	// The bare name, or MagicDNS's full form `<name>.<tailnet>.ts.net`.
+	return name === short || name === me.toLowerCase() || (name.startsWith(`${short}.`) && name.endsWith('.ts.net'))
+}
+
 /** POST /api/grant/request {label?, minutes?} → {id, code, minutes} */
 export async function grantRequestRoute(c: Call) {
 	if (!c.opts.control?.()) return json(c, 403, { error: 'control is off' })
 	if (!controlReachable(c.addr)) return json(c, 403, { error: 'control is loopback or tailnet only' })
+	const notProgram = fromAProgram(c, true)
+	if (notProgram) return json(c, 403, { error: notProgram })
 	let body: { label?: unknown; minutes?: unknown } = {}
 	try {
 		const raw = await readBody(c.req, 1024)
@@ -76,6 +117,9 @@ export async function grantRequestRoute(c: Call) {
 export function grantPollRoute(c: Call) {
 	if (!c.opts.control?.()) return json(c, 403, { error: 'control is off' })
 	if (!controlReachable(c.addr)) return json(c, 403, { error: 'control is loopback or tailnet only' })
+	// The same test as asking: the answer carries the token, so a page must not read it.
+	const notProgram = fromAProgram(c, false)
+	if (notProgram) return json(c, 403, { error: notProgram })
 	const answer = pollGrant(c.addr, c.url.searchParams.get('id') ?? '')
 	if (!answer) return json(c, 404, { error: 'no such request' })
 	return json(c, 200, answer)

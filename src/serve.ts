@@ -37,6 +37,7 @@ import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploa
 import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
+import { grantsHeld, revokeAll } from './grants.ts'
 import { grantApproveRoute, grantDenyRoute, grantPollRoute, grantRequestRoute, grantRevokeRoute, grantsRoute, viewByGrant } from './serve/grants.ts'
 import { admits } from './sharing.ts'
 import type { Session } from './data.ts'
@@ -132,9 +133,20 @@ export function createServer(opts: ServeOptions) {
 	/** When a message last went out, so the heartbeat below can be honest about ages. */
 	let lastPush = 0
 
+	/**
+	 * Switching control off ends every grant, not just pauses it: otherwise switching it
+	 * back on, maybe weeks later, would quietly hand control back to whoever held one.
+	 * Checked on the timer and on every request, so neither an idle server nor a request
+	 * arriving first can miss the switch.
+	 */
+	const dropGrantsIfOff = () => {
+		if (!opts.control?.() && grantsHeld()) revokeAll('control was switched off')
+	}
+
 	/** Push only when something actually changed — a phone on wifi should not be
 	 *  woken twice a second to be told nothing happened. */
 	function tick() {
+		dropGrantsIfOff()
 		// Nobody listening, nothing to compute.
 		//
 		// This built the entire payload — a full `collect()`, every two seconds —
@@ -215,6 +227,7 @@ export function createServer(opts: ServeOptions) {
 		const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
 		const addr = addressOf(req)
 		const call: Call = { req, res, url, addr, opts, sessions }
+		dropGrantsIfOff()
 
 		// The one place a request may carry a body, and the only one that changes
 		// anything at all — and what it changes is who you are, never any session.

@@ -8,7 +8,7 @@ import * as awake from '../awake.ts'
 import * as cfgStore from '../config.ts'
 import { createServer } from '../serve.ts'
 import type { GrantEvent } from '../serve/http.ts'
-import { approveGrant, newestPending } from '../grants.ts'
+import { approveFromRoom, onGrantEnd, waitingRequests } from '../grants.ts'
 import { HOSTS, type Share, bindAddress, shareOf } from '../sharing.ts'
 import { isGuildhall, portHolder } from '../service.ts'
 import { announce, withdraw } from '../servers.ts'
@@ -43,42 +43,74 @@ export let serveHandover = false
 export const remoteLog: { at: number; proj: string; text: string; ok: boolean; by?: string }[] = []
 
 /**
- * How a grant request reaches the phone. Set by room.ts, which owns the notifier; a setter
- * rather than an import because room.ts already imports this module.
+ * Where grant news goes besides the screen: the phone (`alert`) and the service log (`log`).
+ * Set by room.ts, which owns the notifier and knows whether it is the headless service; a
+ * setter rather than an import because room.ts already imports this module.
+ *
+ * The log matters because the headless service is the NORMAL holder of the port, and it
+ * draws no screen: without this a request, an approval and every send made with a grant
+ * happened where nobody could see them.
  */
-let grantAlert: ((title: string, message: string) => void) | null = null
-export const setGrantAlert = (f: (title: string, message: string) => void) => (grantAlert = f)
+let report: { alert?: (title: string, message: string) => void; log?: (line: string) => void } = {}
+export const setGrantReport = (r: typeof report) => (report = r)
 
 const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5)
+
+/** Whether THIS process serves the port, and so holds the grants the room would show. */
+const serving = () => !!server?.listening
 
 /**
  * The request still waiting, if any, as the remote line draws it. It holds that line for as
  * long as it waits rather than scrolling off under the next send: the owner has to see the
- * code to compare it, and approving is the one thing here that hands out control.
+ * code to compare it, and approving is the one thing here that hands out control. Only in
+ * the process that serves: another one's grants are not in this one's memory.
  */
 export function waitingLine(now = Date.now()) {
-	const p = newestPending(now)
-	return p && { at: p.created, proj: '', text: grantLine({ kind: 'asked', from: p.from, label: p.label, code: p.code, minutes: p.minutes }), ok: true, by: 'grant' }
+	if (!serving()) return null
+	const list = waitingRequests(now)
+	const p = list[0]
+	if (!p) return null
+	const how = list.length > 1 ? `${list.length - 1} more asking — approve in the browser` : 'G approves 1 h'
+	const text = `code ${p.code} · ${p.from} asks for control for ${p.minutes} min · ${how}${says(p)}`
+	return { at: p.created, proj: '', text, ok: true, by: 'grant' }
 }
 
-/** The room's `G`: approve the waiting request for an hour, and log it like any approval. */
+/** The room's `G` — see approveFromRoom for when it refuses — logged like any approval. */
 export function approveWaiting() {
-	const p = newestPending()
-	const r = p && approveGrant(p.id, 60)
-	if (r?.ok) logGrant({ kind: 'approved', from: r.grant.from, label: r.grant.label, expires: r.grant.expires })
+	if (!serving()) return note('this room is not the one serving — approve in the browser')
+	const r = approveFromRoom()
+	if (r.ok) logGrant({ kind: 'approved', from: r.grant.from, label: r.grant.label, expires: r.grant.expires })
+	else note('why' in r ? r.why : r.error)
+}
+
+function note(text: string) {
+	remoteLog.unshift({ at: Date.now(), proj: '', text, ok: false, by: 'grant' })
+	remoteLog.length = Math.min(remoteLog.length, 20)
 }
 
 function logGrant(e: GrantEvent) {
 	remoteLog.unshift({ at: Date.now(), proj: '', text: grantLine(e), ok: e.kind !== 'denied', by: 'grant' })
 	remoteLog.length = Math.min(remoteLog.length, 20)
+	report.log?.(`grant: ${grantLine(e)}`)
 }
 
-/** A grant event as one line of the remote log. */
+// Grants that end on their own, or all at once, are news too.
+onGrantEnd((g, why) => {
+	const line = `${g.from} may no longer control: ${why}${says(g)}`
+	remoteLog.unshift({ at: Date.now(), proj: '', text: line, ok: false, by: 'grant' })
+	remoteLog.length = Math.min(remoteLog.length, 20)
+	report.log?.(`grant: ${line}`)
+})
+
+/** The label is the asker's claim, so it always goes LAST, after the code and the address. */
+const says = (g: { label: string }) => (g.label ? ` · says it is "${g.label}"` : '')
+
+/** A grant event as one line of the remote log. The code leads, before anything the
+ *  asking computer chose to call itself. */
 function grantLine(e: GrantEvent): string {
-	const who = e.label ? `${e.from} (says it is "${e.label}")` : e.from
-	if (e.kind === 'asked') return `${who} asks for control for ${e.minutes} min — code ${e.code} · G approves 1 h`
-	if (e.kind === 'approved') return `${who} may control until ${hhmm(e.expires ?? 0)}`
-	return `${who} ${e.kind}`
+	if (e.kind === 'asked') return `code ${e.code} · ${e.from} asks for control for ${e.minutes} min${says(e)}`
+	if (e.kind === 'approved') return `${e.from} may control until ${hhmm(e.expires ?? 0)}${says(e)}`
+	return `${e.from} ${e.kind}${says(e)}`
 }
 
 /** Start or stop the listener to match the setting. Returns what happened. */
@@ -107,13 +139,15 @@ export function syncServe() {
 				// on the machine's own screen.
 				remoteLog.unshift({ at: Date.now(), proj, text, ok, by })
 				remoteLog.length = Math.min(remoteLog.length, 20)
+				// What a grant does goes to the service log too: see setGrantReport.
+				if (by) report.log?.(`${by} → ${proj}: ${text.replace(/\s+/g, ' ').slice(0, 120)}${ok ? '' : ' (failed)'}`)
 				draw()
 			},
 			onGrant: (e) => {
 				logGrant(e)
 				// The code, and nothing secret: it is shown on this screen anyway, and it is
 				// only good for matching against what the asking computer prints.
-				if (e.kind === 'asked') grantAlert?.('A computer asks to control this one', `${e.from}${e.label ? ` ("${e.label}")` : ''} — code ${e.code}`)
+				if (e.kind === 'asked') report.alert?.('A computer asks to control this one', `code ${e.code} — ${e.from}${says(e)}`)
 				draw()
 			},
 		})

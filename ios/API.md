@@ -74,8 +74,8 @@ Every control route runs the same guards in this order (e.g. `src/serve/control.
 | 429 | `too many wrong tries, wait Ns` | control lockout (`src/serve/control.ts:67-68`) |
 | 401 | `wrong control password` | header missing or wrong; **this counts as a failed try** (`src/controlauth.ts:198-217`) |
 
-`/api/projects` and `/api/closed` skip the 429 check, so while locked they answer **401**
-instead (`src/serve/reads.ts:199-223`).
+`/api/projects` and `/api/closed` used to skip the 429 check and answer **401** while
+locked; they check it like the others now (`src/serve/reads.ts` `projectsRoute`, `closedRoute`).
 
 **Critical: stop on the first 401/403/429.** Every request with a wrong password burns a
 try. The browser once kept polling the screen with a stale password every 2 s and locked
@@ -480,11 +480,18 @@ Only from loopback or the tailnet; `403 control is off`, `403 control is loopbac
 tailnet only`, `429 too many requests, wait a minute` (5/min per address), `429 too many
 requests waiting` (16 at once), `400 bad json`. A new request from the same address
 replaces its earlier pending one. `label` is cleaned to 40 letters/digits/simple
-punctuation and is a **claim** — show it as "says it is …"; `from` is the fact.
+punctuation, with any run of four or more digits removed so it cannot pass for a code, and
+is a **claim**: show the code first and the label last, as "says it is …"; `from` is the fact.
 
-Announced on this machine's screen, and — if notifications are set up — one ntfy
-notification: title `A computer asks to control this one`, message `<from> ("<label>") —
-code 4821`, priority 4, tag `key`, **`click: guildhall://grants`**. The app currently
+Refused `403` unless it comes from a program rather than a web page: no `Origin` header,
+`content-type: application/json`, and a `Host` naming this machine (loopback, its Tailscale
+IP, its host name or MagicDNS name). The poll in 9.2 makes the same Origin and Host checks.
+This stops a page in the owner's browser, or a DNS-rebinding page, from asking as
+`127.0.0.1`.
+
+Announced on this machine's screen (logged, when the headless service holds the port), and,
+if notifications are set up, one ntfy notification: title `A computer asks to control this
+one`, message `code 4821 — <from> · says it is "<label>"`, priority 4, tag `key`, **`click: guildhall://grants`**. The app currently
 refuses any link but `guildhall://session/<id>`; it needs to accept `guildhall://grants`
 and open the approval screen (no id in the link: fetch 9.3).
 
@@ -513,7 +520,8 @@ the asking computer printed.
 ### 9.4 `POST /api/grant/approve` — control (phone)
 
 `{"id": "<pending id>", "minutes": 15|60|480}` → `200 {"ok":true,"expires":<ms epoch>}`.
-`minutes` omitted = what was asked for. `404 {"error":"no such request"}` (gone, expired,
+`minutes` omitted = **60**, never what was asked for: the asking side does not choose how
+long it is trusted. Preselect at most an hour in the UI, as the browser does. `404 {"error":"no such request"}` (gone, expired,
 already answered); `429 {"error":"too many grants at once, revoke one"}` (16 active);
 `400 bad json`.
 
@@ -530,9 +538,17 @@ the grant's next request.
 
 Header `x-guildhall-grant: <token>` instead of both the view sid and
 `x-guildhall-control`, on every read and action route in §0.2 (not on 9.3-9.6). Valid only
-while unexpired, not revoked, and **from the address it was given to**. A bad, expired,
-revoked or replayed token counts as a wrong control password toward the lockout. What a
-grant does is announced on this machine's screen as `grant <label>` instead of `remote`.
+while unexpired, not revoked, and **from the address it was given to**. What a grant does
+is announced on this machine's screen as `grant <label>` instead of `remote`.
+
+- A bad, expired, revoked or replayed token counts as a wrong control password toward the
+  lockout, **per address**. A requester that keeps using a revoked grant locks its own
+  address out of control for a while, the password included.
+- Every grant and request ends when the control password changes, when control is switched
+  off (switching it back on revives none), and when the server restarts.
+- The grant is bound to an address, not a program: **any process on the requester machine**
+  that can read its stored grant (`~/.config/guildhall/grants/<host>_<port>.json`, mode 600)
+  can use it. That is by design; approve only computers whose every process you would let type.
 
 ---
 
