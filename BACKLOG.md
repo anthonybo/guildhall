@@ -40,6 +40,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-20 | P1 | feature | in progress | Time-limited control grants: another computer requests access, the owner approves it on the target (browser or screen) with a matching code and a duration, and gets a key bound to that machine that expires |
 | B-19 | P1 | feature | open | Multi-computer support: the iPhone app (and the browser view) keep a list of computers, each with its own address and codes, and switch between them or show every computer's sessions together |
 | B-18 | P1 | bug | verify | On Windows a switch in the room (after setting the control password) takes a long time to go from off to on, and closing the room before it does loses the change |
 | B-17 | P1 | bug | verify | Sharing on the PC answered only the PC itself (host 127.0.0.1) and nothing said so; reaching it needed config.json edited by hand. Default to the user's Tailscale devices and show the address |
