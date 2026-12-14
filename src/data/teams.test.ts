@@ -54,6 +54,26 @@ test('only the claude binary counts, not the shells wrapped around it', () => {
 	assert.ok(parseTeammate(1, argv('fish-ocean', LEAD).replace(BIN, '/opt/TEST-ONLY/.local/bin/claude')), 'the unversioned binary was refused')
 })
 
+test('a Windows command line names the same teammate, quoted or not', () => {
+	// Fixture-only: shaped like Win32_Process.CommandLine, not captured on Windows.
+	const flags = argv('fish-ocean', LEAD).slice(BIN.length)
+	const quoted = parseTeammate(7, `"C:\\Users\\TEST-ONLY\\.local\\bin\\claude.exe"${flags}`)
+	assert.equal(quoted?.parent, LEAD)
+	assert.equal(parseTeammate(7, `C:\\Users\\TEST-ONLY\\.local\\share\\claude\\versions\\9.9.9.exe${flags}`)?.name, 'fish-ocean')
+	// and the shell around it on Windows is still not the teammate
+	assert.equal(parseTeammate(7, `C:\\Windows\\system32\\cmd.exe /c "C:\\x\\claude.exe"${flags}`), null)
+})
+
+test('a team not yet listed keeps what it had rather than reading as empty', () => {
+	// Windows answers `null` while its process table is in flight. Stored as an empty
+	// listing, that would be shared with every other process as "nobody is running".
+	team([{ name: 'fish-ocean' }])
+	const store = memory()
+	const out = teamsByLead(1_000_000, dir, () => null, store)
+	assert.equal(out.size, 0)
+	assert.equal(store.v, null, 'an unknown listing was saved for other processes to trust')
+})
+
 test('a process with no parent is not a teammate that can be placed', () => {
 	assert.equal(parseTeammate(1, argv('fish-ocean', LEAD).replace(/--parent-session-id \S+/, '')), null)
 })

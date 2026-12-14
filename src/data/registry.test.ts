@@ -96,6 +96,10 @@ test('an interactive session is never judged by any of this', () => {
  * `process.pid` is used so `ps` reports a genuine start time and the comparison is real
  * rather than mocked.
  */
+/** These three ask the real `ps`; Windows skips the start-time guard entirely (see
+ *  platform/processes.ts `startTimes`), so there is nothing there for them to check. */
+const POSIX = { skip: process.platform === 'win32' && 'no ps, and no start-time guard, on Windows' }
+
 const realStart = () => {
 	const lstart = execFileSync('ps', ['-o', 'lstart=', '-p', String(process.pid)], { encoding: 'utf8' }).trim()
 	return Date.parse(lstart)
@@ -109,7 +113,7 @@ function stamped(dir: string, id: string, procStart: string | undefined, started
 	)
 }
 
-test('a session resumed long after its process started is kept', () => {
+test('a session resumed long after its process started is kept', POSIX, () => {
 	// The exact shape of the session that was lost: procStart correct, startedAt
 	// fifteen minutes later because the session began later than the process did.
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-reg-start-'))
@@ -125,7 +129,7 @@ test('a session resumed long after its process started is kept', () => {
 	fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('a pid that was reused is still dropped', () => {
+test('a pid that was reused is still dropped', POSIX, () => {
 	// The guard has to keep working. A registry entry claiming a process start hours
 	// from what ps reports is a recycled pid, not a session.
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-reg-reuse-'))
@@ -135,7 +139,7 @@ test('a pid that was reused is still dropped', () => {
 	fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('an entry with no procStart falls back to startedAt', () => {
+test('an entry with no procStart falls back to startedAt', POSIX, () => {
 	// Older entries have only the epoch, and must not be dropped for lacking a field.
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-reg-old-'))
 	stamped(dir, 'legacy', undefined, realStart())

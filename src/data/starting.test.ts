@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { idleShell, startingSessions } from './starting.ts'
+import { WinProcs } from '../platform/winprocs.ts'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-starting-'))
 const key = (pid: number, ageMs = 60_000) => {
@@ -43,4 +44,22 @@ test('only a terminal name reaches ps', () => {
 	assert.equal(idleShell('ttys3; rm -rf /'), false)
 	assert.equal(idleShell(''), false)
 	assert.equal(idleShell('??'), false)
+})
+
+test('on Windows a stuck session is found by pid, once the process table lands', () => {
+	// Fixture-only: the table is what SNAPSHOT_SCRIPT would print, not captured on Windows.
+	const d = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-starting-win-'))
+	const keyAt = Date.now() - 60_000
+	const f = path.join(d, `${process.pid}.${'ef'.repeat(32)}.key`)
+	fs.writeFileSync(f, 'TEST-ONLY-key')
+	fs.utimesSync(f, new Date(keyAt), new Date(keyAt))
+	const id = '0123abcd-1111-2222-3333-444455556666'
+	const line = `${process.pid}\t1\t${keyAt - 2000}\tclaude.exe\t"C:\\Users\\TEST-ONLY\\.local\\bin\\claude.exe" --resume ${id}\r\n`
+	let answer: ((err: Error | null, out: string) => void) | undefined
+	const win = new WinProcs({ run: () => line, runAsync: (_c, _a, _o, done) => (answer = done), now: Date.now })
+	const deps = { os: 'win32' as const, win }
+	// Not known yet is not "not claude": nothing shown, and nothing remembered.
+	assert.deepEqual(startingSessions(d, Date.now(), deps), [])
+	answer!(null, line)
+	assert.deepEqual(startingSessions(d, Date.now(), deps), [{ pid: process.pid, tty: '', id, cwd: '' }])
 })

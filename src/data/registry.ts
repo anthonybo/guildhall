@@ -8,7 +8,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { startTimes } from '../platform/processes.ts'
 import { SESS_DIR } from './paths.ts'
 import { agentSessions, refreshAgents } from './agents.ts'
 import type { Registry } from './types.ts'
@@ -87,10 +87,10 @@ const isAlive = (pid: number) => {
  * so a steady set of sessions costs nothing. Liveness is separate and free
  * (`kill(pid, 0)`), so a process that exits is still noticed immediately.
  */
-const startCache = new Map<number, string>()
+const startCache = new Map<number, number>()
 
 function procStarts(pids: number[]) {
-	const found = new Map<number, string>()
+	const found = new Map<number, number>()
 	if (!pids.length) return found
 	for (const p of pids) {
 		const hit = startCache.get(p)
@@ -98,23 +98,16 @@ function procStarts(pids: number[]) {
 	}
 	const missing = pids.filter((p) => !startCache.has(p))
 	if (!missing.length) return found
-	try {
-		const out = execFileSync('ps', ['-o', 'pid=,lstart=', '-p', missing.join(',')], {
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'ignore'],
-		})
-		for (const line of out.split('\n')) {
-			const t = line.trim()
-			if (!t) continue
-			const sp = t.indexOf(' ')
-			const pid = Number(t.slice(0, sp))
-			const started = t.slice(sp + 1).trim()
-			found.set(pid, started)
-			startCache.set(pid, started)
-		}
-	} catch {}
+	// `undefined` is a platform that cannot say (Windows — see startTimes). Nothing is
+	// cached then, and every entry is kept: the same as `ps` saying nothing.
+	const asked = startTimes(missing)
+	if (!asked) return found
+	for (const [pid, started] of asked) {
+		found.set(pid, started)
+		startCache.set(pid, started)
+	}
 	// a PID `ps` did not report is gone; remember that too, or every poll re-asks
-	for (const p of missing) if (!found.has(p)) startCache.set(p, '')
+	for (const p of missing) if (!found.has(p)) startCache.set(p, 0)
 	return found
 }
 
@@ -157,9 +150,8 @@ function fromFiles(dir: string): Registry[] {
 	}
 	const starts = procStarts(found.map((d) => d.pid))
 	return found.filter((d) => {
-		const lstart = starts.get(d.pid)
-		if (!lstart) return true // ps said nothing; do not drop a session over it
-		const psEpoch = Date.parse(lstart) // ps prints local time
+		const psEpoch = starts.get(d.pid) // ps prints local time; startTimes parsed it as such
+		if (!psEpoch) return true // ps said nothing; do not drop a session over it
 		/**
 		 * `procStart` FIRST, because this guard is about the process.
 		 *

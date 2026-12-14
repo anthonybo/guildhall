@@ -21,9 +21,10 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { type Deps, cwdOf, describe, idleTtys as foregroundIdle } from '../platform/processes.ts'
 import { SESS_DIR } from './paths.ts'
 
+/** `tty` is `''` on Windows, which has none. */
 export type Starting = { pid: number; tty: string; id: string; cwd: string }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -38,30 +39,27 @@ const GRACE = 10_000
  *  is a key whose pid is now something else, remembered so it is not asked about again. */
 const seen = new Map<string, Starting | null>()
 
-const sh = (cmd: string, args: string[]) => {
-	try {
-		return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-	} catch {
-		return ''
-	}
-}
-
-/** Who a pid is, once: `claude` started near its key, or null. */
-function identify(pid: number, keyAt: number): Starting | null {
-	const ps = sh('ps', ['-o', 'tty=,lstart=,args=', '-p', String(pid)]).trim()
-	// `ttysNNN  Fri Oct 30 16:30:10 2026     /path/to/claude --resume <id> …`
-	const m = /^(\S+)\s+(\w{3} \w{3}\s+\d+ [\d:]+ \d{4})\s+(\S+)(.*)$/.exec(ps)
-	if (!m) return null
-	const [, tty, lstart, bin, rest] = m
-	if (path.basename(bin) !== 'claude' || tty === '??') return null
-	const started = Date.parse(lstart)
+/**
+ * Who a pid is, once: `claude` started near its key, or null. `undefined` is "not known
+ * yet" — Windows, while its process snapshot is still being taken — and is NOT remembered,
+ * so the next poll asks again instead of writing the session off for good.
+ *
+ * On Windows there is no tty (so `''`) and no readable cwd (so `''`, which the room shows
+ * as a plain `claude`); the terminal layer places these rows by pid there.
+ */
+function identify(pid: number, keyAt: number, deps?: Deps): Starting | null | undefined {
+	const info = describe(pid, keyAt, deps)
+	if (info === undefined) return undefined
+	if (!info) return null
+	const { tty, started, program, args: rest } = info
+	if (program !== 'claude' || tty === '??') return null
 	if (!started || Math.abs(keyAt - started) > 5 * 60_000) return null
 	// The conversation it is opening, when the command line names one. `spawn` always
 	// names one, so a session guildhall started keeps the same id from its first second
 	// to its registered life and the terminal opened on it never loses its target.
-	const named = /\s(?:--resume|--session-id|-r)[ =]([0-9a-f-]{36})\b/i.exec(rest)?.[1]
-	const cwd = /^n(.+)$/m.exec(sh('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn']))?.[1] ?? ''
-	return { pid, tty, id: named && UUID.test(named) ? named : `starting-${pid}`, cwd }
+	const named = /\s(?:--resume|--session-id|-r)[ =]([0-9a-f-]{36})\b/i.exec(` ${rest}`)?.[1]
+	const cwd = cwdOf(pid, deps) ?? ''
+	return { pid, tty: tty ?? '', id: named && UUID.test(named) ? named : `starting-${pid}`, cwd }
 }
 
 /**
@@ -70,7 +68,7 @@ function identify(pid: number, keyAt: number): Starting | null {
  * Cheap on the poll: one directory listing and a `kill(pid, 0)` per key without a json.
  * `ps` and `lsof` run once per key file, ever.
  */
-export function startingSessions(dir = SESS_DIR, now = Date.now()): Starting[] {
+export function startingSessions(dir = SESS_DIR, now = Date.now(), deps?: Deps): Starting[] {
 	let files: string[]
 	try {
 		files = fs.readdirSync(dir)
@@ -102,7 +100,9 @@ export function startingSessions(dir = SESS_DIR, now = Date.now()): Starting[] {
 				continue
 			}
 			if (now - at < GRACE) continue
-			s = identify(pid, at)
+			const who = identify(pid, at, deps)
+			if (who === undefined) continue
+			s = who
 			seen.set(f, s)
 		}
 		if (s) out.push(s)
@@ -134,13 +134,5 @@ export function idleShell(tty: string): boolean {
  * session left behind, and a `ps` each would stall the server once per tab.
  */
 export function idleTtys(): Set<string> {
-	const fg = new Map<string, string[]>()
-	for (const line of sh('ps', ['-axo', 'tty=,stat=,comm=']).split('\n')) {
-		const [tty, stat, ...comm] = line.trim().split(/\s+/)
-		if (!tty || tty === '??' || !stat?.includes('+')) continue
-		fg.set(tty, [...(fg.get(tty) ?? []), comm.join(' ')])
-	}
-	const idle = new Set<string>()
-	for (const [tty, comms] of fg) if (comms.every((c) => /^(zsh|bash|fish|sh)$/.test(path.basename(c.replace(/^-/, ''))))) idle.add(tty)
-	return idle
+	return foregroundIdle()
 }

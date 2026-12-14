@@ -34,11 +34,11 @@
  * for exactly this purpose — a live-process registry as files, with the pid as the
  * liveness check.
  */
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { cmuxReachNow as reach } from './terminal/index.ts'
+import { type Deps, parentOf } from './platform/processes.ts'
 
 /** Resolved per call so tests can redirect it; the same rule as auth.ts and config.ts. */
 const dir = () => path.join(process.env.GUILDHALL_CONFIG_DIR || path.join(os.homedir(), '.config', 'guildhall'), 'servers')
@@ -203,19 +203,15 @@ export function othersNote(selfPid = process.pid): string | null {
  * recorded ppid can go stale, since a supervisor can exit and leave its child reparented
  * to launchd.
  */
-export function supervisor(pid: number): { pid: number; what: string } | null {
-	try {
-		const ppid = Number(execFileSync('/bin/ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim())
-		if (!Number.isInteger(ppid) || ppid <= 1) return null
-		const cmd = execFileSync('/bin/ps', ['-o', 'command=', '-p', String(ppid)], { encoding: 'utf8' }).trim()
-		// Only guildhall's own watcher counts. Anything else supervising this — a shell, a
-		// terminal, launchd — is not ours to signal, and launchd (ppid 1) is excluded
-		// above because stopping the service is a different button that already exists.
-		if (/tools\/serve\.mjs/.test(cmd)) return { pid: ppid, what: 'the dev watcher (tools/serve.mjs)' }
-		return null
-	} catch {
-		return null
-	}
+export function supervisor(pid: number, deps?: Deps): { pid: number; what: string } | null {
+	const parent = parentOf(pid, deps)
+	if (!parent) return null
+	// Only guildhall's own watcher counts. Anything else supervising this — a shell, a
+	// terminal, launchd — is not ours to signal, and launchd (ppid 1) is excluded by
+	// parentOf because stopping the service is a different button that already exists.
+	// Either slash: a Windows command line names it `tools\serve.mjs`.
+	if (/tools[\\/]serve\.mjs/.test(parent.command)) return { pid: parent.pid, what: 'the dev watcher (tools/serve.mjs)' }
+	return null
 }
 
 export type StopResult = { ok: true; note: string } | { ok: false; why: string }
@@ -230,6 +226,9 @@ export type StopResult = { ok: true; note: string } | { ok: false; why: string }
  * SIGTERM, never SIGKILL. The node side handles SIGTERM by withdrawing its registry
  * entry and exiting cleanly; SIGKILL would skip that and leave a file naming a dead
  * process, which is the stale entry the reader then has to prune.
+ *
+ * On Windows there is no SIGTERM to handle: Node maps it to TerminateProcess, which runs
+ * no cleanup, so a stopped server there always leaves its entry for the reader to prune.
  */
 export function stop(pid: number): StopResult {
 	/**

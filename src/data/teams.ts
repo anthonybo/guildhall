@@ -28,10 +28,10 @@
  * died — and liveness is `kill(pid, 0)`, which is free. A room with no teams never lists
  * processes at all.
  */
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { TEAMS_DIR } from './paths.ts'
+import { commandLines } from '../platform/processes.ts'
 import { cacheFile } from './ledgercache.ts'
 import { writePrivate } from '../privatefile.ts'
 
@@ -61,7 +61,11 @@ export type Proc = { pid: number; name: string; team: string; parent: string; co
  */
 export function parseTeammate(pid: number, command: string): Proc | null {
 	const sp = command.indexOf(' ')
-	const bin = sp < 0 ? command : command.slice(0, sp)
+	// A Windows command line quotes a program path that has spaces, uses backslashes and
+	// ends in `.exe`; normalised, it passes the same test a Mac path does.
+	const q = command.startsWith('"') ? command.indexOf('"', 1) : -1
+	const raw = q > 0 ? command.slice(1, q) : sp < 0 ? command : command.slice(0, sp)
+	const bin = raw.replace(/\\/g, '/').replace(/\.exe$/i, '')
 	if (!/\/claude$|\/claude\/versions\/[^/\s]+$/.test(bin)) return null
 	const arg = (k: string) => new RegExp(`(?:^|\\s)--${k}[ =]([^\\s]+)`).exec(command)?.[1]
 	const name = arg('agent-name')
@@ -167,18 +171,18 @@ const alive = (pid: number) => {
 	}
 }
 
-function listProcesses(): Map<string, Proc> {
+/**
+ * `null` is "not listed yet" — Windows, while its process snapshot is taken in the
+ * background. It must not be stored as an empty listing: that would be shared with every
+ * other process through the store and read as "no teammates are running".
+ */
+function listProcesses(now = Date.now()): Map<string, Proc> | null {
 	const out = new Map<string, Proc>()
-	let text = ''
-	try {
-		text = execFileSync('ps', ['-Ao', 'pid=,command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26 })
-	} catch {
-		return out
-	}
-	for (const line of text.split('\n')) {
-		const m = /^\s*(\d+)\s+(.*)$/.exec(line)
-		if (!m || !m[2].includes('--parent-session-id')) continue
-		const p = parseTeammate(Number(m[1]), m[2])
+	const lines = commandLines(now - LIST_EVERY)
+	if (!lines) return null
+	for (const [pid, command] of lines) {
+		if (!command.includes('--parent-session-id')) continue
+		const p = parseTeammate(pid, command)
 		if (p) out.set(`${p.team}/${p.name}`, p)
 	}
 	return out
@@ -190,7 +194,7 @@ function listProcesses(): Map<string, Proc> {
  * A team with no member process found is left out rather than attached anywhere: there
  * is nothing to read its lead from, and the point of this file is not to guess.
  */
-export function teamsByLead(now = Date.now(), dir = TEAMS_DIR, list: () => Map<string, Proc> = listProcesses, store: ProcStore = diskStore): Map<string, Team> {
+export function teamsByLead(now = Date.now(), dir = TEAMS_DIR, list: (now: number) => Map<string, Proc> | null = listProcesses, store: ProcStore = diskStore): Map<string, Team> {
 	const teams = readConfigs(dir)
 	const out = new Map<string, Team>()
 	const mates = teams.flatMap((t) => t.members.filter((m) => m.backendType !== 'in-process' && m.name !== 'team-lead').map((m) => ({ t, m })))
@@ -216,10 +220,14 @@ export function teamsByLead(now = Date.now(), dir = TEAMS_DIR, list: () => Map<s
 	const died = [...procs.values()].some((p) => !alive(p.pid))
 	const rewritten = stamp !== listedStamp
 	if (rewritten || ((unresolved || died) && now - listedAt >= LIST_EVERY)) {
-		procs = list()
-		listedAt = now
-		listedStamp = stamp
-		store.save({ at: now, stamp, procs: [...procs.values()] })
+		// Not listed yet (Windows, snapshot in flight): keep what we had and ask next poll.
+		const listed = list(now)
+		if (listed) {
+			procs = listed
+			listedAt = now
+			listedStamp = stamp
+			store.save({ at: now, stamp, procs: [...procs.values()] })
+		}
 	}
 	for (const t of teams) {
 		const members: Teammate[] = []

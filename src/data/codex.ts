@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Session, State } from './types.ts'
+import { openFiles } from '../platform/processes.ts'
 
 /**
  * Codex sessions, read from the rollout files it already writes.
@@ -213,19 +213,13 @@ export function sweepGhosts(at = lockDir()): void {
 		ghosts.clear()
 		return
 	}
-	let held: string
-	try {
-		held = execFileSync('/usr/sbin/lsof', ['-c', 'codex', '-Fn'], { encoding: 'utf8', timeout: 5000, maxBuffer: 4 << 20 })
-	} catch (e) {
-		// lsof exits non-zero when it finds nothing, which is a real answer: no codex
-		// process has anything open, so every lock is orphaned. Anything else is a
-		// failure to ask, and must not condemn a session.
-		const out = (e as { stdout?: string }).stdout
-		if (typeof out !== 'string') {
-			ghosts.clear()
-			return
-		}
-		held = out
+	// lsof exits non-zero when it finds nothing, which is a real answer: no codex process
+	// has anything open, so every lock is orphaned — openFiles returns that output. `null`
+	// is a failure to ask (or Windows, which cannot), and must not condemn a session.
+	const held = openFiles('codex')
+	if (held === null) {
+		ghosts.clear()
+		return
 	}
 	ghosts.clear()
 	for (const n of names) {
