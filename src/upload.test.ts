@@ -28,7 +28,7 @@ test('a saved image gets an unguessable name of its own type, and refusals save 
 	const a = saveUpload(pad([0xff, 0xd8, 0xff, 0xe0]))
 	const b = saveUpload(pad([0xff, 0xd8, 0xff, 0xe0]))
 	assert.ok(a.ok && b.ok)
-	assert.match(a.path, /\/[0-9a-f]{12}\.jpg$/)
+	assert.match(a.path, /[\\/][0-9a-f]{12}\.jpg$/) // either separator: Windows paths use \
 	assert.notEqual(a.path, b.path)
 	const before = fs.readdirSync(uploadDir()).length
 	assert.equal(saveUpload(pad('not an image')).ok, false)

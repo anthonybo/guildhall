@@ -112,8 +112,9 @@ test('an announced server really is stopped, so the refusals above are not refus
 	//
 	// A DISPOSABLE child, never a real process: `sleep` exists to be killed, and nothing
 	// depends on it. Registering someone else's pid and then signalling it is how the
-	// previous version of this test killed the shell running it.
-	const child = spawn('/bin/sleep', ['30'], { stdio: 'ignore' })
+	// previous version of this test killed the shell running it. A node that waits, not
+	// /bin/sleep, because Windows has no /bin/sleep and this guard matters there too.
+	const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30_000)'], { stdio: 'ignore' })
 	try {
 		await new Promise((r) => setTimeout(r, 50)) // let it exist before announcing it
 		announce(4321, '127.0.0.1', child.pid!)
