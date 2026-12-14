@@ -109,7 +109,17 @@ const MAX_AFTER = 8 * 1024 * 1024
  */
 export function historyAfter(sessionId: string, after: number): { entries: Entry[]; end: number } | { reset: true } | null {
 	const file = transcriptIndex().get(sessionId)
-	if (!file) return null
+	return file ? afterIn(file, entriesOf, after) : null
+}
+
+/** How one record of a transcript becomes display entries; `line` is its byte offset. */
+export type ReadRecord = (rec: unknown, line: number) => Entry[]
+
+/**
+ * `historyAfter` for any line-per-record transcript: the file and the record reader are
+ * the harness's, the reading is shared. Qwen Code's chats are JSONL like Claude Code's.
+ */
+export function afterIn(file: string, entriesOf: ReadRecord, after: number): { entries: Entry[]; end: number } | { reset: true } | null {
 	let fd: number
 	try {
 		fd = fs.openSync(file, 'r')
@@ -157,9 +167,9 @@ const MAX_WALK = 4 * 1024 * 1024
  * much was left. They ride along rather than being fetched on demand because opening the
  * transcript is a deliberate act, not a poll.
  */
-const CAP = { text: 8000, result: 400, tool: 300, thinking: 4000, before: 900, after: 2200 } as const
+export const CAP = { text: 8000, result: 400, tool: 300, thinking: 4000, before: 900, after: 2200 } as const
 
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + ` … +${s.length - n} more characters` : s)
+export const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + ` … +${s.length - n} more characters` : s)
 
 /**
  * Flatten one transcript record into zero or more display entries.
@@ -365,7 +375,11 @@ export function imageAt(sessionId: string, ref: string): { bytes: Buffer; type: 
  */
 export function historyPage(sessionId: string, before?: number, want = 60): Page | null {
 	const file = transcriptIndex().get(sessionId)
-	if (!file) return null
+	return file ? pageIn(file, entriesOf, before, want) : null
+}
+
+/** `historyPage` for any line-per-record transcript — see `afterIn`. */
+export function pageIn(file: string, entriesOf: ReadRecord, before?: number, want = 60): Page | null {
 	let fd: number
 	try {
 		fd = fs.openSync(file, 'r')
