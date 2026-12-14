@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Session, State } from './data/types.ts'
 
+const WIN = process.platform === 'win32'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-notify-'))
 process.env.GUILDHALL_CONFIG_DIR = dir
 const real = await import('./notify.ts')
@@ -210,6 +211,9 @@ test('the access token is sent from a private file, and refused from a readable 
 	n.observe([session('a', 'needs')], 10_000)
 	n.observe([session('a', 'needs')], 20_000)
 	assert.equal((await take())[0].auth, 'Bearer TEST-ONLY-token')
+	// Windows has no mode bits to refuse on: the file is private because it lives under the
+	// user's profile (see token()). The half above is the one that had been broken there.
+	if (WIN) return fs.unlinkSync(file)
 	fs.chmodSync(file, 0o644)
 	const logs: string[] = []
 	const m = make({ tokenFile: file, log: (l) => logs.push(l) })
@@ -394,6 +398,11 @@ test('the token is refused through a symlink or a FIFO, and the FIFO does not ha
 	fs.writeFileSync(real, 'TEST-ONLY-tok\n', { mode: 0o600 })
 	fs.symlinkSync(real, link)
 	assert.match((token(link) as { why: string }).why, /symlink/)
+	// No FIFOs and no mkfifo on Windows; a named pipe never sits at a file path.
+	if (WIN) {
+		for (const f of [real, link]) fs.unlinkSync(f)
+		return
+	}
 	const fifo = path.join(dir, 'TEST-ONLY-fifo-token')
 	await new Promise((r) => spawn('mkfifo', ['-m', '600', fifo]).on('exit', r))
 	assert.match((token(fifo) as { why: string }).why, /not a regular file/)
@@ -426,7 +435,8 @@ test("the room's notify log is private and appends", () => {
 	const log = fileLog(file)
 	log('first')
 	log('second')
-	assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+	// No POSIX modes on Windows; the profile's ACL is what keeps it private there.
+	if (!WIN) assert.equal(fs.statSync(file).mode & 0o777, 0o600)
 	assert.match(fs.readFileSync(file, 'utf8'), /first\n.*second\n$/)
 	fs.unlinkSync(file)
 })

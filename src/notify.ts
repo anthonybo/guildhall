@@ -187,8 +187,13 @@ export function target(n: NotifySettings): { url: string } | { why: string } {
  * here, and the refusal never repeats what the file holds.
  */
 export function token(file = path.join(path.dirname(configPath()), 'ntfy-token')): { token?: string } | { why: string } {
+	const win = process.platform === 'win32'
 	let fd: number
 	try {
+		// Windows has no O_NOFOLLOW (the constant is undefined, so the open follows links), so
+		// the link is refused by looking first. Creating a symlink there needs Developer Mode or
+		// an elevated token, which narrows who could race this to swap one in.
+		if (win && fs.lstatSync(file).isSymbolicLink()) return { why: `${file} is a symlink; put the token in the file itself` }
 		fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
 	} catch (e) {
 		const code = (e as NodeJS.ErrnoException).code
@@ -198,8 +203,12 @@ export function token(file = path.join(path.dirname(configPath()), 'ntfy-token')
 	try {
 		const st = fs.fstatSync(fd)
 		if (!st.isFile()) return { why: `${file} is not a regular file` }
-		if (st.uid !== process.getuid?.()) return { why: `${file} belongs to another user` }
-		if (st.mode & 0o077) return { why: `${file} is readable by other users; chmod 600 it` }
+		// Not on Windows: there `uid` is always 0, `getuid` does not exist and every file reads
+		// as mode 666, so these refused every token and no notification was ever sent. What
+		// keeps the file private there is where it lives — under the user's profile, whose
+		// inherited ACL admits only that user, SYSTEM and Administrators.
+		if (!win && st.uid !== process.getuid?.()) return { why: `${file} belongs to another user` }
+		if (!win && st.mode & 0o077) return { why: `${file} is readable by other users; chmod 600 it` }
 		// A token is tens of bytes; anything this size is the wrong file.
 		if (st.size > 4096) return { why: `${file} is too large to be a token` }
 		const t = fs.readFileSync(fd, 'utf8').trim()
