@@ -15,6 +15,8 @@ struct SessionFeedDriver: ViewModifier {
 		content
 			.task { apply() }
 			.onChange(of: router.path) { apply() }
+			// The switcher on the home screen changes the computer without moving the path.
+			.onChange(of: settings.currentID) { apply() }
 			.onChange(of: phase) { _, phase in
 				// Background only: `.inactive` is also pulling down Control Center or
 				// the app switcher passing over, and dropping the stream for those
@@ -25,10 +27,10 @@ struct SessionFeedDriver: ViewModifier {
 	}
 
 	private func apply() {
-		// Not while Settings is on TOP, where the typing happens. A screen pushed over it
+		// Not while Settings or a computer's form is on TOP, where the typing happens. A screen pushed over it
 		// (Control requests) means the person has finished typing and needs the new
 		// connection: with `contains`, that screen kept the old password, or had none.
-		guard router.path.last != .settings else { return }
-		store.configure(settings.client)
+		if let top = router.path.last, top.isForm { return }
+		store.configure(connection: settings.currentConnection)
 	}
 }

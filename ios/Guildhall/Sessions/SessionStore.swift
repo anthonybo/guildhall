@@ -40,39 +40,57 @@ final class SessionStore {
 	/// The connection to the configured server, shared with the terminal screen's
 	/// `ControlAPI` so both use one session id and one control-refusal latch.
 	private(set) var api: GuildhallAPI?
-	private(set) var client: APIClient?
+	/// The computer and credentials the feed is reading.
+	private(set) var connection: Connection?
+	var client: APIClient? { connection?.client }
 
 	/// What the terminal screen talks to the server with, or nil until configured.
 	var control: ControlAPI? { api.map(ControlAPI.init) }
 
-	private let makeAPI: @MainActor (APIClient) -> GuildhallAPI
+	private let makeAPI: @MainActor (Connection) -> GuildhallAPI
 	private var loop: Task<Void, Never>?
 	private var active = true
 
-	init(makeAPI: @escaping @MainActor (APIClient) -> GuildhallAPI = { client in
-		GuildhallAPI(client: client, store: KeychainSidStore(base: client.base))
-	}) {
-		self.makeAPI = makeAPI
+	/// For tests: a new API per configuration, whatever the computer.
+	init(makeAPI: @escaping @MainActor (APIClient) -> GuildhallAPI) {
+		self.makeAPI = { makeAPI($0.client) }
 	}
 
-	/// Points the store at a server. Called whenever the list is shown, so the same
-	/// settings are a no-op and changed ones start over with the new credentials.
+	/// The app's: the computer's API from `connections`, shared with every other screen
+	/// that talks to the same computer, so they share its sid and its control latch.
+	init(connections: Connections) {
+		makeAPI = { connections.api($0) }
+	}
+
+	/// The computer tests configure, when they configure by client alone.
+	static let testComputer = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+
+	func configure(_ client: APIClient?) {
+		configure(connection: client.map { Connection(computer: Self.testComputer, client: $0) })
+	}
+
+	/// Points the store at a computer. Called whenever the list is shown, so the same
+	/// settings are a no-op, and changed ones — or another computer — start over: the old
+	/// loop is canceled before the new one starts, so nothing more is read from the
+	/// computer switched away from.
 	///
 	/// Deliberately not called on every keystroke in Settings: a half-typed passcode
 	/// sent to `/auth` is a failed try, and five of those lock the phone out.
-	func configure(_ client: APIClient?) {
-		guard client != self.client else { return }
-		self.client = client
+	func configure(connection: Connection?) {
+		guard connection != self.connection else { return }
+		self.connection = connection
 		loop?.cancel()
+		loop = nil
+		serverVersion = nil
 		sessions = []
 		receivedAt = nil
 		lastError = nil
-		guard let client, !client.passcode.isEmpty else {
+		guard let connection, !connection.client.passcode.isEmpty else {
 			api = nil
 			status = .notConfigured
 			return
 		}
-		api = makeAPI(client)
+		api = makeAPI(connection)
 		// New settings are a new start: a `.stopped` left by the old ones (a wrong
 		// passcode) would otherwise survive a change made in the background, and
 		// `setActive(true)` does not restart a stopped feed. `start()` replaces this

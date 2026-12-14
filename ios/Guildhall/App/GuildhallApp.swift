@@ -3,21 +3,16 @@ import SwiftUI
 @main
 struct GuildhallApp: App {
 	@State private var router = AppRouter()
-	@State private var settings = GuildhallApp.makeSettings()
-	@State private var sessions = SessionStore()
+	@State private var settings: SettingsStore
+	@State private var connections: Connections
+	@State private var sessions: SessionStore
 
-	/// UI tests launch with `-ui-testing` and get empty settings stored under
-	/// separate names, so a test run never reads or overwrites a simulator's real
-	/// address and passwords, and every run starts from the same blank state.
-	static func makeSettings() -> SettingsStore {
-		guard ProcessInfo.processInfo.arguments.contains("-ui-testing") else { return SettingsStore() }
-		let suite = "dev.guildhall.app.ui-testing"
-		let defaults = UserDefaults(suiteName: suite)!
-		defaults.removePersistentDomain(forName: suite)
-		let keychain = Keychain(service: suite)
-		try? keychain.delete(SettingsStore.passcodeAccount)
-		try? keychain.delete(SettingsStore.controlPasswordAccount)
-		return SettingsStore(defaults: defaults, keychain: keychain)
+	init() {
+		let settings = UITesting.active ? UITesting.settings() : SettingsStore()
+		let connections = Connections(keychain: settings.keychain)
+		_settings = State(initialValue: settings)
+		_connections = State(initialValue: connections)
+		_sessions = State(initialValue: SessionStore(connections: connections))
 	}
 
 	var body: some Scene {
@@ -25,8 +20,10 @@ struct GuildhallApp: App {
 			RootView()
 				.environment(router)
 				.environment(settings)
+				.environment(connections)
 				.environment(sessions)
 				.onOpenURL { router.open($0) }
+				.task { if let link = UITesting.link { router.open(link) } }
 		}
 	}
 }
@@ -46,8 +43,12 @@ struct RootView: View {
 						SessionScreen(id: id)
 					case .settings:
 						SettingsView()
-					case .grants:
-						GrantsScreen()
+					case .grants(let focus):
+						GrantsScreen(focus: focus)
+					case .computer(let id):
+						ComputerScreen(id: id)
+					case .computers:
+						ComputersView()
 					}
 				}
 		}
