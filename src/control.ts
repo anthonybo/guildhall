@@ -80,7 +80,7 @@ function target(where: Where): PaneRef | null {
  * first message goes through the same guarded path as every other message, and
  * Claude Code names the session from it exactly as it does normally.
  */
-export async function spawn(dir: string, title = 'new session', resume?: string): Promise<Result> {
+export async function spawn(dir: string, title = 'new session', resume?: string): Promise<Result & { pane?: PaneRef }> {
 	if (!spawnAllowed(dir)) return { ok: false, error: 'not a directory this machine offered' }
 	// A session id, or nothing. Validated to a UUID before it can reach a command line for
 	// the same reason `ask` validates a workspace: this string becomes an argument to a
@@ -118,9 +118,11 @@ export async function spawn(dir: string, title = 'new session', resume?: string)
 	// same session — the terminal opened on one does not lose its target to the other.
 	const cmd = resume ? `claude --resume ${resume}` : `claude --session-id ${newSessionId()}`
 	// The new tab's workspace goes back as `text`: the browser waits for the row carrying
-	// THAT workspace, never for "a row in that directory" (see the host's spawn).
+	// THAT workspace, never for "a row in that directory" (see the host's spawn). The pane
+	// goes back too, for `trustNew`: herdr will not press a key into a ref with no pane in
+	// it, and the workspace id alone left a new project's trust prompt unanswered there.
 	const made = await firstHost().spawn(dir, name, cmd)
-	return made.ok ? { ok: true, text: made.text } : made
+	return made.ok ? { ok: true, text: made.text, ...(made.pane ? { pane: made.pane } : {}) } : made
 }
 
 /**
