@@ -18,6 +18,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-08 | pending@fb374d4 | On the PC: git pull, npm install, restart guildhall. The --headless second line says 'reachable by your Tailscale devices: http://<pc-name>:4319', and that address opens from this Mac with no config.json edit | B-17 |
 | V-07 | pending@211e24b | On the phone, open a session running in herdr: its screen shows, a message you send arrives once and Claude answers, and the keys work. Your cmux sessions behave as before | B-14 |
 | V-06 | pending@e40bc16 | Open a chat on the phone whose screen shows a picture Claude opened: the picture itself appears under its file name (tap opens it full screen), not just the name | B-13 |
 | V-05 | pending@90f43a4 | Clear the doubled path out of the narrow-paned session's prompt at the Mac, then send it a picture from the phone: it submits, with no 'did not arrive' warning | B-10 |
@@ -38,6 +39,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-18 | P1 | bug | open | On Windows a switch in the room (after setting the control password) takes a long time to go from off to on, and closing the room before it does loses the change |
+| B-17 | P1 | bug | verify | Sharing on the PC answered only the PC itself (host 127.0.0.1) and nothing said so; reaching it needed config.json edited by hand. Default to the user's Tailscale devices and show the address |
 | B-16 | P3 | bug | open | `guildhall --sessions` (one poll, then exit) shows herdr sessions with no terminal: it exits before herdr's first background refresh |
 | B-15 | P2 | feature | needs design | Support sessions that run local AI models (e.g. Qwen) on the owner's Windows machine |
 | B-14 | P2 | feature | partly | Run guildhall on the owner's Windows machine (never built or tested there; control needs cmux, which is macOS only) |
