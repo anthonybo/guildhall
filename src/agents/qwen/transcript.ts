@@ -29,6 +29,9 @@ export type QwenDigest = {
 	pending: Map<string, string>
 	/** Requests to the model started and not ended, by execution id. */
 	open: Set<string>
+	/** Housekeeping requests (a `subagentId`) whose response has not arrived: kept only to
+	 *  tell their token counts apart from the session's, and dropped when it does. */
+	background: Set<string>
 	/** The prompt size of the newest model reply: how full the context is. */
 	ctxUsed: number
 	/** The newest record's time, epoch ms. */
@@ -37,7 +40,7 @@ export type QwenDigest = {
 	failed: boolean
 }
 
-export const emptyDigest = (): QwenDigest => ({ turns: 0, text: '', pending: new Map(), open: new Set(), ctxUsed: 0, lastTs: 0, failed: false })
+export const emptyDigest = (): QwenDigest => ({ turns: 0, text: '', pending: new Map(), open: new Set(), background: new Set(), ctxUsed: 0, lastTs: 0, failed: false })
 
 type Rec = {
 	type?: string
@@ -71,11 +74,22 @@ export function fold(d: QwenDigest, r: Rec): void {
 		if (r.toolCallResult?.callId) d.pending.delete(r.toolCallResult.callId)
 	} else if (r.type === 'system' && r.subtype === 'ui_telemetry') {
 		const e = r.systemPayload?.uiEvent ?? {}
+		// A request with a `subagentId` is Qwen Code's own housekeeping, not the session's
+		// turn: measured, every turn is followed by `managed-auto-memory-extractor-…`
+		// requests while the screen already shows the idle composer. Counting them read a
+		// finished session as working, and their prompt size (6,566 against the turn's
+		// 10,583) as the session's context.
 		if (e.kind === 'request' && typeof e.executionId === 'string') {
-			if (e.phase === 'started') d.open.add(e.executionId)
+			if (e.subagentId) {
+				if (e.phase === 'started') d.background.add(e.executionId)
+			} else if (e.phase === 'started') d.open.add(e.executionId)
 			else if (e.phase === 'ended') d.open.delete(e.executionId)
 		}
-		if (e['event.name'] === 'qwen-code.api_response' && typeof e.input_token_count === 'number') d.ctxUsed = e.input_token_count
+		if (e['event.name'] === 'qwen-code.api_response' && typeof e.input_token_count === 'number') {
+			const ex = typeof e.execution_id === 'string' ? e.execution_id : ''
+			if (d.background.has(ex)) d.background.delete(ex)
+			else d.ctxUsed = e.input_token_count
+		}
 	} else if (r.type === 'system' && r.subtype === 'turn_result') {
 		d.failed = r.systemPayload?.state === 'error'
 		// A turn that ended is not still asking the model anything, whatever was left open.
@@ -225,8 +239,15 @@ export function entriesOf(rec: unknown, line = -1): Entry[] {
 	}
 	if (r.type === 'tool_result') {
 		const res = r.toolCallResult
-		const call = res?.callId ?? partsOf(r).find((p) => p.functionResponse?.id)?.functionResponse?.id
-		const shown = typeof res?.resultDisplay === 'string' ? res.resultDisplay : ''
+		const fr = partsOf(r).find((p) => p.functionResponse)?.functionResponse
+		const call = res?.callId ?? fr?.id
+		// The words to show. `resultDisplay` is a string for some tools and an object for
+		// others — measured on 0.30.0: a `shell_result` with `output`, or a `fileDiff` — so
+		// fall back to what the tool told the model, which is always text.
+		const display = res?.resultDisplay as { output?: unknown } | string | undefined
+		const said = fr?.response as { output?: unknown; error?: unknown } | undefined
+		const pick = [typeof display === 'string' ? display : display?.output, said?.output, said?.error].find((x) => typeof x === 'string' && x.trim())
+		const shown = typeof pick === 'string' ? pick : ''
 		const failed = res?.status === 'error'
 		if (!shown.trim() && !failed) return []
 		return [{ at, role: 'user', kind: 'result', text: clip(shown.trim(), CAP.result), ...(call ? { for: call } : {}), ...(failed ? { error: true as const } : {}) }]

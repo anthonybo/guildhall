@@ -56,6 +56,22 @@ test('a request is open from started to ended, and a finished turn closes whatev
 	assert.equal(d.open.size, 0)
 })
 
+test("Qwen's own housekeeping after a turn is not the session working, and its prompt size is not the session's", () => {
+	// The shape measured live: the turn ends, then the memory extractor runs as a subagent
+	// while the screen already shows the idle composer.
+	const bg = (executionId: string, phase: string) => ({ type: 'system', subtype: 'ui_telemetry', systemPayload: { uiEvent: { kind: 'request', executionId, phase, subagentId: 'managed-auto-memory-extractor-6c05', 'event.name': 'request_lifecycle' } } })
+	const response = (execution_id: string, input_token_count: number) => ({ type: 'system', subtype: 'ui_telemetry', systemPayload: { uiEvent: { 'event.name': 'qwen-code.api_response', execution_id, input_token_count } } })
+	const d = emptyDigest()
+	fold(d, request('turn', 'started'))
+	fold(d, request('turn', 'ended'))
+	fold(d, response('turn', 10583))
+	fold(d, bg('mem1', 'started'))
+	assert.equal(d.open.size, 0, 'housekeeping counted as an open request')
+	fold(d, response('mem1', 6566))
+	assert.equal(d.ctxUsed, 10583, "housekeeping's prompt taken for the session's context")
+	assert.equal(d.background.size, 0, 'a finished housekeeping request is still held')
+})
+
 test('a turn that ended in an error is failed until you send another prompt', () => {
 	const d = emptyDigest()
 	fold(d, { type: 'system', subtype: 'turn_result', systemPayload: { state: 'error' } })
@@ -151,4 +167,19 @@ test('history: a result folds under its call, and a failure is marked even with 
 	assert.equal(bad[0]!.for, 'c3')
 	assert.deepEqual(entriesOf(result('c4', 'success', '')), [])
 	assert.deepEqual(entriesOf(request('e', 'started')), [])
+})
+
+test('history: a result whose display is an object still shows its words (Qwen Code 0.30)', () => {
+	// The two shapes measured live: a shell result object, and a file diff whose words are
+	// only in what the tool told the model.
+	const shell = { ...result('c5', 'success', ''), toolCallResult: { callId: 'c5', status: 'success', resultDisplay: { type: 'shell_result', exitCode: 0, output: 'hello' } } }
+	assert.equal(entriesOf(shell)[0]!.text, 'hello')
+	const diff = {
+		type: 'tool_result',
+		message: { parts: [{ functionResponse: { id: 'c6', name: 'write_file', response: { output: 'Successfully created and wrote to new file: a.txt.' } } }] },
+		toolCallResult: { callId: 'c6', status: 'success', resultDisplay: { fileDiff: '+hi', fileName: 'a.txt' } },
+	}
+	assert.equal(entriesOf(diff)[0]!.text, 'Successfully created and wrote to new file: a.txt.')
+	const failed = { type: 'tool_result', message: { parts: [{ functionResponse: { id: 'c7', name: 'read_file', response: { error: 'File not found: b.txt' } } }] }, toolCallResult: { callId: 'c7', status: 'error', resultDisplay: {} } }
+	assert.deepEqual([entriesOf(failed)[0]!.text, entriesOf(failed)[0]!.error], ['File not found: b.txt', true])
 })

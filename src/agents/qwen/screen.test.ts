@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { qwenBox, qwenWaiting } from './screen.ts'
-import { hasBox, inputBox } from '../../ask.ts'
+import { hasBox, inputBox, settled } from '../../ask.ts'
 
 const R = '─'.repeat(60)
 /** Qwen Code 0.30.0's composer as measured in a scratch herdr pane, project name invented. */
@@ -62,4 +62,21 @@ test('working, and an idle composer, are not waiting for you', () => {
 	assert.equal(qwenWaiting(composer('Type your message or @path/to/file')), false)
 	// "yes, allow once" alone, in output, is not the dialog.
 	assert.equal(qwenWaiting('The docs say: Yes, allow once is the default.'), false)
+})
+
+test("after a send, Qwen's suggested next prompt in the box is not taken for the message, so no second Enter submits it", async () => {
+	// Measured live on 0.30.0: once a turn ends, Qwen draws a suggested next prompt inside
+	// the composer ("> now write a python script that …"). The send check presses Enter
+	// only while the box holds THIS message, so the suggestion must never be pressed.
+	const body = 'run the tests'
+	const screens = [composer(body), composer('now write a python script that reads a file')]
+	const typed: string[] = []
+	const io = {
+		input: async (_p: unknown, t: string) => (typed.push(t), { ok: true as const, text: '' }),
+		read: async () => ({ ok: true as const, text: screens.shift() ?? composer('now write a python script that reads a file') }),
+		wait: async () => {},
+	}
+	const r = await settled({ host: 'herdr', workspace: 'w1', surface: 'w1:p6' }, body, io)
+	assert.equal(r.ok, true)
+	assert.deepEqual(typed, ['\r'], 'pressed Enter on the suggestion, which would have sent it')
 })
