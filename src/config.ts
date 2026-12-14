@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { DEFAULT_PORT, okPort } from './port.ts'
 import { writePrivate } from './privatefile.ts'
+import { TAILSCALE } from './sharing.ts'
 
 export type Config = {
 	/** serve the room over HTTP. Off unless deliberately turned on. */
@@ -92,11 +93,15 @@ export type NotifySettings = { url: string; topic: string; allowPublicHost?: boo
  * had not chosen to share. `serve: false` said the opposite and was right; the host
  * default undid it the moment anything switched serving on.
  *
- * Loopback is the honest default: a browser on this machine can reach it, nothing
- * else can, and sharing is a deliberate change to `the network` in the menu bar
- * settings or this file.
+ * Loopback was the default after that, and it was honest but useless: on the PC,
+ * sharing was switched on and answered nothing but the PC itself, the room listed
+ * addresses that could not work, and reaching it took this file edited by hand (B-17).
+ *
+ * `tailscale` is the default now (sharing.ts): the user's own devices on their tailnet
+ * reach it, the rest of the home network does not, and serving is still off until
+ * someone turns it on. Typing was already limited to loopback and the tailnet.
  */
-const DEFAULTS: Config = { serve: false, port: DEFAULT_PORT, host: '127.0.0.1', labels: 'vertical', awakeDisplay: true, awakeMode: 'working', control: false, codex: false, notify: null }
+const DEFAULTS: Config = { serve: false, port: DEFAULT_PORT, host: TAILSCALE, labels: 'vertical', awakeDisplay: true, awakeMode: 'working', control: false, codex: false, notify: null }
 
 /** The shape of the `notify` key, or null. Only the shape: what it points at is judged in
  *  notify.ts, where a refusal can be explained. */

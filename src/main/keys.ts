@@ -16,10 +16,11 @@ import * as H from '../help.ts'
 import { setPasscode } from '../auth.ts'
 import { setControlPass } from '../controlauth.ts'
 import { pickPort } from '../port.ts'
+import { bindAddress } from '../sharing.ts'
 import { cfg } from './run.ts'
 import { OUT, alt, eraseDisplay, resetPrev } from './screen.ts'
 import { cell, imageIds, sent, setCell } from './images.ts'
-import { copyAddress, movePort, server } from './serving.ts'
+import { copyAddress, cycleReach, movePort, server } from './serving.ts'
 import { toggleAwake, toggleCodex, toggleLabels, toggleShare } from './toggles.ts'
 import {
 	deskScreens,
@@ -187,7 +188,7 @@ export function onKey(b: Buffer) {
 				// than appearing to ignore the key for a moment.
 				portEntry = ''
 				portNote = 'looking for a free port…'
-				void pickPort(cfg.host).then((n) => {
+				void pickPort(bindAddress(cfg.host)).then((n) => {
 					if (portEntry === null) return // the panel closed while we looked
 					if (n === null) portNote = 'no free port found'
 					else ((portEntry = String(n)), (portNote = `${n} is free — ⏎ to move`))
@@ -249,6 +250,7 @@ export function onKey(b: Buffer) {
 				else if (hit?.act.kind === 'control') ((ctlPass = ''), (ctlNote = ''))
 				else if (hit?.act.kind === 'copy') copyAddress(hit.act.text)
 				else if (hit?.act.kind === 'sharing') toggleShare()
+				else if (hit?.act.kind === 'reach') cycleReach()
 				else if (hit?.act.kind === 'awake') toggleAwake()
 				else if (hit?.act.kind === 'labels') toggleLabels()
 				else if (hit?.act.kind === 'codex') toggleCodex()
@@ -275,6 +277,12 @@ export function onKey(b: Buffer) {
 		if (k === 's') {
 			toggleShare()
 			draw()
+			return
+		}
+		// Who can reach it. Inside the panel only, where the setting is on screen; outside
+		// it `w` stays the wall of terminals.
+		if (k === 'w') {
+			cycleReach()
 			return
 		}
 		if (k === 'a') {

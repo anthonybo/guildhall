@@ -343,12 +343,13 @@ they can be running different builds. So each server announces itself in
 a button, and stopping a watcher's child means stopping the watcher — otherwise it
 restarts it about nine seconds later.
 
-Serving binds `127.0.0.1` unless you change it, so by default only a browser on
-this machine can reach it. Choosing "the network" in the menu bar settings — or
-setting `host` to `0.0.0.0` — is what makes it answer on your local network and on
-any VPN interface. Binding to `0.0.0.0`
-already covers a Tailscale address, so LAN today and a tailnet later is the same
-server with nothing to change. It is never on the public internet.
+Who can reach it is one choice with three answers, and the default is **your
+Tailscale devices**: this computer and the machines on your tailnet, but not the rest
+of your home network. Change it with `w` in the room's settings panel (`?`), "Reachable
+on" in the menu bar settings, or `guildhall --share tailscale|network|local`; it takes
+effect at once. `network` answers on every network the computer is on, and `local` only
+on the computer itself. The room's panel and the `--headless` startup line say who can
+reach it and the address to open. It is never meant for the public internet.
 
 **When the machine sleeps, the page says so.** The server lives on the machine
 being watched, so a laptop that sleeps once its work finishes takes the feed with
@@ -465,10 +466,9 @@ launchctl bootout gui/$(id -u)/dev.guildhall.bar   # stop the icon coming back
 
 ### Reaching it from anywhere — Tailscale
 
-On your own network the address from `?` is enough. To reach it from a phone on
-mobile data, put both machines on a [tailnet](https://tailscale.com/) — nothing in
-guildhall changes, because binding to `0.0.0.0` already answers on every interface
-the machine has.
+Put the machines on a [tailnet](https://tailscale.com/) and the default needs no
+change: guildhall answers its Tailscale address, from your phone on mobile data too.
+(To reach it from a device that is NOT on Tailscale, choose `network`.)
 
 ```
 brew install --cask tailscale     # then sign in on the Mac and on the phone
@@ -652,10 +652,18 @@ fake Windows' tools, and CI runs the checks on Windows. Please report what break
    (`claude` at a pane's prompt). Sessions started outside herdr are shown, but
    cannot be typed into.
 4. Get guildhall: `git clone`, then `npm install` (which builds it).
-5. Run `node dist/main.mjs` for the room in the terminal, or
-   `node dist/main.mjs --headless` to serve the browser and the phone. The `guildhall`
-   command from `npm link` is a shell script, so on Windows call node directly.
-6. To serve at login: `node dist/main.mjs --set-serve on`. It adds a hidden launcher to
+5. Set the codes once: `node dist/main.mjs --set-passcode` (to view) and
+   `node dist/main.mjs --set-control-password` (to type from elsewhere).
+6. Run `node dist/main.mjs` for the room in the terminal, or
+   `node dist/main.mjs --headless` to serve the browser and the phone. Its second line
+   says who can reach it and the address to open (by default your Tailscale devices,
+   e.g. `http://your-pc:4319`). The `guildhall` command from `npm link` is a shell
+   script, so on Windows call node directly.
+7. Windows Firewall blocks other devices until node is allowed. If its prompt did not
+   appear or was dismissed, run once in PowerShell as Administrator:
+   `New-NetFirewallRule -DisplayName "guildhall" -Direction Inbound -Protocol TCP -LocalPort 4319 -RemoteAddress 100.64.0.0/10 -Action Allow`
+   (`guildhall --share` prints the exact line for your port and choice).
+8. To serve at login: `node dist/main.mjs --set-serve on`. It adds a hidden launcher to
    your Startup folder (no admin needed) and logs to `%LOCALAPPDATA%\guildhall\logs`.
 
 Mac-only pieces stay Mac-only: the menu bar app, the iPhone app's build (the phone

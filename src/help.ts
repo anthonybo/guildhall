@@ -29,6 +29,7 @@ export type Act =
 	| { kind: 'control' }
 	| { kind: 'copy'; text: string }
 	| { kind: 'sharing' }
+	| { kind: 'reach' }
 	| { kind: 'awake' }
 	| { kind: 'labels' }
 	| { kind: 'codex' }
@@ -128,10 +129,18 @@ function settingsBlock(share?: ShareInfo, control?: ControlInfo, env?: Env): (st
 		setting('sharing', share?.on ? `${fg(C.screenAgent)}${hot('on')}${R}` : `${fg(C.fillWarn)}${hot('off')}${R}`, share?.on ? 's' : 's · off by default', { kind: 'sharing' }),
 	)
 	if (share?.on) {
+		// Who can open it, in words, on the row above the addresses: the PC served loopback
+		// only while this panel listed network addresses, and nothing said why they failed.
+		if (share.who) rows.push(setting('reachable by', `${fg(C.gold)}${hot(share.who)}${R}`, 'w changes it', { kind: 'reach' }))
 		rows.push(setting('port', `${fg(C.gold)}${hot(String(share.port))}${R}`, 'o', { kind: 'port' }))
 		const urls = [...share.vpn, ...share.lan].map((a) => `http://${a}:${share.port}`)
 		for (const u of urls.slice(0, 3)) rows.push(setting('address', `${fg(C.gold)}${hot(u)}${R}`, 'y copies it', { kind: 'copy', text: u }))
-		if (!urls.length) rows.push(`${fg(C.fillWarn)}no network address found — is wifi off?${R}`)
+		if (!urls.length)
+			rows.push(
+				share.who === 'this computer only'
+					? `${fg(C.muted)}only http://localhost:${share.port} on this computer — w to share wider${R}`
+					: `${fg(C.fillWarn)}no ${share.who === 'your Tailscale devices' ? 'Tailscale' : 'network'} address found — is it connected?${R}`,
+			)
 		// the code stays out of the URL: a code in a link ends up in history and logs
 		rows.push(setting('passcode', `${fg(C.gold)}${hot(share.token)}${R}`, 'p', { kind: 'passcode' }))
 		if (share.pinNote) rows.push(`${fg(C.faint)}${share.pinNote}${R}`)
@@ -199,6 +208,8 @@ export type ShareInfo = {
 	token: string
 	lan: string[]
 	vpn: string[]
+	/** who can reach it, in words (sharing.ts `SHARE_WORDS`) */
+	who?: string
 	/** digits typed so far while changing the port, or null when not changing it */
 	portEntry?: string | null
 	/** what happened last time the port was changed */
@@ -290,8 +301,8 @@ function body(share?: ShareInfo, control?: ControlInfo, env?: Env): (string | Li
 		`${fg(C.muted)}The code is asked once per device, then remembered. Five wrong${R}`,
 		`${fg(C.muted)}tries and that device waits, doubling each time — which is what${R}`,
 		`${fg(C.muted)}makes four digits safe. Changing it signs every device out.${R}`,
-		`${fg(C.muted)}It answers on your local network and on any VPN interface, never${R}`,
-		`${fg(C.muted)}on the public internet.${R}`,
+		`${fg(C.muted)}It answers your Tailscale devices by default; ${bold}w${R}${fg(C.muted)} switches to every${R}`,
+		`${fg(C.muted)}network or this computer only. Never meant for the public internet.${R}`,
 		`${fg(C.fillWarn)}Anyone who reaches it can read session titles, the last thing${R}`,
 		`${fg(C.fillWarn)}each said, filenames being edited and commands that were run.${R}`,
 		`${fg(C.muted)}Sharing alone changes nothing: with control off there is no${R}`,
@@ -327,6 +338,7 @@ function body(share?: ShareInfo, control?: ControlInfo, env?: Env): (string | Li
 		key('tab', 'room / split / table'),
 		key('r', 'force a redraw'),
 		key('h', 'open or close every explanation here'),
+		key('w', 'who can reach it: your Tailscale devices, every network, this computer'),
 		key('y', 'copy the sharing address to the clipboard'),
 		key('o', 'change the port'),
 		key('c', 'set the control password'),

@@ -296,8 +296,12 @@ struct SettingsView: View {
 						get: { config.host },
 						set: { config.host = $0; saveNow() }
 					)) {
-						Text("this machine only").tag("127.0.0.1")
+						// "tailscale" is the server's default (src/sharing.ts): your own devices,
+						// not the rest of the home network. Without its tag here a fresh config
+						// showed an empty picker.
+						Text("your Tailscale devices").tag("tailscale")
 						Text("the network").tag("0.0.0.0")
+						Text("this machine only").tag("127.0.0.1")
 					}
 					.labelsHidden().frame(width: 180)
 				}
@@ -314,6 +318,10 @@ struct SettingsView: View {
 			} else if config.host == "0.0.0.0" {
 				Label("Anything on your network or tailnet can reach it, with the passcode.", systemImage: "wifi")
 					.font(.caption).foregroundStyle(.orange)
+					.fixedSize(horizontal: false, vertical: true)
+			} else if config.host == "tailscale" {
+				Text("Your devices on Tailscale can reach it, with the passcode; the rest of your network cannot.")
+					.font(.caption).foregroundStyle(.secondary)
 					.fixedSize(horizontal: false, vertical: true)
 			} else {
 				Text("Loopback only. A new port restarts the service; a new passcode signs every device out.")

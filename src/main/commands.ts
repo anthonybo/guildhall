@@ -12,6 +12,7 @@ import path from 'node:path'
 import { BUILD } from '../version.ts'
 import * as cfgStore from '../config.ts'
 import { okPort, pickPort, portFree } from '../port.ts'
+import { HOSTS, type Share, bindAddress, reachText } from '../sharing.ts'
 import { setPasscode } from '../auth.ts'
 import { setControlPass } from '../controlauth.ts'
 import { others, stop as stopServer, supervisor } from '../servers.ts'
@@ -120,7 +121,7 @@ if (process.argv.includes('--set-passcode')) {
  * exit.
  */
 {
-	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|codex|no-codex|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach)$|^-[vh]$/
+	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|share|codex|no-codex|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach)$|^-[vh]$/
 	const stray = process.argv.slice(2).filter((a) => a.startsWith('-') && !known.test(a))
 	if (stray.length) {
 		console.error(`guildhall: unknown option ${stray[0]} — see guildhall --help`)
@@ -163,7 +164,7 @@ if (process.argv.includes('--set-passcode')) {
 			process.exit(0)
 		}
 		const { host } = cfgStore.load()
-		const free = await portFree(port, host)
+		const free = await portFree(port, bindAddress(host))
 		if (free) {
 			console.log(JSON.stringify({ free: true }))
 			process.exit(0)
@@ -217,7 +218,7 @@ if (process.argv.includes('--servers')) {
 }
 if (process.argv.includes('--pick-port')) {
 	const host = cfgStore.load().host
-	const port = await pickPort(host)
+	const port = await pickPort(bindAddress(host))
 	if (port === null) {
 		console.error('guildhall: could not find a free port')
 		process.exit(1)
@@ -229,6 +230,33 @@ if (process.argv.includes('--usage')) {
 	const { fetchNow } = await import('../data/usage.ts')
 	console.log(JSON.stringify((await fetchNow()) ?? { limits: [], at: 0 }))
 	process.exit(0)
+}
+/**
+ * Who can reach the browser view: `--share tailscale|network|local`. Saved to the config,
+ * which a running guildhall picks up within a poll (adoptDiskSettings moves the listener).
+ * It existed only as `host` in config.json, edited by hand on the PC (B-17).
+ */
+{
+	const i = process.argv.indexOf('--share')
+	if (i > 0) {
+		const want = process.argv[i + 1] as Share
+		if (!(want in HOSTS)) {
+			console.error('guildhall --share tailscale|network|local')
+			process.exit(2)
+		}
+		const cur = cfgStore.load()
+		cur.host = HOSTS[want]
+		cfgStore.save(cur)
+		console.log(`reachable by ${reachText(cur.host, cur.port)}`)
+		if (process.platform === 'win32' && want !== 'local') {
+			// Windows Firewall blocks inbound connections to node unless allowed, and its prompt
+			// is easy to dismiss; the PC answered nothing from outside until a rule was added.
+			console.log('If other devices cannot connect, allow it once in PowerShell as Administrator:')
+			console.log(`  New-NetFirewallRule -DisplayName "guildhall" -Direction Inbound -Protocol TCP -LocalPort ${cur.port}${want === 'tailscale' ? ' -RemoteAddress 100.64.0.0/10' : ''} -Action Allow`)
+		}
+		if (!cur.serve) console.log('Sharing is off: turn it on with --set-serve on, or s in the room.')
+		process.exit(0)
+	}
 }
 /**
  * Turn the browser-view service on or off, and say what happened.
@@ -297,6 +325,7 @@ watching
   guildhall --sessions     print the room as JSON and exit
   guildhall --config       print the resolved settings as JSON and exit
   guildhall --set-serve on|off   serve the browser view at login, or stop
+  guildhall --share tailscale|network|local   who can reach it (default: your Tailscale devices)
   guildhall --demo         a fictional office; never reads the real registry
 
 serving the browser view — these draw nothing and want no terminal

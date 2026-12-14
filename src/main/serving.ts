@@ -7,6 +7,7 @@ import { clipboard } from '../kitty.ts'
 import * as awake from '../awake.ts'
 import * as cfgStore from '../config.ts'
 import { createServer } from '../serve.ts'
+import { HOSTS, type Share, bindAddress, shareOf } from '../sharing.ts'
 import { isGuildhall, portHolder } from '../service.ts'
 import { announce, withdraw } from '../servers.ts'
 import { AWAKE_PINNED, CODEX_PINNED, DEMO, PORT_PINNED, cfg } from './run.ts'
@@ -122,7 +123,7 @@ export function syncServe() {
 			announce(cfg.port, cfg.host)
 			draw()
 		})
-		server.listen(cfg.port, cfg.host)
+		server.listen(cfg.port, bindAddress(cfg.host))
 	} catch {
 		server = null
 		cfg.serve = false
@@ -233,6 +234,25 @@ export function adoptNotify(disk = cfgStore.load(), present = fs.existsSync(cfgS
 export function copyAddress(url: string) {
 	OUT.write(clipboard(url))
 	setPortNote(`sent ${url} to the clipboard`)
+}
+
+const ORDER: Share[] = ['tailscale', 'network', 'local']
+
+/**
+ * Who can reach it, cycled from the room: your Tailscale devices, every network, this
+ * computer. Takes effect at once and is saved, like the port. It was settable only by
+ * editing config.json, which is what the PC needed and nothing on screen said (B-17).
+ */
+export function cycleReach() {
+	const next = ORDER[(ORDER.indexOf(shareOf(cfg.host)) + 1) % ORDER.length]!
+	cfg.host = HOSTS[next]
+	cfgStore.save(cfg)
+	if (server) {
+		server.close()
+		server = null
+		syncServe()
+	}
+	draw()
 }
 
 export function movePort(next: number) {

@@ -18,6 +18,7 @@ import * as H from '../help.ts'
 import * as awake from '../awake.ts'
 import { build } from '../version.ts'
 import { addresses } from '../serve.ts'
+import { SHARE_WORDS, shareOf } from '../sharing.ts'
 import { passcode } from '../auth.ts'
 import { hasControlPass } from '../controlauth.ts'
 import { othersNote } from '../servers.ts'
@@ -41,7 +42,12 @@ export const shareInfo = () => {
 	// `others()` is a directory read and a few kill(0) calls — microseconds — so it is
 	// recomputed here on every draw rather than cached. The lsof version cost 90 cpu-ms,
 	// which is what a registry exists to avoid; see src/servers.ts.
-	return { on: !!server, port: cfg.port, token: passcode(), lan: net.lan, vpn: net.vpn, pin, pinNote, portEntry, portNote, others: othersNote() }
+	// Only the addresses that will answer: the panel listed the LAN and Tailscale addresses
+	// while the server answered loopback only, and those were the URLs tried on the PC (B-17).
+	const who = shareOf(cfg.host)
+	const lan = who === 'network' ? net.lan : []
+	const vpn = who === 'local' ? [] : net.vpn
+	return { on: !!server, port: cfg.port, token: passcode(), lan, vpn, who: SHARE_WORDS[who], pin, pinNote, portEntry, portNote, others: othersNote() }
 }
 export const controlInfo = () => ({ on: cfg.control, isSet: hasControlPass(), typing: ctlPass, note: ctlNote })
 export const envInfo = () => ({ awakeArmed: awake.isArmed(), awakeHolding: awake.isHolding(), awakeAlways: awake.isAlways(), labels: cfg.labels, codex: cfg.codex })

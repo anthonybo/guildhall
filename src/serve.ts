@@ -37,6 +37,7 @@ import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploa
 import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
+import { admits } from './sharing.ts'
 import type { Session } from './data.ts'
 
 export { screenTag } from './serve/reads.ts'
@@ -311,6 +312,12 @@ export function createServer(opts: ServeOptions) {
 		serveStatic(ROOT, res, url.pathname, String(req.headers['accept-encoding'] ?? ''))
 	}
 
+	// Tailscale mode listens everywhere and serves only connections that arrived on this
+	// computer's loopback or Tailscale address (see sharing.ts); the rest of the LAN is
+	// hung up on before a byte is read.
+	server.on('connection', (socket) => {
+		if (!admits(opts.host, socket.localAddress)) socket.destroy()
+	})
 	server.on('close', () => {
 		clearInterval(timer)
 		clearInterval(fits)

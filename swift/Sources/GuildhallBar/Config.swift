@@ -28,7 +28,7 @@ struct Config {
 	// 4250, matching src/port.ts, which explains the choice. Was 4318 — the OTLP
 	// port, so any machine running a trace collector already had it.
 	var port = 4319
-	var host = "127.0.0.1"
+	var host = "tailscale" // src/sharing.ts: the server's default, your Tailscale devices
 	var labels = "vertical"
 	var awakeDisplay = true
 	/// How hard to hold the machine awake: "off", "working" or "always".

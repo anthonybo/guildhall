@@ -20,6 +20,7 @@ import { adoptDiskSettings, adoptNotify, serveError, serveHandover, server, sync
 import { animate, layout, sessions, setSessions } from './state.ts'
 import { draw } from './draw.ts'
 import { cleanup, onInput } from './keys.ts'
+import { reachText } from '../sharing.ts'
 
 let timers: NodeJS.Timeout[] = []
 
@@ -131,6 +132,9 @@ function headless() {
 	syncServe()
 	answerBar()
 	console.log(`${stamp()}  guildhall headless on ${cfg.host}:${cfg.port} (pid ${process.pid}) — ${BUILD}`)
+	// Where to open it, in words: "headless on 127.0.0.1" is how the PC said loopback-only,
+	// and nobody reads that as "your phone cannot reach this" (B-17).
+	console.log(`${stamp()}  reachable by ${reachText(cfg.host, cfg.port)}`)
 	// Named at startup, because this log is the only thing a launchd service can say.
 	// Two servers on different ports never collide, so nothing else notices: each is
 	// about 1% of a core, both are reachable on the tailnet, and they can be running
