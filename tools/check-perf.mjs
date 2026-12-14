@@ -347,9 +347,25 @@ checks.push({
 	measure: () => Math.round(gzipSync(readFileSync(join(ROOT, 'web/app.js')), { level: 6 }).length / 1024),
 })
 
+/**
+ * `GUILDHALL_PERF_TIMING=skip` drops the CPU-time checks and keeps the static ones.
+ *
+ * For CI on another machine — the Windows job in .github/workflows. Every timing ceiling
+ * above was set from the worst honest reading on ONE Mac under load; a shared runner is a
+ * different CPU with different neighbours, so a breach there would mean "different
+ * machine", not "regression", and a gate that fails for weather gets ignored. The CSS and
+ * bundle-size checks read files and are the same everywhere, so they still run. The hook
+ * on a developer's machine never sets this.
+ */
+const skipTiming = process.env.GUILDHALL_PERF_TIMING === 'skip'
+
 let failed = 0
 const rows = []
 for (const c of checks) {
+	if (skipTiming && c.unit.startsWith('cpu-ms')) {
+		rows.push([c.name, 'skipped', `${c.budget}`, c.unit, 'timing gates are per-machine; see GUILDHALL_PERF_TIMING'])
+		continue
+	}
 	let value
 	try {
 		value = c.measure()

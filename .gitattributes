@@ -1,0 +1,7 @@
+# LF everywhere, on every platform.
+#
+# docs/*.svg and web/app.js are checked byte-for-byte against freshly generated output
+# (npm run check:docs, check:web). Git for Windows defaults to autocrlf, which would check
+# them out as CRLF while the generators write LF, failing both checks on every Windows
+# machine for no real reason. Binary files are detected and left alone.
+* text=auto eol=lf

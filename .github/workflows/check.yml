@@ -1,0 +1,29 @@
+# The whole `npm run check` on native Windows.
+#
+# Everything else in this repo is developed and checked on a Mac by the pre-commit hook,
+# so the one thing nobody's machine checks is whether the server still builds, type-checks
+# and passes its tests on Windows. This job is that check.
+#
+# GUILDHALL_PERF_TIMING=skip drops only the CPU-time gates in tools/check-perf.mjs: their
+# ceilings come from one Mac under load, and a shared runner is a different CPU with
+# different neighbours, so a breach here would mean "different machine", not "regression".
+# The bundle-size and @keyframes gates read files and still run.
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+        env:
+          GUILDHALL_PERF_TIMING: skip
