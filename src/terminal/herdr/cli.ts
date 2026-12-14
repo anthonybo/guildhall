@@ -82,6 +82,11 @@ export function failure(stdout: string, stderr: string, fallback: string): { err
  * wall time (20 runs each of `api snapshot`, `pane list`, `pane process-info`, `pane read`).
  */
 export function cliRunner(bin: string, timeout = 10_000): Runner {
+	// A `.js`/`.mjs` GUILDHALL_HERDR is run by this node. That is for stand-ins: a test's fake
+	// herdr used to be a sh script, which Windows cannot execute, and herdr is the Windows
+	// host — so the one end-to-end spawn test could not run on the platform it matters most
+	// on. A node script runs on both, through execFile, with no shell.
+	const [file, pre] = /\.[cm]?js$/i.test(bin) ? [process.execPath, [bin]] : [bin, []]
 	return (args) =>
 		new Promise((resolve) => {
 			// execFile THROWS, synchronously, for an argument holding a NUL — inside a promise
@@ -89,7 +94,7 @@ export function cliRunner(bin: string, timeout = 10_000): Runner {
 			// down once on the codex path (see askCodex in control.ts). Refused here instead.
 			if (args.some((a) => a.includes('\0'))) return resolve({ ok: false, error: 'no NUL characters' })
 			try {
-				execFile(bin, args, { timeout, maxBuffer: 8 << 20, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
+				execFile(file, [...pre, ...args], { timeout, maxBuffer: 8 << 20, windowsHide: true, encoding: 'utf8' }, (err, stdout, stderr) => {
 					if (!err) return resolve({ ok: true, out: stdout })
 					const code = (err as NodeJS.ErrnoException).code
 					if (code === 'ENOENT' || code === 'EACCES') return resolve({ ok: false, error: 'herdr is not installed', missing: true })

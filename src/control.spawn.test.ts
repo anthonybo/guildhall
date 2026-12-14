@@ -14,20 +14,22 @@ import type { KeyName, PaneRef } from './terminal/index.ts'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-spawn-'))
 const log = path.join(dir, 'calls')
-const fake = path.join(dir, 'herdr')
+// A node script, not sh, so this runs on Windows too — herdr is the Windows host. The
+// runner starts a .mjs GUILDHALL_HERDR with node (see cliRunner).
+const fake = path.join(dir, 'herdr.mjs')
 // Answers as herdr 0.9.5 does for the calls a spawn makes; a fresh shell is idle at once.
 fs.writeFileSync(
 	fake,
-	`#!/bin/sh
-printf '%s\\n' "$*" >> '${log}'
-case "$1 $2" in
-"workspace create") echo '{"result":{"workspace":{"workspace_id":"w3"},"root_pane":{"pane_id":"w3:p1"}}}' ;;
-"pane process-info") echo '{"result":{"process_info":{"shell_pid":5,"foreground_process_group_id":5}}}' ;;
-"api snapshot") echo '{"result":{"snapshot":{}}}' ;;
-*) echo '{"result":{"type":"ok"}}' ;;
-esac
+	`import fs from 'node:fs'
+const a = process.argv.slice(2)
+fs.appendFileSync(${JSON.stringify(log)}, a.join(' ') + '\\n')
+const answers = {
+	'workspace create': {"result":{"workspace":{"workspace_id":"w3"},"root_pane":{"pane_id":"w3:p1"}}},
+	'pane process-info': {"result":{"process_info":{"shell_pid":5,"foreground_process_group_id":5}}},
+	'api snapshot': {"result":{"snapshot":{}}},
+}
+console.log(JSON.stringify(answers[a[0] + ' ' + a[1]] ?? {"result":{"type":"ok"}}))
 `,
-	{ mode: 0o755 },
 )
 process.env.GUILDHALL_HERDR = fake
 process.env.GUILDHALL_CMUX = path.join(dir, 'no-cmux-here')
