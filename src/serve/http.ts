@@ -67,11 +67,21 @@ export const MIME: Record<string, string> = {
  * 503 rather than 403: nothing about the REQUEST is wrong. The caller is on the right
  * network with the right password, and the server simply cannot carry it out.
  */
+/** Each request's reach answers, gone with the response. */
+const askedIn = new WeakMap<http.ServerResponse, Map<HostName, Promise<{ ok: boolean; why?: string }>>>()
+
 export async function hostRefusal(res: http.ServerResponse, name?: HostName): Promise<boolean> {
 	const named = name && hostOf(name)
 	let why: string | undefined
+	// One answer per host per request. A route asks once before the password and again for
+	// the session's own host after it; when cmux is slow and its cached answer stale, asking
+	// twice spawned two `cmux capabilities` in a row and doubled the wait (review, measured
+	// 2 spawns and 2.0 s against 1 and 1.0 s).
+	const asked = askedIn.get(res) ?? new Map<HostName, Promise<{ ok: boolean; why?: string }>>()
+	askedIn.set(res, asked)
 	for (const h of named ? [named] : hosts()) {
-		const r = await h.reach()
+		if (!asked.has(h.name)) asked.set(h.name, h.reach())
+		const r = await asked.get(h.name)!
 		if (r.ok) return false
 		why ??= r.why ?? `${h.name} cannot be reached`
 	}
