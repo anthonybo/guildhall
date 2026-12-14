@@ -3,6 +3,7 @@ import SwiftUI
 /// One computer's name, address, passcode and control password, and Test connection.
 /// Settings shows the current computer's; `ComputerScreen` any other's.
 struct ComputerFields: View {
+	@Environment(GrantsWatcher.self) private var grants
 	let id: UUID
 	@Environment(SettingsStore.self) private var settings
 	@State private var testing = false
@@ -58,7 +59,12 @@ struct ComputerFields: View {
 			// Beside the password it uses: approving needs it, and this is where someone
 			// who turned control on looks for what else control does.
 			NavigationLink(value: Route.allGrants) {
-				Label("Control requests", systemImage: "desktopcomputer")
+				HStack {
+					Label("Control requests", systemImage: "desktopcomputer")
+					Spacer()
+					// As last read on the home screen: nothing is read while Settings is open.
+					GrantsCount(count: grants.count)
+				}
 			}
 			.accessibilityIdentifier("control-requests")
 		} header: {
