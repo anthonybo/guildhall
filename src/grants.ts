@@ -17,16 +17,22 @@
  *    so a grant can never extend itself or mint another (serve/grants.ts).
  *  - The server keeps only sha256(token). The token is made at the moment the requester
  *    collects it, so the plaintext never sits in this process waiting to be picked up.
- *  - It lives in MEMORY only. A restart revokes every grant, which is the right default for
- *    something meant to last an afternoon: the safe failure is "ask again", never "still
- *    trusted after a reboot nobody connected with it".
+ *  - It SURVIVES a restart until it expires. It first lived in memory only, so every restart
+ *    revoked it — and the owner, who had approved eight hours, was asked again five times in
+ *    one afternoon, each time because guildhall was restarted to pick up an update
+ *    (2026-12-14). What is kept on disk is sha256(token), its address, label and expiry, in a
+ *    private file: the hash cannot be turned back into a token, so reading the file does not
+ *    let anyone in. Kept grants are dropped if the control password changed meanwhile, and
+ *    switching control off or changing the password still ends them all.
  *
  * Every map here is bounded and pruned on use. This codebase had a 977MB leak from a map
  * that only ever grew, so nothing is added without a cap and an expiry.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
 import { controlPassPath, controlReachable } from './controlauth.ts'
+import { writePrivate } from './privatefile.ts'
 
 /** The durations on offer, in minutes. A request or approval is rounded DOWN to one of
  *  these, never up: asking for 61 minutes gets an hour, not eight. */
@@ -103,8 +109,53 @@ function stampNow() {
 	}
 }
 
+/** Collected grants on disk, beside the control password: see the file comment. */
+const keptPath = () => path.join(path.dirname(controlPassPath()), 'grants-kept.json')
+type Kept = { stamp: string; grants: { id: string; from: string; label: string; expires: number; hash: string }[] }
+
+/** Write what a restart should find. Only collected grants: one without a token is nothing. */
+function keep() {
+	const live = [...grants.values()].filter((g) => g.hash)
+	try {
+		if (!live.length) {
+			fs.rmSync(keptPath(), { force: true })
+			return
+		}
+		const data: Kept = { stamp: passStamp ?? stampNow(), grants: live.map((g) => ({ id: g.id, from: g.from, label: g.label, expires: g.expires, hash: g.hash!.toString('hex') })) }
+		writePrivate(keptPath(), JSON.stringify(data))
+	} catch {
+		// Not being able to keep a grant means asking again after a restart, never more access.
+	}
+}
+
+/** Read once per process, at the first use. A changed password or a bad file keeps nothing. */
+let loaded = false
+function load(now: number) {
+	if (loaded) return
+	loaded = true
+	let k: Kept
+	try {
+		k = JSON.parse(fs.readFileSync(keptPath(), 'utf8'))
+	} catch {
+		return
+	}
+	// Two layers for a changed password: this, and prune()'s stamp check right after (passStamp
+	// is set to the kept stamp below). Mutation-checked: removing this one alone still refuses
+	// the old grant, because prune catches it.
+	if (!k || typeof k.stamp !== 'string' || k.stamp !== stampNow() || !Array.isArray(k.grants)) {
+		fs.rmSync(keptPath(), { force: true })
+		return
+	}
+	for (const g of k.grants.slice(0, MAX_ACTIVE)) {
+		if (typeof g?.id !== 'string' || typeof g.from !== 'string' || typeof g.hash !== 'string' || !/^[0-9a-f]{64}$/.test(g.hash)) continue
+		if (!(typeof g.expires === 'number' && now < g.expires)) continue
+		grants.set(g.id, { id: g.id, from: g.from, label: typeof g.label === 'string' ? g.label : '', expires: g.expires, hash: Buffer.from(g.hash, 'hex') })
+	}
+	passStamp = k.stamp
+}
+
 /** Whether anything is held at all, so a caller can skip work when nothing is. */
-export const grantsHeld = () => grants.size > 0 || pending.size > 0
+export const grantsHeld = () => (load(Date.now()), grants.size > 0 || pending.size > 0)
 
 /** End every grant and request at once: the password changed, or control was switched off. */
 export function revokeAll(why: string) {
@@ -112,10 +163,12 @@ export function revokeAll(why: string) {
 	pending.clear()
 	grants.clear()
 	passStamp = null
+	keep()
 }
 
 /** Drop whatever has run out. Called on every entry point, so nothing outlives its time. */
 export function prune(now = Date.now()) {
+	load(now)
 	// Read only while there is something to protect: the room calls this every frame.
 	if (grants.size || pending.size) {
 		const s = stampNow()
@@ -134,7 +187,10 @@ export function prune(now = Date.now()) {
 	for (const [id, g] of grants) {
 		if (now < g.expires) continue
 		grants.delete(id)
-		if (g.hash) ended?.(g, 'expired')
+		if (g.hash) {
+			ended?.(g, 'expired')
+			keep()
+		}
 	}
 	for (const [a, times] of asked) {
 		const keep = times.filter((t) => now - t < 60_000)
@@ -195,6 +251,7 @@ export function pollGrant(addr: string, id: string, now = Date.now()): PollAnswe
 		if (!g || g.hash || now >= g.expires) return { state: 'expired' }
 		const token = crypto.randomBytes(32).toString('base64url')
 		g.hash = hash(token)
+		keep()
 		return { state: 'approved', token, expires: g.expires }
 	}
 	if (p.state === 'denied') {
@@ -236,6 +293,7 @@ export function revokeGrant(id: string, now = Date.now()): { from: string; label
 	if (!g) return null
 	grants.delete(id)
 	pending.delete(id)
+	if (g.hash) keep()
 	return { from: g.from, label: g.label }
 }
 
@@ -298,10 +356,21 @@ export function approveFromRoom(now = Date.now()): ReturnType<typeof approveGran
 /** Tests only: how much is being held, to show pruning keeps it bounded. */
 export const heldCounts = () => ({ pending: pending.size, grants: grants.size, asked: asked.size })
 
-/** Tests only: forget everything, as a restart would. */
+/** Tests only: forget everything, the kept file included, so each test starts clean. */
 export function resetGrants() {
 	pending.clear()
 	grants.clear()
 	asked.clear()
 	passStamp = null
+	fs.rmSync(keptPath(), { force: true })
+	loaded = false
+}
+
+/** Tests only: what a restart does now: memory gone, the kept file read again at first use. */
+export function restartGrants() {
+	pending.clear()
+	grants.clear()
+	asked.clear()
+	passStamp = null
+	loaded = false
 }

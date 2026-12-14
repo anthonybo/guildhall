@@ -11,7 +11,7 @@ import path from 'node:path'
 // The store reads the control password's hash; never the real one.
 process.env.GUILDHALL_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-grants-'))
 
-const { ROOM_SEEN_MS, approveFromRoom, approveGrant, clampMinutes, cleanLabel, denyGrant, grantFor, heldCounts, listGrants, onGrantEnd, pollGrant, requestGrant, resetGrants, revokeGrant } =
+const { ROOM_SEEN_MS, approveFromRoom, approveGrant, clampMinutes, cleanLabel, denyGrant, grantFor, heldCounts, listGrants, onGrantEnd, pollGrant, requestGrant, resetGrants, restartGrants, revokeGrant } =
 	await import('./grants.ts')
 const { setControlPass } = await import('./controlauth.ts')
 
@@ -210,4 +210,36 @@ test('an expired grant is announced as ended', () => {
 	listGrants(T0 + 15 * 60_000)
 	assert.deepEqual(ends, ['expired'])
 	onGrantEnd(null)
+})
+
+test('an approved grant survives a restart and keeps its expiry', () => {
+	// Every restart used to revoke it: approved for eight hours, asked again five times in an
+	// afternoon, each time because guildhall was restarted to pick up an update.
+	const { token } = granted(MAC, 480)
+	restartGrants()
+	assert.ok(grantFor(MAC, token, T0 + 60_000), 'still good after a restart')
+	assert.equal(grantFor(OTHER, token, T0 + 60_000), null, 'still bound to its address')
+	restartGrants()
+	assert.equal(grantFor(MAC, token, T0 + 480 * 60_000), null, 'and still ends when it was due to')
+})
+
+test('a kept grant is not kept when the password changed, or after it was revoked', () => {
+	const a = granted(MAC, 60)
+	assert.ok(revokeGrant(a.id, T0))
+	restartGrants()
+	assert.equal(grantFor(MAC, a.token, T0 + 1000), null, 'revoked stays revoked across a restart')
+	const b = granted(MAC, 60)
+	restartGrants()
+	assert.ok(setControlPass('TEST-ONLY-a different phrase').ok)
+	assert.equal(grantFor(MAC, b.token, T0 + 1000), null, 'a new password takes every loan back, even across a restart')
+})
+
+test('what is kept on disk cannot be used as a token', () => {
+	granted(MAC, 60)
+	const dir = process.env.GUILDHALL_CONFIG_DIR!
+	const kept = fs.readFileSync(path.join(dir, 'grants-kept.json'), 'utf8')
+	const stored = JSON.parse(kept).grants[0].hash as string
+	restartGrants()
+	assert.equal(grantFor(MAC, stored, T0 + 1000), null, 'the stored hash is not the token')
+	if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, 'grants-kept.json')).mode & 0o077, 0, 'private to this user')
 })
