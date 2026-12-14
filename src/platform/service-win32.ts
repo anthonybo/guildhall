@@ -121,12 +121,16 @@ export function windowsService(d: WinServiceDeps = realDeps()): ServiceBackend {
 		const t = d.table()
 		return t ? serviceProcs(t, file()) : null
 	}
-	const stop = () => {
+	const stop = (): boolean => {
 		const p = procs()
-		if (!p) return
+		// No process table (the snapshot failed or timed out): nothing is known to be running
+		// or stopped. Said so, rather than letting "off" delete the launcher and report
+		// "stopped" while node went on serving (review).
+		if (!p) return false
 		// The launcher first, so it cannot restart node in the moment between the two kills.
 		// Killing a parent on Windows does not kill its children, hence the whole tree.
 		for (const pid of [...p.launchers, ...p.tree]) d.kill(pid)
+		return true
 	}
 	return {
 		what: 'the Startup folder',
@@ -140,7 +144,10 @@ export function windowsService(d: WinServiceDeps = realDeps()): ServiceBackend {
 			try {
 				fs.mkdirSync(d.startup(), { recursive: true })
 				fs.mkdirSync(d.logs(), { recursive: true })
-				fs.writeFileSync(file(), launcher(d.node, main, logFile()))
+				// UTF-16LE with a BOM: Windows Script Host reads any other .vbs in the ANSI code
+				// page, so UTF-8 garbled a path under a profile like C:\Users\Zoë and node never
+				// started (review). A BOM'd UTF-16 file is the one encoding it reads as Unicode.
+				fs.writeFileSync(file(), Buffer.from(`\ufeff${launcher(d.node, main, logFile())}`, 'utf16le'))
 			} catch (e) {
 				return { ok: false, why: `cannot write ${file()}: ${(e as Error).message}` }
 			}

@@ -167,10 +167,26 @@ export function parentOf(pid: number, deps?: Deps): { pid: number; command: stri
 	}
 }
 
+const winCommands = new Map<string, string>()
+
 /** One pid's command line, blocking. `''` when it cannot be read. */
 export function commandOf(pid: string, deps?: Deps): string {
 	const { os, run, win } = pick(deps)
-	if (os === 'win32') return winNow(win)?.get(Number(pid))?.command ?? ''
+	if (os === 'win32') {
+		// Remembered per pid: a room open while the service holds the port asks about the
+		// same holder on every retry, and each blocking snapshot is a PowerShell start
+		// (0.5-1 s, winprocs.ts) on the event loop (review). A pid's command line does not
+		// change while it lives; a pid reused by another process is rare enough, and the
+		// cost of a stale answer here is one wrong "who holds the port" message.
+		const hit = winCommands.get(pid)
+		if (hit !== undefined) return hit
+		const cmd = winNow(win)?.get(Number(pid))?.command ?? ''
+		if (cmd) {
+			if (winCommands.size >= 64) winCommands.clear()
+			winCommands.set(pid, cmd)
+		}
+		return cmd
+	}
 	return quiet(run, '/bin/ps', ['-o', 'command=', '-p', pid])
 }
 

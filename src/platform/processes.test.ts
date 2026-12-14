@@ -103,6 +103,15 @@ test('parent: one blocking snapshot on Windows', () => {
 	assert.equal(commandOf('900', { os: 'win32', run: runner({}).run, win: f.win }).includes('main.mjs'), true)
 })
 
+test('Windows: the port holder asked about on every retry costs one snapshot, not one each time', () => {
+	// A room open while the service holds the port asks who holds it on each retry; each
+	// blocking snapshot is a PowerShell start on the event loop (review finding).
+	const f = fakeWin()
+	const deps = { os: 'win32' as const, run: runner({}).run, win: f.win }
+	for (let i = 0; i < 3; i++) assert.match(commandOf('1100', deps), /tools\\serve\.mjs/)
+	assert.deepEqual(f.calls, ['sync powershell.exe'])
+})
+
 test('port listener: lsof on darwin; netstat then tasklist on Windows', () => {
 	const m = mac({ '/usr/sbin/lsof -nP -iTCP:4319 -sTCP:LISTEN -F pc': 'p900\ncnode\n' })
 	assert.deepEqual(portListener(4319, m.deps), { pid: '900', cmd: 'node' })

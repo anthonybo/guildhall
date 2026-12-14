@@ -77,9 +77,11 @@ function install(root: string): ServiceResult {
 }
 
 /** Unload, and wait until launchd agrees it is gone. */
-function stop(): void {
+function stop(): boolean {
 	spawnSync('/bin/launchctl', ['bootout', `${domain()}/${LABEL}`], { stdio: 'ignore' })
 	settle()
+	// launchd answers for itself; `loaded()` afterwards is the check, as before.
+	return true
 }
 
 function start(): ServiceResult {

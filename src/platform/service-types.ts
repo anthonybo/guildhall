@@ -16,8 +16,9 @@ export interface ServiceBackend {
 	install(root: string): ServiceResult
 	/** Load it, replacing any running copy. */
 	start(): ServiceResult
-	/** Unload it and wait until it is gone. */
-	stop(): void
+	/** Unload it and wait until it is gone. False when what is running could not even be
+	 *  listed, so nothing was stopped — never to be reported as "stopped". */
+	stop(): boolean
 	/** The pid of the node process actually serving, as a string to compare with the
 	 *  port listener's. */
 	pid(): string | null

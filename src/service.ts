@@ -169,7 +169,7 @@ function logTail(b: ServiceBackend): string {
 export function serviceOff(): ServiceResult {
 	const b = backend()
 	if (!b) return unsupported()
-	b.stop()
+	if (!b.stop()) return { ok: false, why: `could not see what ${b.what} is running, so nothing was stopped; try again` }
 	try {
 		if (fs.existsSync(b.file())) fs.unlinkSync(b.file())
 	} catch (e) {
