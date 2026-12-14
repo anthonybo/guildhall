@@ -50,6 +50,9 @@ final class TerminalModel {
 	private var keyText: String?
 	/// Pictures and the slash menu, which edit `draft` (Composer/ComposerModel.swift).
 	let composer: ComposerModel
+	/// The pictures the screen draws, by the file name above each, fetched once and kept
+	/// with the history's memory bound: the screen is rebuilt every poll, the picture not.
+	let pictures: HistoryImages
 
 	private let backend: any TerminalBackend
 	private let sleep: @Sendable (Duration) async throws -> Void
@@ -91,6 +94,7 @@ final class TerminalModel {
 		self.backend = backend
 		self.sleep = sleep
 		composer = ComposerModel(sessionID: sessionID, backend: backend)
+		pictures = HistoryImages { try await backend.picture(sessionID: sessionID, name: $0) }
 		composer.terminal = self
 	}
 

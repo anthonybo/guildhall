@@ -41,6 +41,13 @@ struct ControlBackend: TerminalBackend {
 		} catch { throw Self.terminalError(error) }
 	}
 
+	func picture(sessionID: String, name: String) async throws -> Data {
+		let query = [URLQueryItem(name: "id", value: try id(sessionID).rawValue), URLQueryItem(name: "name", value: name)]
+		let reply = try await control.api.control("/api/image", query: query, timeout: TranscriptAPI.pageTimeout)
+		guard reply.status == 200 else { throw Self.terminalError(APIError.server(status: reply.status, message: reply.errorText)) }
+		return reply.data
+	}
+
 	func commands(sessionID: String) async throws -> [SlashCommand] {
 		do {
 			return try await ComposerAPI(control.api).commands(sessionID: try id(sessionID))

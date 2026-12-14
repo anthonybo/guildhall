@@ -187,7 +187,7 @@ struct TerminalScreen: View {
 			if let grid = model.grid {
 				// Another pane is a TUI, laid out by position: always the true grid, where a tap
 				// maps to the cell under it and clicks there.
-				TerminalGridView(grid: grid, preferWrapped: wrapped && model.pane == nil, cramped: $cramped, selectText: selectText, links: $links,
+				TerminalGridView(grid: grid, preferWrapped: wrapped && model.pane == nil, cramped: $cramped, selectText: selectText, links: $links, pictures: model.pictures,
 				                 tapCell: model.pane == nil ? nil : { row, col in Task { await model.click(row: row, col: col) } })
 					// A fresh scroll view per pane: switching from the chat kept the chat's
 					// position (its bottom) for the backlog.

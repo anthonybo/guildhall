@@ -29,6 +29,12 @@ protocol TerminalBackend: Sendable {
 	/// the path on the Mac, to put in a message.
 	func upload(image: Data) async throws -> String
 
+	/// `GET /api/image?id=…&name=…`: a picture the screen is drawing, by the file name
+	/// printed above it. The screen read carries only its placeholder cells; the server
+	/// finds the picture through the session's transcript (`src/data/shown.ts`), as it
+	/// does for the browser (`web/termimages.ts`).
+	func picture(sessionID: String, name: String) async throws -> Data
+
 	/// `GET /api/commands?id=…`: the slash commands for the menu.
 	func commands(sessionID: String) async throws -> [SlashCommand]
 

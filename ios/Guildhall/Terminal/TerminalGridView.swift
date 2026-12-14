@@ -24,6 +24,8 @@ struct TerminalGridView: View {
 	/// view's long-press menu reads them from here too, because the cache is filled during
 	/// layout, after the menu has been built.
 	var links: Binding<[URL]> = .constant([])
+	/// Where a picture the screen draws is fetched from; nil draws only its name.
+	var pictures: HistoryImages?
 	/// Set while another pane is shown: a tap at (row, col) clicks that cell in it.
 	var tapCell: ((Int, Int) -> Void)?
 	/// Another pane (a backlog) is a TUI drawn from its top row, the rest of its rows blank:
@@ -91,7 +93,7 @@ struct TerminalGridView: View {
 	}
 
 	@ViewBuilder private func row(_ line: TerminalLine, layout: TerminalLayout) -> some View {
-		let drawn = TerminalLineView(line: line, layout: layout, foreground: grid.foreground)
+		let drawn = TerminalLineView(line: line, layout: layout, foreground: grid.foreground, pictures: pictures)
 		if let tapCell, !layout.wrapped {
 			// Another pane, a TUI: a tap is a click at the cell under the finger. Only on the
 			// true grid, where every row is one terminal row at one size, so the cell is a
@@ -136,9 +138,17 @@ struct TerminalLineView: View {
 	let line: TerminalLine
 	let layout: TerminalLayout
 	let foreground: TerminalColor?
+	var pictures: HistoryImages?
 
 	var body: some View {
 		switch line.kind {
+		case .picture(let name?) where pictures != nil:
+			// The picture itself, as the browser draws it (`web/termimages.ts`): the screen
+			// read carries only placeholder cells, so it is fetched by the name above it.
+			// One that cannot be found says so under its name, as in the history.
+			HistoryImageView(ref: name, caption: name, images: pictures!)
+				.frame(maxWidth: layout.usable, alignment: .leading)
+				.padding(.vertical, 4)
 		case .text where layout.wrapped:
 			text(size: layout.fontSize)
 				.multilineTextAlignment(line.rightAligned ? .trailing : .leading)

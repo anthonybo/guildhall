@@ -24,8 +24,9 @@ actor HistoryImages {
 	/// Three times a 430-point-wide phone: anything bigger is pixels nobody sees.
 	static let maxSide: CGFloat = 1600
 
-	private let api: TranscriptAPI
-	private let sessionID: SessionID
+	/// The bytes for a reference: a history entry's `<offset>:<n>`, or for the terminal's
+	/// pictures the file name printed above one (`/api/image`).
+	private let fetch: @Sendable (String) async throws -> Data
 	private let budget: Int
 	private var images: [String: UIImage] = [:]
 	private var costs: [String: Int] = [:]
@@ -37,8 +38,11 @@ actor HistoryImages {
 	private var inFlight: [String: Task<UIImage, Error>] = [:]
 
 	init(api: TranscriptAPI, sessionID: SessionID, budget: Int = HistoryImages.budget) {
-		self.api = api
-		self.sessionID = sessionID
+		self.init(budget: budget) { try await api.image(sessionID: sessionID, ref: $0) }
+	}
+
+	init(budget: Int = HistoryImages.budget, fetch: @escaping @Sendable (String) async throws -> Data) {
+		self.fetch = fetch
 		self.budget = budget
 	}
 
@@ -48,10 +52,9 @@ actor HistoryImages {
 			return hit
 		}
 		if let pending = inFlight[ref] { return try await pending.value }
-		let api = self.api
-		let id = self.sessionID
+		let fetch = self.fetch
 		let task = Task<UIImage, Error> {
-			let data = try await api.image(sessionID: id, ref: ref)
+			let data = try await fetch(ref)
 			guard let image = UIImage(data: data) else { throw APIError.badResponse("not a picture") }
 			return await Self.shrunk(image)
 		}

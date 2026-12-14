@@ -127,6 +127,18 @@ actor FakeTerminalBackend: TerminalBackend {
 		return "/tmp/guildhall-uploads/fixture-\(uploads.count).jpg"
 	}
 
+	/// What `picture` answers, by file name; a name not here is not found.
+	private var pictures: [String: Data] = [:]
+	private(set) var pictureCalls: [String] = []
+
+	func setPicture(_ name: String, _ data: Data) { pictures[name] = data }
+
+	func picture(sessionID: String, name: String) async throws -> Data {
+		pictureCalls.append(name)
+		guard let data = pictures[name] else { throw TerminalError.sessionGone("no image by that name in this session") }
+		return data
+	}
+
 	func commands(sessionID: String) async throws -> [SlashCommand] {
 		commandCalls += 1
 		if let commandsError { throw commandsError }
