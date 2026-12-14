@@ -11,7 +11,7 @@ import path from 'node:path'
 
 // Set before the import that reads it, as history.test.ts does.
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-mine-'))
-process.env.HOME = HOME
+process.env.GUILDHALL_HOME = HOME
 
 const { yourMessages } = await import('./mine.ts')
 const { historyPage } = await import('./history.ts')

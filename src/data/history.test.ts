@@ -19,9 +19,11 @@ import os from 'node:os'
 import path from 'node:path'
 
 // Set before the import that reads it: PROJ_DIR is built from the home directory at
-// module load, and `os.homedir()` honours HOME.
+// module load. GUILDHALL_HOME rather than HOME, because `os.homedir()` reads USERPROFILE
+// on Windows and ignores HOME, so setting HOME pointed the Windows run at the runner's
+// real (empty) profile and every page came back null.
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-history-'))
-process.env.HOME = HOME
+process.env.GUILDHALL_HOME = HOME
 
 const { historyAfter, historyPage, imageAt } = await import('./history.ts')
 

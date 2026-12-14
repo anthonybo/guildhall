@@ -221,7 +221,9 @@ test('a grown file IS re-read', () => {
 	assert.equal(read()[0]!.state, 'done', 'the cache held a stale answer')
 })
 
-test('a transient read failure is not remembered as absence', () => {
+// chmod 000 does not make a file unreadable on Windows (it only toggles read-only), so the
+// fixture cannot produce a read failure there and the test would assert on nothing.
+test('a transient read failure is not remembered as absence', { skip: process.platform === 'win32' && 'chmod cannot make a file unreadable on Windows' }, () => {
 	// The bug: any failure was cached against (path, size), and an idle session's file
 	// never changes size again — so one unreadable moment hid it for the life of the
 	// process. Measured: chmod 000 gave 0 sessions, and restoring the mode still gave 0.
@@ -344,7 +346,10 @@ test('a session left open overnight is still a session', () => {
 	assert.equal(out[0]!.proj, 'alpha')
 })
 
-test('a lock nobody holds is culled, but only once a sweep has said so', () => {
+// Windows has no lsof, so `openFiles` answers null there and a sweep deliberately condemns
+// nothing (that half is pinned by 'a sweep that cannot run condemns nothing'). An orphaned
+// Codex lock is therefore never culled on Windows: a known gap, not something to fake here.
+test('a lock nobody holds is culled, but only once a sweep has said so', { skip: process.platform === 'win32' && 'no lsof on Windows, so a sweep cannot see who holds a lock' }, () => {
 	// The other half. Codex cannot clean up after SIGKILL or a power cut, so an orphaned
 	// lock would otherwise be a desk that never leaves.
 	//

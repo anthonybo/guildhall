@@ -12,7 +12,7 @@ import path from 'node:path'
 
 // Set before the import that reads it, as history.test.ts does.
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-shown-'))
-process.env.HOME = HOME
+process.env.GUILDHALL_HOME = HOME
 
 const { shownImage } = await import('./shown.ts')
 
