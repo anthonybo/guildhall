@@ -98,7 +98,12 @@ export function createProject(name: string): { ok: true; dir: string } | { ok: f
 		return { ok: false, error: exists ? `${name} already exists — pick it from the list instead` : `could not make the folder: ${(e as Error).message}` }
 	}
 	try {
-		execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' })
+		// Without git's own variables. Run under a git hook (the pre-commit tests do), the
+		// inherited GIT_DIR made this re-initialize THAT repository instead: it set
+		// core.bare=true and core.worktree in guildhall's own .git/config, and every git
+		// command in the checkout failed with "must be run in a work tree" (2026-12-13).
+		const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+		execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore', env })
 	} catch {
 		// A folder without git is still a project; it just will not be offered again
 		// once nothing is running in it. Not worth refusing over.

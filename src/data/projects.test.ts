@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,6 +18,24 @@ test('a new project is a fresh git repo under the root, and then allowed to spaw
 	assert.equal(r.dir, path.join(ROOT, 'TEST-ONLY-idea'))
 	assert.ok(fs.existsSync(path.join(r.dir, '.git')))
 	assert.ok(spawnAllowed(r.dir))
+})
+
+test("making a project under a git hook never touches the hook's own repository", () => {
+	// A pre-commit hook runs these tests with GIT_DIR set. Inherited, `git init` rewrote
+	// THAT repository's config (core.bare=true, core.worktree) instead of making a new one.
+	const other = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-hookrepo-'))
+	execFileSync('git', ['init', '-q', other])
+	const config = path.join(other, '.git', 'config')
+	const before = fs.readFileSync(config, 'utf8')
+	process.env.GIT_DIR = path.join(other, '.git')
+	try {
+		const r = createProject('TEST-ONLY-under-a-hook')
+		assert.ok(r.ok, JSON.stringify(r))
+		assert.ok(fs.existsSync(path.join(r.dir, '.git')), 'the new project got no repository of its own')
+	} finally {
+		delete process.env.GIT_DIR
+	}
+	assert.equal(fs.readFileSync(config, 'utf8'), before)
 })
 
 test('a name can never become a path somewhere else, or reuse existing work', () => {

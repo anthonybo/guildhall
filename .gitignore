@@ -17,3 +17,4 @@ swift/.build/
 # choice of view, is shared and stays tracked.
 .claude/backlog-seen.json*
 .claude/backlog-panels/
+.claude/worktrees/
