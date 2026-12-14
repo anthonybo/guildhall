@@ -484,9 +484,8 @@ punctuation and is a **claim** — show it as "says it is …"; `from` is the fa
 
 Announced on this machine's screen, and — if notifications are set up — one ntfy
 notification: title `A computer asks to control this one`, message `<from> ("<label>") —
-code 4821`, priority 4, tag `key`, **`click: guildhall://grants`**. The app currently
-refuses any link but `guildhall://session/<id>`; it needs to accept `guildhall://grants`
-and open the approval screen (no id in the link: fetch 9.3).
+code 4821`, priority 4, tag `key`, **`click: guildhall://grants`**. The app opens its
+Control requests screen on that link (no id in the link: it fetches 9.3).
 
 ### 9.2 `GET /api/grant/request?id=<id>` — no credential (the asking computer)
 

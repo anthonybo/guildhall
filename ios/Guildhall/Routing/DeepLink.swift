@@ -33,12 +33,15 @@ struct SessionID: Hashable, Sendable, CustomStringConvertible {
 enum Route: Hashable, Sendable {
 	case session(SessionID)
 	case settings
+	/// Other computers asking to control this Mac (API.md §9).
+	case grants
 }
 
 enum DeepLink {
 	static let scheme = "guildhall"
 
-	/// `guildhall://session/<id>` to a route, or nil for anything malformed.
+	/// `guildhall://session/<id>` or `guildhall://grants` to a route, or nil for
+	/// anything malformed.
 	///
 	/// Strict on purpose: extra path parts, a query, or a fragment are refused
 	/// rather than ignored, so a link that means something we do not understand
@@ -46,10 +49,17 @@ enum DeepLink {
 	static func parse(_ url: URL) -> Route? {
 		guard url.scheme?.lowercased() == scheme,
 			let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-			parts.host?.lowercased() == "session",
 			parts.query == nil, parts.fragment == nil,
 			parts.user == nil, parts.password == nil, parts.port == nil
 		else { return nil }
+		switch parts.host?.lowercased() {
+		// The control-request notification's link (API.md §9.1). It names no request:
+		// the screen reads them all, so a link that arrives late still shows what is
+		// waiting now.
+		case "grants": return parts.percentEncodedPath.isEmpty || parts.percentEncodedPath == "/" ? .grants : nil
+		case "session": break
+		default: return nil
+		}
 		let segments = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
 		// The ENCODED path, so `starting%2D12` stays a string with a % in it and fails the
 		// id check. The decoded `path` turned it into "starting-12" and let it through.
@@ -59,6 +69,8 @@ enum DeepLink {
 		else { return nil }
 		return .session(id)
 	}
+
+	static let grants = URL(string: "\(scheme)://grants")!
 
 	static func url(for id: SessionID) -> URL {
 		URL(string: "\(scheme)://session/\(id.rawValue)")!

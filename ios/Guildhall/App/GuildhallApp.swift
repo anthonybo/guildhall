@@ -46,6 +46,8 @@ struct RootView: View {
 						SessionScreen(id: id)
 					case .settings:
 						SettingsView()
+					case .grants:
+						GrantsScreen()
 					}
 				}
 		}
