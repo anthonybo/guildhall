@@ -1,8 +1,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Session, State } from './types.ts'
-import { openFiles } from '../platform/processes.ts'
+import type { Session, State } from '../../data/types.ts'
+import { openFiles } from '../../platform/processes.ts'
 
 /**
  * Codex sessions, read from the rollout files it already writes.

@@ -214,7 +214,7 @@ checks.push({
 			import fs from 'node:fs'
 			import os from 'node:os'
 			import path from 'node:path'
-			import { codexSessions, resetCodexCache } from './src/data/codex.ts'
+			import { codexSessions, resetCodexCache } from './src/agents/codex/sessions.ts'
 			const root = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-perf-codex-'))
 			const dir = path.join(root, 'sessions'), locks = path.join(root, 'locks')
 			fs.mkdirSync(locks, { recursive: true })

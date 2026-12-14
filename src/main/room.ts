@@ -3,7 +3,7 @@
  * and the sleep guard — the three long-lived ways this program can be started.
  */
 import { WATCH_ON, clearAll } from '../kitty.ts'
-import { sweepGhosts as sweepCodexGhosts } from '../data/codex.ts'
+import { sweepGhosts as sweepCodexGhosts } from '../agents/codex/sessions.ts'
 import { loadSheets } from '../sheets.ts'
 import * as awake from '../awake.ts'
 import * as update from '../update.ts'
