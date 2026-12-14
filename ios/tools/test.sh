@@ -53,8 +53,11 @@ case "${1:-all}" in
 	backlog) ONLY="-only-testing:GuildhallUITests/LiveBacklogUITests" ;;
 	# Screenshots of every screen against the same server and scratch session; types, never sends.
 	tour) ONLY="-only-testing:GuildhallUITests/LiveTourUITests" ;;
+	# Approving a control request on a throwaway server with control on and one request
+	# waiting; set up by hand as LiveGrantsUITests says. Approves only the expected code.
+	grants) ONLY="-only-testing:GuildhallUITests/LiveGrantsUITests" ;;
 	all) ;;
-	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour]"; exit 2 ;;
+	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour|grants]"; exit 2 ;;
 esac
 
 # The exit status is xcodebuild's own, not a pipe's: nothing is piped here, so a
