@@ -3,7 +3,7 @@ import test from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { digestOf, emptyDigest, entriesOf, fold, resetQwenTranscripts, titleOf, transcriptOf, WALK_GAP_MS } from './transcript.ts'
+import { chosenTitle, digestOf, emptyDigest, entriesOf, fold, resetQwenTranscripts, subfolder, titleInfo, titleOf, transcriptOf, WALK_GAP_MS, workOf } from './transcript.ts'
 
 /**
  * Every record here is invented. The shapes are what Qwen Code 0.29–0.30 writes; the words
@@ -182,4 +182,62 @@ test('history: a result whose display is an object still shows its words (Qwen C
 	assert.equal(entriesOf(diff)[0]!.text, 'Successfully created and wrote to new file: a.txt.')
 	const failed = { type: 'tool_result', message: { parts: [{ functionResponse: { id: 'c7', name: 'read_file', response: { error: 'File not found: b.txt' } } }] }, toolCallResult: { callId: 'c7', status: 'error', resultDisplay: {} } }
 	assert.deepEqual([entriesOf(failed)[0]!.text, entriesOf(failed)[0]!.error], ['File not found: b.txt', true])
+})
+
+test('a write is counted under the subfolder of the session folder it went to', () => {
+	assert.equal(subfolder('C:\\Users\\me', 'C:\\Users\\me\\poe2-memory-bot\\poe2mem\\bot.py'), 'poe2-memory-bot')
+	assert.equal(subfolder('C:\\Users\\me', 'c:\\users\\me\\Proj\\a.py'), 'Proj', 'drive paths compare without case')
+	assert.equal(subfolder('/home/me', '/home/me/site/index.html'), 'site')
+	assert.equal(subfolder('C:\\Users\\me', 'C:\\Users\\me\\notes.txt'), undefined, 'a file in the folder itself names nothing')
+	assert.equal(subfolder('C:\\Users\\me', 'D:\\elsewhere\\x\\y.py'), undefined)
+	assert.equal(subfolder('C:\\Users\\me', 'C:\\Users\\me\\.qwen\\memories\\x.md'), undefined, 'a dot folder is housekeeping, not work')
+	assert.equal(subfolder('C:\\Users\\me', 'C:\\Users\\meet\\x\\y.py'), undefined, 'a sibling that shares a prefix is not under it')
+})
+
+test("the work folder is where most of the session's writes went, and reading does not count", () => {
+	const d = emptyDigest()
+	const at = (name: string, file_path: string) => said([call(name + file_path, name, { file_path })], { cwd: 'C:\\Users\\me' })
+	for (const r of [at('write_file', 'C:\\Users\\me\\bot\\a.py'), at('edit', 'C:\\Users\\me\\bot\\b.py'), at('write_file', 'C:\\Users\\me\\other\\c.py'), at('read_file', 'C:\\Users\\me\\other\\d.py'), at('read_file', 'C:\\Users\\me\\other\\e.py')]) fold(d, r)
+	assert.equal(workOf(d), 'bot')
+	assert.equal(workOf(emptyDigest()), undefined)
+})
+
+test('a title Qwen Code recorded is told apart from the opening line standing in for one', () => {
+	assert.equal(chosenTitle({ text: 'Poe memory bot', source: 'user' }), 'Poe memory bot')
+	assert.equal(chosenTitle({ text: 'Poe memory bot', source: 'auto' }), 'Poe memory bot')
+	assert.equal(chosenTitle({ text: 'Hello we started creating', source: 'prompt' }), '')
+	assert.equal(chosenTitle({ text: 'No source given', source: '' }), '')
+})
+
+test('the title file is re-read when it changes, and a missing or unreadable one is no title', () => {
+	resetQwenTranscripts()
+	const dir = tmp()
+	const file = path.join(dir, 'id.jsonl')
+	const side = path.join(dir, 'id.title.json')
+	assert.deepEqual(titleInfo(file), { text: '', source: '' })
+	fs.writeFileSync(side, JSON.stringify({ displayName: 'Opening line', source: 'prompt' }))
+	assert.deepEqual(titleInfo(file), { text: 'Opening line', source: 'prompt' })
+	fs.writeFileSync(side, JSON.stringify({ displayName: 'Poe memory bot', source: 'user' }))
+	const later = new Date(Date.now() + 5000)
+	fs.utimesSync(side, later, later)
+	assert.deepEqual(titleInfo(file), { text: 'Poe memory bot', source: 'user' })
+	fs.writeFileSync(side, '{not json')
+	const latest = new Date(Date.now() + 10000)
+	fs.utimesSync(side, latest, latest)
+	assert.deepEqual(titleInfo(file), { text: '', source: '' })
+})
+
+test('an unchanged title file is not read again', () => {
+	resetQwenTranscripts()
+	const dir = tmp()
+	const file = path.join(dir, 'id.jsonl')
+	const side = path.join(dir, 'id.title.json')
+	fs.writeFileSync(side, JSON.stringify({ displayName: 'First', source: 'user' }))
+	const when = new Date(Date.now() - 60000)
+	fs.utimesSync(side, when, when)
+	assert.equal(titleInfo(file).text, 'First')
+	// Same modification time, different words: only a re-read could see them.
+	fs.writeFileSync(side, JSON.stringify({ displayName: 'Second', source: 'user' }))
+	fs.utimesSync(side, when, when)
+	assert.equal(titleInfo(file).text, 'First')
 })

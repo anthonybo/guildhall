@@ -15,8 +15,8 @@ import { firstSentence } from '../../data/describe.ts'
 import { hostOf, paneOf, type Seat } from '../../terminal/index.ts'
 import type { Poll, Rows } from '../types.ts'
 import { liveQwen, qwenHome, type QwenEntry } from './registry.ts'
-import { digestOf, emptyDigest, keepDigests, titleOf, transcriptOf, type QwenDigest } from './transcript.ts'
-import { homeName } from '../name.ts'
+import { chosenTitle, digestOf, emptyDigest, keepDigests, titleInfo, transcriptOf, workOf, type QwenDigest } from './transcript.ts'
+import { homeName, shortTitle } from '../name.ts'
 import { qwenWaiting } from './screen.ts'
 
 /** What can be known about one session on this poll. */
@@ -162,14 +162,19 @@ export function qwenRows({ now, tabs }: Poll, deps: Deps = {}): Rows {
 		const waiting = e.kind === 'tui' && scr.waiting(e.sessionId, seat, d.pending.size > 0, now)
 		const state = stateOf({ d, ...(seat?.status ? { status: seat.status } : {}), waiting, now, stale })
 		const base = path.basename(e.cwd) || 'qwen'
-		const said = (file && titleOf(file)) || e.name || ''
-		// Every Qwen session on the PC ran in the home folder: named for its chat instead (name.ts).
-		const proj = homeName(e.cwd, { title: firstSentence(said) }, base)
+		// The best name first: a title somebody (or the model) chose in Qwen Code, which the
+		// Qwen4 app shows too — it keeps no names of its own, it reads this same file. Else, for
+		// a session in the home folder, the subfolder its writes went to, then the opening line.
+		const t = file ? titleInfo(file) : { text: '', source: '' }
+		const chosen = chosenTitle(t)
+		const said = t.text || e.name || ''
+		const proj = homeName(e.cwd, { work: chosen ? shortTitle(chosen, 40) : workOf(d), title: firstSentence(said) }, base)
+		// `said` is the title file's text, so a chosen name is already in it.
 		const title = said || proj
 		return {
 			id: e.sessionId,
 			pid: e.pid,
-			name: proj,
+			name: chosen || proj,
 			proj,
 			cwd: e.cwd,
 			state,

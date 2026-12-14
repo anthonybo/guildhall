@@ -144,3 +144,56 @@ test("the Qwen4 app's Web Shell session is shown, says where it is, and its scre
 	const quiet = qwenRows({ now: NOW, snaps: [], tabs: new Map() }, { home: at, live: () => [entry('none', { kind: 'serve' })], screens: new Screens(async () => null) })
 	assert.equal(quiet.rows[0]!.doing, 'in the Qwen4 app')
 })
+
+/** A home-folder session's transcript (and title file, when given), for the naming tests. */
+function homeSession(id: string, title?: { displayName: string; source: string } | string, writes: string[] = []) {
+	const at = home()
+	const chats = path.join(at, 'projects', 'p', 'chats')
+	fs.mkdirSync(chats, { recursive: true })
+	const me = os.homedir()
+	const recs = [
+		{ type: 'user', provenance: 'real_user', timestamp: new Date(NOW - 2000).toISOString(), cwd: me, message: { parts: [{ text: 'Hello we started creating this project but it is slow' }] } },
+		...writes.map((w, i) => ({ type: 'assistant', timestamp: new Date(NOW - 1000).toISOString(), cwd: me, message: { parts: [{ functionCall: { id: 'w' + i, name: 'write_file', args: { file_path: path.join(me, w, 'main.py') } } }] } })),
+		...writes.map((_, i) => ({ type: 'tool_result', timestamp: new Date(NOW - 900).toISOString(), toolCallResult: { callId: 'w' + i, status: 'success' } })),
+	]
+	fs.writeFileSync(path.join(chats, id + '.jsonl'), recs.map((r) => JSON.stringify(r)).join('\n') + '\n')
+	if (title !== undefined) fs.writeFileSync(path.join(chats, id + '.title.json'), typeof title === 'string' ? title : JSON.stringify(title))
+	return qwenRows({ now: NOW, snaps: [], tabs: new Map() }, { home: at, live: () => [entry(id, { cwd: me })], screens: new Screens(async () => null) }).rows[0]!
+}
+
+test('a name chosen in Qwen Code (/rename) is what the row is called, before anything else', () => {
+	resetQwenTranscripts()
+	const r = homeSession('n1', { displayName: 'Poe memory bot', source: 'user' }, ['poe2-memory-bot'])
+	assert.deepEqual([r.name, r.proj, r.title], ['Poe memory bot', 'Poe memory bot', 'Poe memory bot'])
+})
+
+test('without a chosen name, a home-folder session is named for the folder its writes went to', () => {
+	resetQwenTranscripts()
+	const r = homeSession('n2', { displayName: 'Hello we started creating this project but it is slow', source: 'prompt' }, ['poe2-memory-bot', 'poe2-memory-bot'])
+	assert.deepEqual([r.name, r.proj], ['poe2-memory-bot', 'poe2-memory-bot'])
+	assert.match(r.title, /^Hello we started/, 'the opening line is still the long title')
+})
+
+test('with neither, it falls back to a short opening line', () => {
+	resetQwenTranscripts()
+	const r = homeSession('n3', { displayName: 'Hello we started creating this project but it is slow', source: 'prompt' })
+	assert.match(r.proj, /^Hello we started creating…$/)
+})
+
+test('a missing or unreadable title file falls back cleanly to the work folder', () => {
+	resetQwenTranscripts()
+	assert.equal(homeSession('n4', undefined, ['site']).proj, 'site')
+	resetQwenTranscripts()
+	assert.equal(homeSession('n5', '{broken', ['site']).proj, 'site')
+})
+
+test('a session in a project folder keeps the folder as its project, and a chosen name as its name', () => {
+	resetQwenTranscripts()
+	const at = home()
+	const chats = path.join(at, 'projects', 'p', 'chats')
+	fs.mkdirSync(chats, { recursive: true })
+	fs.writeFileSync(path.join(chats, 'n6.jsonl'), '')
+	fs.writeFileSync(path.join(chats, 'n6.title.json'), JSON.stringify({ displayName: 'Tidy the parser', source: 'manual' }))
+	const r = qwenRows({ now: NOW, snaps: [], tabs: new Map() }, { home: at, live: () => [entry('n6')], screens: new Screens(async () => null) }).rows[0]!
+	assert.deepEqual([r.proj, r.name], ['example', 'Tidy the parser'])
+})

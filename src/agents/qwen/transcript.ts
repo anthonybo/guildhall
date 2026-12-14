@@ -38,15 +38,45 @@ export type QwenDigest = {
 	lastTs: number
 	/** The last turn ended in an error (the model server down, say). */
 	failed: boolean
+	/** Files written or edited, counted by the subfolder of the session's folder they are in:
+	 *  what the session works on, for naming one that runs in the home folder (agents/name.ts). */
+	work: Map<string, number>
 }
 
-export const emptyDigest = (): QwenDigest => ({ turns: 0, text: '', pending: new Map(), open: new Set(), background: new Set(), ctxUsed: 0, lastTs: 0, failed: false })
+export const emptyDigest = (): QwenDigest => ({ turns: 0, text: '', pending: new Map(), open: new Set(), background: new Set(), ctxUsed: 0, lastTs: 0, failed: false, work: new Map() })
+
+/** Qwen Code's tools that write a file, by the names its transcripts record (0.29–0.30). */
+const WRITES = new Set(['write_file', 'edit', 'replace'])
+
+/**
+ * The first folder under `cwd` that `file` is in, or undefined when it is not under it or
+ * sits in it directly. Compared as text with either separator, because the paths are the
+ * machine's (Windows ones on Windows) and the tests run everywhere.
+ */
+export function subfolder(cwd: string, file: string): string | undefined {
+	const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+	const fold = (p: string) => (/^[a-z]:\//i.test(p) ? p.toLowerCase() : p)
+	const base = norm(cwd)
+	const f = norm(file)
+	if (!base || !fold(f).startsWith(fold(base) + '/')) return undefined
+	const rest = f.slice(base.length + 1).split('/')
+	return rest.length >= 2 && rest[0] && !rest[0].startsWith('.') ? rest[0] : undefined
+}
+
+/** Where most of a session's writes went, if anywhere. */
+export function workOf(d: QwenDigest): string | undefined {
+	let best: string | undefined
+	let most = 0
+	for (const [k, n] of d.work) if (n > most) ((best = k), (most = n))
+	return best
+}
 
 type Rec = {
 	type?: string
 	subtype?: string
 	timestamp?: string
 	provenance?: string
+	cwd?: string
 	message?: { role?: string; parts?: unknown[] }
 	toolCallResult?: { callId?: string; status?: string; resultDisplay?: unknown }
 	usageMetadata?: { promptTokenCount?: number }
@@ -65,6 +95,11 @@ export function fold(d: QwenDigest, r: Rec): void {
 		d.failed = false
 	} else if (r.type === 'assistant') {
 		for (const p of partsOf(r)) {
+			const fc = p.functionCall
+			if (fc && WRITES.has(String(fc.name)) && typeof fc.args?.file_path === 'string' && typeof r.cwd === 'string') {
+				const sub = subfolder(r.cwd, fc.args.file_path)
+				if (sub) d.work.set(sub, (d.work.get(sub) ?? 0) + 1)
+			}
 			if (p.functionCall?.id) d.pending.set(p.functionCall.id, String(p.functionCall.name ?? 'tool'))
 			else if (typeof p.text === 'string' && !p.thought && p.text.trim()) d.text = p.text.trim()
 		}
@@ -145,15 +180,45 @@ export function keepDigests(files: Set<string>) {
 	for (const k of cache.keys()) if (!files.has(k)) cache.delete(k)
 }
 
-/** The title Qwen Code gave the session, from the file beside its transcript. */
-export function titleOf(file: string): string {
+/**
+ * The title Qwen Code keeps beside the transcript, `<id>.title.json`, and where it came from.
+ *
+ * `source` is "prompt" when the title is only the conversation's opening line, cut short —
+ * what every session starts with. A name somebody chose (`/rename <name>`) or one the model
+ * picked (`/rename --auto`) carries another source ("user", "manual", "model", "auto" in
+ * Qwen Code 0.30's source), and is the best name a session has: the Qwen4 app shows this same
+ * file, so all three front ends then agree.
+ *
+ * Re-read only when the file's modification time moves: one stat per session per poll.
+ */
+export type Title = { text: string; source: string }
+const titles = new Map<string, { mtime: number; t: Title }>()
+
+export function titleInfo(file: string): Title {
+	const at = file.replace(/\.jsonl$/, '.title.json')
+	let mtime: number
 	try {
-		const t = JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, '.title.json'), 'utf8')) as { displayName?: unknown }
-		return typeof t.displayName === 'string' ? t.displayName.trim() : ''
+		mtime = fs.statSync(at).mtimeMs
 	} catch {
-		return ''
+		titles.delete(at)
+		return { text: '', source: '' }
 	}
+	const hit = titles.get(at)
+	if (hit && hit.mtime === mtime) return hit.t
+	let t: Title = { text: '', source: '' }
+	try {
+		const raw = JSON.parse(fs.readFileSync(at, 'utf8')) as { displayName?: unknown; source?: unknown }
+		t = { text: typeof raw.displayName === 'string' ? raw.displayName.trim() : '', source: typeof raw.source === 'string' ? raw.source : '' }
+	} catch {}
+	titles.set(at, { mtime, t })
+	return t
 }
+
+/** The title, whatever its source. */
+export const titleOf = (file: string): string => titleInfo(file).text
+
+/** A title somebody or the model chose, as opposed to the opening line standing in for one. */
+export const chosenTitle = (t: Title): string => (t.text && t.source && t.source !== 'prompt' ? t.text : '')
 
 /**
  * Where each session's transcript is. The project slug is Qwen Code's own and not worth
@@ -194,6 +259,7 @@ export function transcriptOf(home: string, id: string, now = Date.now()): string
 export function resetQwenTranscripts() {
 	cache.clear()
 	found.clear()
+	titles.clear()
 	lastWalk = -Infinity
 }
 
