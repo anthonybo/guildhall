@@ -24,7 +24,11 @@ test("making a project under a git hook never touches the hook's own repository"
 	// A pre-commit hook runs these tests with GIT_DIR set. Inherited, `git init` rewrote
 	// THAT repository's config (core.bare=true, core.worktree) instead of making a new one.
 	const other = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-hookrepo-'))
-	execFileSync('git', ['init', '-q', other])
+	// The fixture's own init must not inherit the hook's GIT_DIR either, or it does the very
+	// damage this test is about: from a worktree's hook it set core.bare=true in guildhall's
+	// shared .git/config (found in review, measured in a throwaway repo).
+	const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+	execFileSync('git', ['init', '-q', other], { env: clean })
 	const config = path.join(other, '.git', 'config')
 	const before = fs.readFileSync(config, 'utf8')
 	process.env.GIT_DIR = path.join(other, '.git')
