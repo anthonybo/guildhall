@@ -40,6 +40,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-19 | P1 | feature | open | Multi-computer support: the iPhone app (and the browser view) keep a list of computers, each with its own address and codes, and switch between them or show every computer's sessions together |
 | B-18 | P1 | bug | verify | On Windows a switch in the room (after setting the control password) takes a long time to go from off to on, and closing the room before it does loses the change |
 | B-17 | P1 | bug | verify | Sharing on the PC answered only the PC itself (host 127.0.0.1) and nothing said so; reaching it needed config.json edited by hand. Default to the user's Tailscale devices and show the address |
 | B-16 | P3 | bug | open | `guildhall --sessions` (one poll, then exit) shows herdr sessions with no terminal: it exits before herdr's first background refresh |
@@ -76,6 +77,11 @@ indented. Items without a note need no bullet.
   phone's API driving a Claude session in herdr (screen, send once, keys), and cmux unchanged on live data.
   Left: run the Windows CI job (needs a push; several POSIX-only tests are expected to fail there), try it on
   the owner's PC, move the Mac service onto the new code, and tap-free backlog driving on herdr (B-06).
+- **B-19 Multi-computer.** Each computer runs its own guildhall; the app holds one address, passcode and
+  control password, so reaching the PC from the phone means retyping all three in Settings and back again.
+  Wanted: a list of computers with their own codes, a switcher (or one combined session list), and
+  notifications from each. Mostly iPhone app work, plus a computer switcher in the browser view. Owner uses
+  the browser for the PC meanwhile.
 
 ## Done
 
