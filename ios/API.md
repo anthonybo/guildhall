@@ -456,6 +456,84 @@ a session whose terminal cannot be read.
   client sends one per press (`ios/Guildhall/Net/LookAPI.swift`), as the browser does
   (`web/look.ts`).
 
+## 9. Control grants — another computer asks, the owner approves (`src/grants.ts`, `src/serve/grants.ts`)
+
+Another computer (the owner's Mac, where an agent works) asks this machine for control
+**without** the control password; the owner approves it here with a duration. The grant is
+a token bound to the asking computer's address, kept in memory only (a server restart
+revokes every grant), and stored here only as its sha256.
+
+**The phone uses the four owner routes (9.3-9.6)**, all behind the full control gate of
+§0.3 exactly like `/api/look`: view sid (for `GET /api/grants`; the POSTs, like every
+action route, are dispatched before the view check) **and** `x-guildhall-control`. Same
+order, same lockout accounting. One addition: a request that carries `x-guildhall-grant`
+is refused `403 {"error":"a grant cannot manage grants; use the control password"}` — a
+grant can never list, approve, deny or revoke grants. The phone never sends that header.
+
+Durations are minutes and are **rounded down** to one of `15`, `60`, `480`; anything
+unusable is `60`.
+
+### 9.1 `POST /api/grant/request` — no credential (the asking computer)
+
+`{"label"?: string, "minutes"?: number}` → `200 {"id": "<32 hex>", "code": "4821", "minutes": 60}`.
+Only from loopback or the tailnet; `403 control is off`, `403 control is loopback or
+tailnet only`, `429 too many requests, wait a minute` (5/min per address), `429 too many
+requests waiting` (16 at once), `400 bad json`. A new request from the same address
+replaces its earlier pending one. `label` is cleaned to 40 letters/digits/simple
+punctuation and is a **claim** — show it as "says it is …"; `from` is the fact.
+
+Announced on this machine's screen, and — if notifications are set up — one ntfy
+notification: title `A computer asks to control this one`, message `<from> ("<label>") —
+code 4821`, priority 4, tag `key`, **`click: guildhall://grants`**. The app currently
+refuses any link but `guildhall://session/<id>`; it needs to accept `guildhall://grants`
+and open the approval screen (no id in the link: fetch 9.3).
+
+### 9.2 `GET /api/grant/request?id=<id>` — no credential (the asking computer)
+
+Answered only to the address that made the request; anyone else gets `404`.
+`{"state":"pending","code":"4821"}` · `{"state":"denied"}` · `{"state":"expired"}` ·
+`{"state":"approved","token":"<43 chars base64url>","expires":<ms epoch>}` — the token is
+returned **once**, then the request is gone (`404`). Requests wait 5 minutes.
+
+### 9.3 `GET /api/grants` — view + control (phone)
+
+```json
+{
+  "pending": [{ "id": "…", "from": "<tailnet ip>", "label": "mac-mini", "code": "4821", "minutes": 60, "ageMs": 12000 }],
+  "active":  [{ "id": "…", "from": "<tailnet ip>", "label": "mac-mini", "expires": 1797267465609 }]
+}
+```
+
+Never a token or a hash. `from` is the IP as this machine saw it (IPv4-mapped prefix
+removed). An `active` entry may be one approved but not yet collected by the requester.
+Poll it modestly (the browser: every 5 s while visible) and **stop on the first
+401/403/429** as in §0.3. Show the `code` large: the owner approves only if it matches what
+the asking computer printed.
+
+### 9.4 `POST /api/grant/approve` — control (phone)
+
+`{"id": "<pending id>", "minutes": 15|60|480}` → `200 {"ok":true,"expires":<ms epoch>}`.
+`minutes` omitted = what was asked for. `404 {"error":"no such request"}` (gone, expired,
+already answered); `429 {"error":"too many grants at once, revoke one"}` (16 active);
+`400 bad json`.
+
+### 9.5 `POST /api/grant/deny` — control (phone)
+
+`{"id": "<pending id>"}` → `200 {"ok":true}`; `404 {"error":"no such request"}`.
+
+### 9.6 `POST /api/grant/revoke` — control (phone)
+
+`{"id": "<active id>"}` → `200 {"ok":true}`; `404 {"error":"no such grant"}`. Takes effect on
+the grant's next request.
+
+### 9.7 Using a grant (the asking computer)
+
+Header `x-guildhall-grant: <token>` instead of both the view sid and
+`x-guildhall-control`, on every read and action route in §0.2 (not on 9.3-9.6). Valid only
+while unexpired, not revoked, and **from the address it was given to**. A bad, expired,
+revoked or replayed token counts as a wrong control password toward the lockout. What a
+grant does is announced on this machine's screen as `grant <label>` instead of `remote`.
+
 ---
 
 # Phases 2 and 3
