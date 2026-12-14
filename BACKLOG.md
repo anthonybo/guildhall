@@ -37,7 +37,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
-| B-14 | P2 | feature | needs design | Run guildhall on the owner's Windows machine (never built or tested there; control needs cmux, which is macOS only) |
+| B-14 | P2 | feature | partly | Run guildhall on the owner's Windows machine (never built or tested there; control needs cmux, which is macOS only) |
 | B-13 | P2 | feature | verify | Draw the pictures a session's screen shows on the iPhone, not only their file names |
 | B-12 | P2 | feature | needs design | A session started from the phone opens a new cmux tab even when a tab named for its project exists |
 | B-11 | P1 | bug | open | History view on the iPhone is broken (details pending from the owner) |
@@ -64,6 +64,11 @@ indented. Items without a note need no bullet.
   Showing the tab for 2 s made it 51x60 (measured 2026-12-05). Options: guildhall shows the tab for a moment
   after a backlog command from the phone (moves the Mac's screen), the plugin waits to open the pane until the
   tab is shown, or the phone fits a wide pane to its width.
+- **B-14 Windows via herdr.** Shipped on main (c07250a..6b10553): terminals behind `src/terminal/host.ts`
+  (cmux, herdr), a platform layer for Windows (`src/platform/`), a Windows CI job. Verified on the Mac: the
+  phone's API driving a Claude session in herdr (screen, send once, keys), and cmux unchanged on live data.
+  Left: run the Windows CI job (needs a push; several POSIX-only tests are expected to fail there), try it on
+  the owner's PC, move the Mac service onto the new code, and tap-free backlog driving on herdr (B-06).
 
 ## Done
 
