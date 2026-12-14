@@ -32,8 +32,9 @@ import { controlPassPath, controlReachable } from './controlauth.ts'
  *  these, never up: asking for 61 minutes gets an hour, not eight. */
 export const DURATIONS = [15, 60, 480] as const
 const DEFAULT_MINUTES = 60
-/** How long a request waits for the owner. Long enough to walk to the other computer. */
-const PENDING_MS = 5 * 60_000
+/** How long a request waits for the owner. Was 5 minutes, and two requests in a row lapsed
+ *  while the owner looked for them in the app, where they sat behind Settings (2026-12-14). */
+const PENDING_MS = 15 * 60_000
 /** At most this many requests a minute from one address — the screen and the phone are
  *  told about every one, and a tailnet peer must not be able to spam either. */
 const PER_MINUTE = 5

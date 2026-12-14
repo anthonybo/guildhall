@@ -79,11 +79,11 @@ test('denied and expired requests say so', () => {
 	assert.deepEqual(pollGrant(MAC, a.request.id, T0), { state: 'denied' })
 	const b = requestGrant(MAC, {}, T0)
 	assert.ok(b.ok)
-	assert.deepEqual(pollGrant(MAC, b.request.id, T0 + 5 * 60_000 + 1), { state: 'expired' })
+	assert.deepEqual(pollGrant(MAC, b.request.id, T0 + 15 * 60_000 + 1), { state: 'expired' })
 	// and an expired request cannot be approved after the fact
 	const c = requestGrant(MAC, {}, T0)
 	assert.ok(c.ok)
-	assert.equal(approveGrant(c.request.id, 60, T0 + 5 * 60_000 + 1).ok, false)
+	assert.equal(approveGrant(c.request.id, 60, T0 + 15 * 60_000 + 1).ok, false)
 })
 
 test('only loopback and the tailnet may ask', () => {
@@ -146,7 +146,7 @@ test('nothing is held after it has run out', () => {
 	assert.ok(r.ok)
 	approveGrant(r.request.id, 15, T0) // approved and never collected
 	assert.ok(heldCounts().pending > 0 && heldCounts().grants === 2 && heldCounts().asked > 0)
-	listGrants(T0 + 16 * 60_000)
+	listGrants(T0 + 17 * 60_000) // past the 15-minute wait and its 1-minute linger
 	assert.deepEqual(heldCounts(), { pending: 0, grants: 0, asked: 0 })
 })
 

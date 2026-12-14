@@ -23,7 +23,7 @@ import { writePrivate } from '../privatefile.ts'
 
 const DEFAULT_PORT = 4319
 const POLL_MS = 2000
-const WAIT_MS = 5 * 60_000
+const WAIT_MS = 15 * 60_000 // as long as the target keeps the request (src/grants.ts PENDING_MS)
 
 type Stored = { host: string; token: string; expires: number }
 
@@ -91,7 +91,7 @@ async function granted(t: Target, p: string, init: RequestInit = {}) {
  *
  * The target notifies only if IT has notify settings, and the computer being asked is
  * usually one that does not (a PC the phone has never been pointed at), so a request there
- * buzzed nobody and sat unseen for its five minutes. The asking computer is the one the
+ * buzzed nobody and sat unseen for its fifteen minutes. The asking computer is the one the
  * owner set up — the Mac whose ntfy server the phone already listens to — so it says so too.
  *
  * SECURITY: this is only a pointer. The code in it is what the target told US, and the app
@@ -140,7 +140,7 @@ async function request(t: Target, minutes: string | undefined) {
 		console.log(`approved until ${hhmm(a.expires)}`)
 		return
 	}
-	throw new Error('nobody approved it within five minutes')
+	throw new Error('nobody approved it within fifteen minutes')
 }
 
 async function status(t: Target) {

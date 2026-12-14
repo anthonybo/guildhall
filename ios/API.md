@@ -525,7 +525,7 @@ shown for approval comes from that list.
 Answered only to the address that made the request; anyone else gets `404`.
 `{"state":"pending","code":"4821"}` · `{"state":"denied"}` · `{"state":"expired"}` ·
 `{"state":"approved","token":"<43 chars base64url>","expires":<ms epoch>}` — the token is
-returned **once**, then the request is gone (`404`). Requests wait 5 minutes.
+returned **once**, then the request is gone (`404`). Requests wait 15 minutes.
 
 ### 9.3 `GET /api/grants` — view + control (phone)
 
