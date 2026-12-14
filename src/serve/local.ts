@@ -23,14 +23,40 @@
  * checks back every `RETRY` and takes over once the socket is gone or dead (a crash leaves
  * the file behind, and a connect to it is refused). The bar falls back to `--sessions`
  * whenever nobody answers, so a gap costs one slow poll, not a blank icon.
+ *
+ * ON WINDOWS IT IS A NAMED PIPE THAT SAYS NOTHING. There are no unix socket files there, so
+ * the first Windows run could never bind, `answeringLocally()` was never true, and no
+ * notification was ever posted (notify.ts elects its sender with it). A pipe is the Windows
+ * equivalent, and it makes the election simpler: libuv creates the first instance with
+ * FILE_FLAG_FIRST_PIPE_INSTANCE, so a second guildhall's listen fails outright, and the
+ * pipe vanishes with the process that holds it, so there is no stale file and nothing can
+ * be renamed over it.
+ *
+ * But a pipe cannot be made private from Node. Its default security descriptor grants READ
+ * to Everyone and the anonymous account (CreateNamedPipe docs, lpSecurityAttributes = NULL),
+ * and Node has no way to pass a narrower one. There is also no menu bar on Windows to read
+ * it. So the pipe answers with an empty body: it is the election and nothing else, and
+ * another account on the machine that connects learns only that guildhall is running. A
+ * Windows client for the snapshot would first need a pipe with a DACL Node cannot create.
  */
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { configPath } from '../config.ts'
 
-/** Resolved per call, beside config.json, so tests redirect it with GUILDHALL_CONFIG_DIR. */
-export const socketPath = () => path.join(path.dirname(configPath()), 'room.sock')
+const WIN = process.platform === 'win32'
+
+/**
+ * Resolved per call, beside config.json, so tests redirect it with GUILDHALL_CONFIG_DIR.
+ * On Windows, a pipe named for that directory: the directory is under the user's profile,
+ * so two accounts never share a name, and a test's temp directory never meets the real one.
+ */
+export const socketPath = () => {
+	const dir = path.dirname(configPath())
+	if (!WIN) return path.join(dir, 'room.sock')
+	return `\\\\.\\pipe\\guildhall-room-${createHash('sha256').update(dir.toLowerCase()).digest('hex').slice(0, 16)}`
+}
 
 /** How often a guildhall that is not answering checks whether it should be. A stat and,
  *  at most, one connect — nothing worth measuring. */
@@ -47,6 +73,8 @@ let retry: NodeJS.Timeout | null = null
 let ino = 0
 
 const ours = (file: string) => {
+	// A pipe cannot be replaced while its first instance is held, so holding it is owning it.
+	if (WIN) return server !== null
 	try {
 		return ino !== 0 && fs.statSync(file).ino === ino
 	} catch {
@@ -75,6 +103,7 @@ function answering(file: string): Promise<boolean> {
  */
 async function claim(payload: () => string, file: string): Promise<boolean> {
 	if (server) return true
+	if (WIN) return claimPipe(file)
 	if (fs.existsSync(file) && (await answering(file))) return false
 	// In the same directory, so the rename stays on one filesystem, and SHORTER than
 	// `room.sock`: a unix socket path is capped at 104 bytes, and `room.sock.<pid>` made a
@@ -114,6 +143,27 @@ async function claim(payload: () => string, file: string): Promise<boolean> {
 		ino = 0
 		return false
 	}
+	server = s
+	return true
+}
+
+/**
+ * The Windows claim: listen on the pipe, and if another guildhall holds it the listen fails
+ * (EADDRINUSE) and this one defers until the retry. Empty answers — see the header.
+ */
+async function claimPipe(pipe: string): Promise<boolean> {
+	const s = net.createServer((c) => {
+		c.on('error', () => {})
+		c.end()
+	})
+	const ok = await new Promise<boolean>((done) => {
+		s.once('error', () => done(false))
+		s.listen(pipe, () => done(true))
+	})
+	if (!ok) return false
+	s.on('error', () => {
+		if (server === s) abandon()
+	})
 	server = s
 	return true
 }
@@ -165,8 +215,9 @@ export function answerLocally(payload: () => string, file = socketPath(), every 
 	retry.unref()
 	// Synchronous, because 'exit' handlers cannot wait: remove the file only if it is
 	// ours, or a second guildhall would delete the first one's socket on its way out.
+	// A pipe leaves nothing behind to remove.
 	process.on('exit', () => {
-		if (ours(file)) try { fs.unlinkSync(file) } catch {}
+		if (!WIN && ours(file)) try { fs.unlinkSync(file) } catch {}
 	})
 }
 
@@ -180,5 +231,5 @@ export async function stopAnswering(file = socketPath()) {
 	ino = 0
 	if (!s) return
 	await new Promise<void>((done) => s.close(() => done()))
-	if (mine) try { fs.unlinkSync(file) } catch {}
+	if (mine && !WIN) try { fs.unlinkSync(file) } catch {}
 }
