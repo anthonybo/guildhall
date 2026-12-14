@@ -18,6 +18,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-11 | pending@1fb75b4 | In the app: the computer menu on the home screen lists your Mac; Add computer… the PC (http://desktop-b8dbmqb:4319 + its codes). Your Mac's settings were carried over untouched. Switching shows the PC's sessions | B-19 |
 | V-10 | pending@34930af | PC: git pull, npm install, restart guildhall. When I request control from the Mac, a phone notification with a code arrives; tapping it opens Control requests in the app (after the app is reinstalled), the code matches, Approve works, and Revoke cuts it off | B-20 |
 | V-09 | pending@8389654 | On the PC: run node dist/main.mjs --set-control-password, type it, press Enter: it says ok straight away. Then --set-control on, and typing from the browser here works | B-18 |
 | V-08 | pending@fb374d4 | On the PC: git pull, npm install, restart guildhall. The --headless second line says 'reachable by your Tailscale devices: http://<pc-name>:4319', and that address opens from this Mac with no config.json edit | B-17 |
@@ -41,8 +42,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
-| B-20 | P1 | feature | verify | Time-limited control grants: another computer requests access, the owner approves it on the target (browser, screen, or the iPhone app from the notification) with a matching code and a duration, and gets a key bound to that machine that expires |
-| B-19 | P1 | feature | open | Multi-computer support: the iPhone app (and the browser view) keep a list of computers, each with its own address and codes, and switch between them or show every computer's sessions together |
+| B-20 | P1 | feature | partly | Time-limited control grants: another computer requests access, the owner approves it on the target (browser, screen, or the iPhone app from the notification) with a matching code and a duration, and gets a key bound to that machine that expires |
+| B-19 | P1 | feature | verify | Multi-computer support: the iPhone app (and the browser view) keep a list of computers, each with its own address and codes, and switch between them or show every computer's sessions together |
 | B-18 | P1 | bug | verify | On Windows a switch in the room (after setting the control password) takes a long time to go from off to on, and closing the room before it does loses the change |
 | B-17 | P1 | bug | verify | Sharing on the PC answered only the PC itself (host 127.0.0.1) and nothing said so; reaching it needed config.json edited by hand. Default to the user's Tailscale devices and show the address |
 | B-16 | P3 | bug | open | `guildhall --sessions` (one poll, then exit) shows herdr sessions with no terminal: it exits before herdr's first background refresh |
