@@ -214,9 +214,9 @@ test('a session with no agent record still gets its tab, by terminal device', as
 	// was exact but in-memory, and the watcher restarts the server on every edit.
 	//
 	// A tty belongs to exactly one terminal, so there is nothing left to guess.
-	const { tabForTty } = await import('./data/cmux.ts')
-	assert.equal(tabForTty(''), undefined, 'no tty is not a match')
-	assert.equal(tabForTty('??'), undefined, 'a process with no controlling terminal has no tab')
+	const { seatOfTty } = await import('./terminal/index.ts')
+	assert.equal(seatOfTty(''), undefined, 'no tty is not a match')
+	assert.equal(seatOfTty('??'), undefined, 'a process with no controlling terminal has no tab')
 
 	// A row that already has a workspace is never re-pointed by this.
 	const rows: Session[] = [{ ...blank, id: 'a', proj: 'x', cwd: '/x', pid: 1, tab: 3, workspace: 'REAL' }]

@@ -33,7 +33,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CMUX } from './data/cmux-bin.ts'
+import { CMUX } from './bin.ts'
 
 /** Resolved per call so tests can redirect it, as auth.ts and config.ts do. */
 const dir = () => process.env.GUILDHALL_CONFIG_DIR || path.join(os.homedir(), '.config', 'guildhall')
@@ -162,8 +162,8 @@ function verdict(out: string): Reach {
 /**
  * Run a cmux command with whatever authorization this process has.
  *
- * Here rather than in control.ts so there is one place that decides how cmux is
- * authorized. control.ts spawns cmux from several call sites and each one adding its own
+ * Here rather than in rpc.ts so there is one place that decides how cmux is
+ * authorized. This folder spawns cmux from several call sites and each one adding its own
  * env is the shape of bug this codebase keeps finding — see the note on `Desk` in
  * screens.ts for the version of it that shipped.
  */

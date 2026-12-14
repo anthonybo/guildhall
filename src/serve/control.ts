@@ -34,14 +34,14 @@ import { claim, finish, release } from '../once.ts'
 import { controlAttempt, controlLockedFor, controlReachable } from '../controlauth.ts'
 import { MAX_ASK, ask } from '../ask.ts'
 import { MAX_UPLOAD, readBytes, saveUpload } from '../upload.ts'
-import { type Result, askCodex, click, newSessionId, press as pressKey, spawn, startIn, trustNew, typable } from '../control.ts'
+import { type Result, askCodex, newSessionId, press as pressKey, spawn, startIn, trustNew, typable } from '../control.ts'
 import { paneToStartIn, resumableSeat } from '../data/closed.ts'
 import { rerollLook } from '../data/looks.ts'
 import { liveSessions } from '../data/registry.ts'
 import { startingSessions } from '../data/starting.ts'
 import { createProject } from '../data/projects.ts'
-import { fitOff, fitOn } from '../fit.ts'
-import { type Call, MIME, cmuxRefusal, readBody, send } from './http.ts'
+import { hostOf, paneOf } from '../terminal/index.ts'
+import { type Call, MIME, hostRefusal, readBody, send } from './http.ts'
 
 /**
  * Typing into a session's real terminal.
@@ -140,11 +140,12 @@ export async function sendRoute(c: Call) {
 	// on a scratch Codex pane: 60 to 8,000 characters each arrived once and was
 	// answered. `codex queue` stays for a Codex session with no pane to type into.
 	const queued = target.agent === 'codex' && !target.workspace
-	if (!queued && (await cmuxRefusal(res))) return
-	if (!queued && !target.workspace) {
+	if (!queued && (await hostRefusal(res, target.host))) return
+	const pane = paneOf(target)
+	if (!queued && !pane) {
 		return refuse(404, '{"error":"no such session, or it is not in a cmux tab"}')
 	}
-	const out = queued ? await askCodex(target.id, String(body.text ?? '')) : await ask({ workspace: target.workspace!, surface: target.surface }, String(body.text ?? ''))
+	const out = queued || !pane ? await askCodex(target.id, String(body.text ?? '')) : await ask(pane, String(body.text ?? ''))
 	// Every send is announced on the machine's own screen. A remote caller
 	// must not be able to act here invisibly.
 	opts.onSend?.(target.proj, String(body.text ?? '').slice(0, 200), out.ok)
@@ -177,7 +178,7 @@ export async function spawnRoute(c: Call) {
 	const { req, res, addr, opts } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await cmuxRefusal(res)) return
+	if (await hostRefusal(res)) return
 	const waitCtl = controlLockedFor(addr)
 	if (waitCtl > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitCtl / 1000)}s"}`)
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
@@ -215,7 +216,7 @@ export async function spawnRoute(c: Call) {
 	// a new tab, as before. Never for a folder this request just made — it has no tab — and
 	// never for one that cannot be typed safely, which `spawn` handles without typing.
 	const seat = !typable(dir) ? undefined : resume ? resumableSeat(resume) : created ? undefined : paneToStartIn(dir)
-	const typed = seat?.surface ? await startIn({ workspace: seat.workspace, surface: seat.surface }, dir, resume ?? newSessionId(), !!resume) : null
+	const typed = seat?.surface ? await startIn({ host: seat.host, workspace: seat.workspace, surface: seat.surface }, dir, resume ?? newSessionId(), !!resume) : null
 	// Answered with the tab's workspace, as a spawn is: that is what the browser waits for.
 	// Nothing typed — the pane was not there any more — is a new tab, as if none had been
 	// found. Typed and failed is an error: the keys may have landed, so do not start a second.
@@ -224,6 +225,7 @@ export async function spawnRoute(c: Call) {
 	if (out.ok && resume) reopening.set(resume, Date.now())
 	// Not awaited: the trust prompt arrives half a minute later, long after this
 	// reply. Only for a folder this request just made — see trustNew.
+	// The new tab is in the first host (`spawn`), so the bare id is routed there.
 	if (out.ok && created) void trustNew(out.text)
 	// Announced on the machine's own screen like a send. Starting a session
 	// remotely is possible; doing it unseen is not.
@@ -269,7 +271,7 @@ export async function uploadRoute(c: Call) {
 }
 
 /**
- * A tap on one of the OTHER panes of a session's tab — see `click` in control.ts.
+ * A tap on one of the OTHER panes of a session's tab — see `click` in terminal/cmux/index.ts.
  *
  * The guards of /api/key, and two more. The pane must be one cmux lists in this
  * tab, never an id taken on trust; and it must not be the session's own pane. The
@@ -280,7 +282,7 @@ export async function clickRoute(c: Call) {
 	const { req, res, addr, opts, sessions } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await cmuxRefusal(res)) return
+	if (await hostRefusal(res)) return
 	const waitClick = controlLockedFor(addr)
 	if (waitClick > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitClick / 1000)}s"}`)
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
@@ -291,10 +293,15 @@ export async function clickRoute(c: Call) {
 		return send(res, 400, MIME['.json'], '{"error":"bad json"}')
 	}
 	const target = sessions().find((s) => s.id === body.id)
-	if (!target?.workspace) return send(res, 404, MIME['.json'], '{"error":"no such session, or it is not in a cmux tab"}')
+	const own = target && paneOf(target)
+	const host = own && hostOf(own.host)
+	if (!target || !own || !host) return send(res, 404, MIME['.json'], '{"error":"no such session, or it is not in a cmux tab"}')
 	const pane = target.panes?.find((p) => p.surface === body.pane && p.surface !== target.surface)
 	if (!pane) return send(res, 404, MIME['.json'], '{"error":"no such pane beside this session"}')
-	const out = await click({ workspace: target.workspace, surface: pane.surface }, Number(body.row), Number(body.col))
+	// Said plainly rather than faked: a terminal that cannot take a click is not sent one.
+	if (!host.click) return send(res, 400, MIME['.json'], JSON.stringify({ error: `${host.name} cannot pass a click to a pane` }))
+	if (await hostRefusal(res, own.host)) return
+	const out = await host.click({ ...own, surface: pane.surface }, Number(body.row), Number(body.col))
 	opts.onSend?.(target.proj, `clicked in ${pane.title.slice(0, 20)}`, out.ok)
 	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true } : { error: out.error }))
 }
@@ -309,7 +316,7 @@ export async function clickRoute(c: Call) {
  */
 /**
  * "Fit to window" from a desktop browser: hold the session's terminal at the panel's
- * size while it is viewed, or let it go — see fit.ts for what it costs and how it is
+ * size while it is viewed, or let it go — see terminal/cmux/fit.ts for what it costs and how it is
  * always let go of.
  *
  * The guards of /api/key: it changes how a session is drawn everywhere, the Mac's own
@@ -319,7 +326,7 @@ export async function fitRoute(c: Call) {
 	const { req, res, addr, opts, sessions } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await cmuxRefusal(res)) return
+	if (await hostRefusal(res)) return
 	const waitFit = controlLockedFor(addr)
 	if (waitFit > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitFit / 1000)}s"}`)
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
@@ -330,9 +337,15 @@ export async function fitRoute(c: Call) {
 		return send(res, 400, MIME['.json'], '{"error":"bad json"}')
 	}
 	const target = sessions().find((s) => s.id === body.id)
+	const own = target && paneOf(target)
+	const host = own && hostOf(own.host)
 	// The pane itself, never the tab: a tab-only address is whichever pane is focused.
-	if (!target?.workspace || !target.surface) return send(res, 404, MIME['.json'], '{"error":"no such session, or not one pane of a cmux tab"}')
-	const out = body.on ? await fitOn({ workspace: target.workspace, surface: target.surface }, Number(body.cols), Number(body.rows)) : await fitOff(target.surface)
+	if (!own || !host || !own.surface) return send(res, 404, MIME['.json'], '{"error":"no such session, or not one pane of a cmux tab"}')
+	// Said plainly rather than faked: a host with no shared sizing has nothing to hold.
+	if (!host.fit) return send(res, 400, MIME['.json'], JSON.stringify({ error: `${host.name} cannot fit a pane to this window` }))
+	if (await hostRefusal(res, own.host)) return
+	// The client is who asked — the address the throttle already keys on.
+	const out = body.on ? await host.fit.on(own, addr, Number(body.cols), Number(body.rows)) : await host.fit.off(own, addr)
 	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true } : { error: out.error }))
 }
 
@@ -340,7 +353,7 @@ export async function keyRoute(c: Call) {
 	const { req, res, addr, opts, sessions } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await cmuxRefusal(res)) return
+	if (await hostRefusal(res)) return
 	const waitKey = controlLockedFor(addr)
 	if (waitKey > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitKey / 1000)}s"}`)
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
@@ -351,8 +364,10 @@ export async function keyRoute(c: Call) {
 		return send(res, 400, MIME['.json'], '{"error":"bad json"}')
 	}
 	const target = sessions().find((s) => s.id === body.id)
-	if (!target?.workspace) return send(res, 404, MIME['.json'], '{"error":"no such session, or it is not in a cmux tab"}')
-	const out = await pressKey({ workspace: target.workspace, surface: target.surface }, String(body.key ?? ''))
+	const own = target && paneOf(target)
+	if (!target || !own) return send(res, 404, MIME['.json'], '{"error":"no such session, or it is not in a cmux tab"}')
+	if (await hostRefusal(res, own.host)) return
+	const out = await pressKey(own, String(body.key ?? ''))
 	// Announced like a send. A key that answers a prompt is a decision, and a
 	// decision made from away must still be visible to whoever is here.
 	opts.onSend?.(target.proj, `pressed ${String(body.key ?? '').slice(0, 12)}`, out.ok)

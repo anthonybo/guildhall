@@ -355,7 +355,7 @@ export function onKey(b: Buffer) {
 	}
 	else if (k === '\r' || k === '\n') {
 		const s = sessions.find((x) => x.id === selectedId)
-		if (s?.tab) jump(s.tab)
+		if (s?.tab) jump(s.tab, s.host)
 	} else if (k === '\t') {
 		setMode(mode === 'split' ? 'town' : mode === 'town' ? 'table' : mode === 'table' ? 'screens' : 'split')
 		resetPrev()

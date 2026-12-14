@@ -10,15 +10,14 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import zlib from 'node:zlib'
 import { controlAttempt, controlLockedFor, controlReachable } from '../controlauth.ts'
-import { readGrid } from '../control.ts'
+import { hostOf, paneOf } from '../terminal/index.ts'
 import { historyAfter, historyPage, imageAt } from '../data/history.ts'
 import { yourMessages } from '../data/mine.ts'
 import { shownImage } from '../data/shown.ts'
 import { commands } from '../data/commands.ts'
 import { closedSessions } from '../data/closed.ts'
 import { spawnable } from '../data/projects.ts'
-import { sizeOffScreen } from '../reveal.ts'
-import { type Call, MIME, cmuxRefusal, send } from './http.ts'
+import { type Call, MIME, hostRefusal, send } from './http.ts'
 
 /**
  * What a session's terminal is showing right now.
@@ -32,12 +31,16 @@ export async function screenRoute(c: Call) {
 	const { req, res, url, addr, opts, sessions } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await cmuxRefusal(res)) return
+	if (await hostRefusal(res)) return
 	const waitCtl = controlLockedFor(addr)
 	if (waitCtl > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitCtl / 1000)}s"}`)
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	const target = sessions().find((s) => s.id === url.searchParams.get('id'))
-	if (!target?.workspace) return send(res, 404, MIME['.json'], '{"error":"no such session, or it is not in a cmux tab"}')
+	const own = target && paneOf(target)
+	const host = own && hostOf(own.host)
+	if (!target || !own || !host) return send(res, 404, MIME['.json'], '{"error":"no such session, or it is not in a cmux tab"}')
+	// The check above passes if ANY host can be driven; this one is the session's own.
+	if (await hostRefusal(res, own.host)) return
 	// The styled grid, not flattened text: a TUI is colour and position, and
 	// plain text throws both away. cmux hands back JSON already, so this is
 	// passed through rather than re-encoded.
@@ -48,10 +51,10 @@ export async function screenRoute(c: Call) {
 	const other = asked ? target.panes?.find((p) => p.surface === asked) : undefined
 	if (asked && !other) return send(res, 404, MIME['.json'], '{"error":"no such pane in this tab"}')
 	// A pane opened while its tab was off screen has cmux's default size until the tab is
-	// drawn (src/reveal.ts). Not waited for: this read answers with what is there now, and
-	// the next poll gets the real size.
-	if (other) void sizeOffScreen(target.workspace, other.surface)
-	const out = await readGrid({ workspace: target.workspace, surface: other?.surface ?? target.surface })
+	// drawn (terminal/cmux/reveal.ts). Not waited for: this read answers with what is there
+	// now, and the next poll gets the real size. A host that needs no such thing has none.
+	if (other) void host.reveal?.({ ...own, surface: other.surface })
+	const out = await host.grid({ ...own, surface: other?.surface ?? target.surface })
 	if (!out.ok) return send(res, 400, MIME['.json'], JSON.stringify({ error: out.error }))
 	// Do not send a screen that has not changed.
 	//
@@ -205,7 +208,7 @@ export async function projectsRoute(c: Call) {
 	const { req, res, addr, opts } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await cmuxRefusal(res)) return
+	if (await hostRefusal(res)) return
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	return send(res, 200, MIME['.json'], JSON.stringify({ projects: spawnable() }))
 }
@@ -222,7 +225,7 @@ export async function closedRoute(c: Call) {
 	const { req, res, addr, opts } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await cmuxRefusal(res)) return
+	if (await hostRefusal(res)) return
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	return send(res, 200, MIME['.json'], JSON.stringify({ closed: closedSessions() }))
 }

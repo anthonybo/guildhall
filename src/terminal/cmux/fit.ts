@@ -27,7 +27,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { type Pane, type Result, rpcAt } from './control.ts'
+import { type Pane, type Result, rpcAt } from './rpc.ts'
 
 /** Three missed check-ins: the browser asks every 10s. */
 export const STALE_MS = 30_000

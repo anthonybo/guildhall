@@ -13,7 +13,7 @@
  * tab already on screen, which is drawn and right.
  */
 import { execFile } from 'node:child_process'
-import { run } from './control.ts'
+import { run } from './rpc.ts'
 
 const UUID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i
 /** Untouched this long, the Mac is not being looked at. */

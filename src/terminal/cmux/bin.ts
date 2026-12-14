@@ -1,8 +1,8 @@
 /**
  * Where the cmux binary is, if this machine has one.
  *
- * Its own file because two callers need it now — main.ts to jump to a tab, and
- * control.ts to read and drive one — and a copy in each would be a copy that
+ * Its own file because two callers need it — tabs.ts to jump to a tab, and reach.ts
+ * to run every other cmux command — and a copy in each would be a copy that
  * eventually disagrees about which binary is being run.
  *
  * Everything cmux offers is optional. Without it the room still shows every

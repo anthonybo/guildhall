@@ -12,12 +12,13 @@
  *   state       whose turn it is
  *   score       how much work has been done, and what rank that earns
  *   describe    turning a tool call into words
- *   cmux        which tab to jump to
+ *
+ * and which tab to jump to comes from the terminal hosts, under `terminal/`.
  */
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { stableLooks } from './data/looks.ts'
-import { cmuxMap, seatFields, tabForTty } from './data/cmux.ts'
+import { type Snapshots, placeOf, seatFields, seatsOf, snapshots } from './terminal/index.ts'
 import { KIND, doingText, firstSentence, shortText } from './data/describe.ts'
 import { digest } from './data/digest.ts'
 import { liveSessions } from './data/registry.ts'
@@ -100,7 +101,9 @@ function contextUsed(d: Digest) {
  */
 export function collect(codex = false): Session[] {
 	const idx = transcriptIndex()
-	const tabs = cmuxMap()
+	// One snapshot per host per poll, shared by every lookup below.
+	const snaps = snapshots()
+	const tabs = seatsOf(snaps)
 	const now = Date.now()
 	const registry = liveSessions()
 	// held names belong to live sessions only, or the map grows for the life of a
@@ -173,7 +176,7 @@ export function collect(codex = false): Session[] {
 	// its background jobs by tty — so Codex sessions do not go through them. They do
 	// go through `disambiguate`, because two sessions called `guildhall` need telling
 	// apart whichever harness they came from.
-	const folded = [...pairByTty(fold(out, registry)), ...waitingToStart(registry, idx)]
+	const folded = [...pairByTty(fold(out, registry), snaps), ...waitingToStart(registry, idx, snaps)]
 	// Each lead gets the team it spawned. Before the returns below, for the same reason
 	// the ledger save is: the early one is the ordinary room.
 	const teams = teamsByLead(now)
@@ -219,12 +222,12 @@ export function collect(codex = false): Session[] {
  * Not given a character look: these rows last minutes, and dealing one a look slot would
  * have the real session that replaces it start out in a different one.
  */
-function waitingToStart(registry: Registry[], idx: Map<string, string>): Session[] {
+function waitingToStart(registry: Registry[], idx: Map<string, string>, snaps: Snapshots): Session[] {
 	const known = new Set(registry.map((r) => r.sessionId))
 	const rows: Session[] = []
 	for (const s of startingSessions()) {
 		if (known.has(s.id)) continue
-		const at = tabForTty(s.tty)
+		const at = placeOf(s.pid, () => s.tty, snaps)
 		if (!at) continue
 		const file = idx.get(s.id)
 		const d: Digest = file ? digest(file) : {}
@@ -297,6 +300,7 @@ export function fold(list: Session[], registry: Registry[]): Session[] {
 		const job = bySession.get(target)
 		if (!parked || !job) continue
 		if (job.tab === undefined) {
+			job.host = parked.host
 			job.tab = parked.tab
 			job.workspace = parked.workspace
 			job.unread = parked.unread
@@ -339,12 +343,15 @@ export function fold(list: Session[], registry: Registry[]): Session[] {
  * spawn time was exact but lived in memory, and the dev watcher restarts the
  * server on every source change, so the claim was usually gone before the session
  * appeared.
+ *
+ * A host that sees the processes in its panes (`Snapshot.byPid`) is asked by pid first,
+ * which costs no `ps`; cmux does not, so for it this is the tty lookup it always was.
  */
-export function pairByTty(list: Session[]): Session[] {
+export function pairByTty(list: Session[], snaps: Snapshots = snapshots()): Session[] {
 	const orphans = list.filter((s) => !s.workspace)
 	if (!orphans.length) return list
 	for (const s of orphans) {
-		const at = tabForTty(ttyOf(s.pid))
+		const at = placeOf(s.pid, () => ttyOf(s.pid), snaps)
 		if (!at) continue
 		Object.assign(s, seatFields(at))
 	}

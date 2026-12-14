@@ -9,7 +9,8 @@ import path from 'node:path'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-cmux-'))
 const state = path.join(dir, 'session.json')
 process.env.GUILDHALL_CMUX_STATE = state
-const { cmuxMap, heldForTest, seatFields, tabForTty, unclaimed } = await import('./cmux.ts')
+const { cmuxMap, heldForTest, snapshot, tabForTty, unclaimed } = await import('./state.ts')
+const { seatFields } = await import('../index.ts')
 
 const panel = (terminal: unknown) => ({ terminal })
 const write = (workspaces: unknown[]) => fs.writeFileSync(state, JSON.stringify({ windows: [{ tabManager: { workspaces } }] }))
@@ -22,7 +23,7 @@ const detached = (id: string) => panel({ resumeBinding: { kind: 'claude', checkp
 
 test('a panel cmux still calls attached maps to its workspace', () => {
 	write([{ workspaceId: 'W1', panels: [attached('s1')] }])
-	assert.deepEqual(cmuxMap().get('s1'), { tab: 1, workspace: 'W1', unread: false, panes: [] })
+	assert.deepEqual(cmuxMap().get('s1'), { host: 'cmux', tab: 1, workspace: 'W1', unread: false, panes: [] })
 })
 
 test('a detached panel still maps — the tab is there and the session is alive', () => {
@@ -30,7 +31,7 @@ test('a detached panel still maps — the tab is there and the session is alive'
 	// `wasAgentRunning` goes false, which happened to a live `claude --resume`
 	// sitting in a visible tab; reading `agent` alone lost the terminal button.
 	write([{ workspaceId: 'W1', panels: [detached('s1')] }])
-	assert.deepEqual(cmuxMap().get('s1'), { tab: 1, workspace: 'W1', unread: false, panes: [] })
+	assert.deepEqual(cmuxMap().get('s1'), { host: 'cmux', tab: 1, workspace: 'W1', unread: false, panes: [] })
 })
 
 test('tab is the 1-based position, and unread comes from the workspace', () => {
@@ -38,7 +39,7 @@ test('tab is the 1-based position, and unread comes from the workspace', () => {
 		{ workspaceId: 'W1', panels: [] },
 		{ workspaceId: 'W2', panels: [detached('s2')], hasUnreadIndicator: true },
 	])
-	assert.deepEqual(cmuxMap().get('s2'), { tab: 2, workspace: 'W2', unread: true, panes: [] })
+	assert.deepEqual(cmuxMap().get('s2'), { host: 'cmux', tab: 2, workspace: 'W2', unread: true, panes: [] })
 })
 
 test('every agent-bearing panel of a split workspace maps to it', () => {
@@ -124,4 +125,32 @@ test('reading the state on every poll holds one read, not every read ever made',
 	cmuxMap()
 	assert.deepEqual(heldForTest(), { free: 1, ttys: 0 })
 	assert.equal(tabForTty('TEST-ONLY-tty'), undefined)
+})
+
+test('a snapshot offers every pane with a tty as a shell, and is not idle unless ps says so', () => {
+	// What `paneToStartIn` and `resumableSeat` read since cmux went behind Host. A pane with
+	// no directory is still offered (resuming needs only the tty, as it always did); a tty
+	// that is not a real device is never idle, and never reaches `ps` to find out.
+	const CHAT = '0381434D-1330-4105-AEC8-25C08754FB4D'
+	const BARE = '3704304F-A35B-4DCE-B4D7-86AB910C17C1'
+	write([
+		{
+			workspaceId: 'W1',
+			panels: [
+				{ id: CHAT, type: 'terminal', ttyName: '/dev/TEST-ONLY-tty-a', directory: '/TEST-ONLY/game', ...detached('s1') },
+				{ id: BARE, type: 'terminal', ttyName: '/dev/TEST-ONLY-tty-b', terminal: {} },
+			],
+		},
+	])
+	const snap = snapshot()
+	assert.equal(snap.seats.get('s1')?.surface, CHAT)
+	assert.equal(snap.byTty.get('TEST-ONLY-tty-a')?.surface, CHAT)
+	assert.equal(snap.byPid.size, 0, 'cmux does not see processes')
+	assert.deepEqual(
+		snap.shells.map((s) => ({ surface: s.at.surface, dir: s.dir, hadClaude: s.hadClaude, lastSession: s.lastSession, idle: s.idle })),
+		[
+			{ surface: CHAT, dir: '/TEST-ONLY/game', hadClaude: true, lastSession: 's1', idle: false },
+			{ surface: BARE, dir: '', hadClaude: false, lastSession: undefined, idle: false },
+		],
+	)
 })

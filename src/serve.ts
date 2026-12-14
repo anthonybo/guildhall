@@ -34,7 +34,7 @@ import { press } from './data/press.ts'
 import { usage } from './data/usage.ts'
 import { type Call, MIME, type ServeOptions, addressOf, login, readBody, send, sessionOf } from './serve/http.ts'
 import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploadRoute } from './serve/control.ts'
-import { releaseLeftovers, sweep } from './fit.ts'
+import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
 import type { Session } from './data.ts'
@@ -171,9 +171,9 @@ export function createServer(opts: ServeOptions) {
 	const timer = setInterval(tick, 2000)
 	timer.unref?.()
 	// "Fit to window" is always let go of: what a previous server held when it stopped,
-	// now; what a browser stopped asking for, within a check (fit.ts).
-	void releaseLeftovers()
-	const fits = setInterval(() => void sweep(), 10_000)
+	// now; what a browser stopped asking for, within a check (terminal/cmux/fit.ts).
+	void releaseFits()
+	const fits = setInterval(() => void sweepFits(), 10_000)
 	fits.unref?.()
 
 	/**

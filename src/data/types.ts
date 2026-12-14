@@ -47,9 +47,12 @@ export type Session = {
 	last: string
 	ctxUsed: number
 	ctxLimit: number
+	/** The terminal host the session's tab is in (src/terminal/), so its screen and keys go
+	 *  back to that host. Server-side routing; clients ignore it. */
+	host?: import('../terminal/host.ts').HostName
 	tab?: number
-	/** cmux workspace UUID, the only safe way to address this session's terminal.
-	 *  Absent unless cmux is running and the session is in one of its tabs. */
+	/** The workspace id its host addresses the tab by — a UUID for cmux — and the only safe
+	 *  way to address this session's terminal. Absent unless the session is in a tab. */
 	workspace?: string
 	/** The pane inside that tab the session is running in, when cmux records it. A tab
 	 *  can be split, and the tab alone resolves to whichever pane is focused. */

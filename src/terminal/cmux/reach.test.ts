@@ -16,7 +16,7 @@ import path from 'node:path'
 
 process.env.GUILDHALL_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-cmuxreach-'))
 
-import { cmuxEnv, reach, socketPassword } from './cmuxreach.ts'
+import { cmuxEnv, reach, socketPassword } from './reach.ts'
 
 const PASS_FILE = path.join(process.env.GUILDHALL_CONFIG_DIR!, 'cmux-password')
 // Named so it can never be mistaken for a real credential, the rule this repo adopted

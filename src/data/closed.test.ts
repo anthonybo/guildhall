@@ -20,7 +20,7 @@ process.env.GUILDHALL_CMUX_STATE = path.join(HOME, 'TEST-ONLY-no-cmux.json')
 
 // Imported AFTER the environment is set: paths.ts reads it once, at load. Same shape as
 // commands.test.ts, and the reason that file uses a dynamic import too.
-const { closedSessions, paneToStartIn } = await import('./closed.ts')
+const { closedSessions, paneToStartIn, resumableSeat } = await import('./closed.ts')
 
 const PROJ = path.join(HOME, '.claude', 'projects', 'TEST-ONLY-slug')
 const A = 'aaaaaaaa-1111-2222-3333-444444444444'
@@ -160,7 +160,7 @@ test('a session whose tab is still there says so, and one without a tab does not
 	const dir = project('orchard')
 	transcript(A, dir)
 	transcript(B, dir)
-	const seat = { tab: 15, workspace: 'TEST-ONLY-ws', unread: false, surface: 'TEST-ONLY-pane', panes: [] }
+	const seat = { host: 'cmux' as const, tab: 15, workspace: 'TEST-ONLY-ws', unread: false, surface: 'TEST-ONLY-pane', panes: [] }
 	const got = closedSessions([], Date.now(), 12, (id) => (id === A ? seat : undefined))
 	assert.equal(got.find((c) => c.id === A)?.tab, 15)
 	assert.equal(got.find((c) => c.id === B)?.tab, undefined)
@@ -173,7 +173,7 @@ test('a session still in its tab is offered however many newer ones there are', 
 	const ids = Array.from({ length: 14 }, (_, i) => `${String(i).padStart(8, '0')}-1111-2222-3333-444444444444`)
 	ids.forEach((id, i) => transcript(id, dir, `session ${i}`, (i + 1) * 3600 * 1000))
 	const oldest = ids[13]
-	const seat = { tab: 15, workspace: 'TEST-ONLY-ws', unread: false, surface: 'TEST-ONLY-pane', panes: [] }
+	const seat = { host: 'cmux' as const, tab: 15, workspace: 'TEST-ONLY-ws', unread: false, surface: 'TEST-ONLY-pane', panes: [] }
 	const got = closedSessions([], Date.now(), 12, (id) => (id === oldest ? seat : undefined))
 	assert.equal(got[0]?.id, oldest, 'the one in its tab comes first')
 	assert.equal(got[0]?.tab, 15)
@@ -181,15 +181,29 @@ test('a session still in its tab is offered however many newer ones there are', 
 })
 
 test('a new session goes into a project pane Claude used, and never a plain shell that may be yours', () => {
-	const seat = (tab: number, panes: number) => ({ tab, workspace: `TEST-ONLY-ws${tab}`, unread: false, surface: `TEST-ONLY-pane${tab}`, panes: Array.from({ length: panes }, () => ({ surface: 'x', title: 'x' })) })
+	const seat = (tab: number, panes: number) => ({ host: 'cmux' as const, tab, workspace: `TEST-ONLY-ws${tab}`, unread: false, surface: `TEST-ONLY-pane${tab}`, panes: Array.from({ length: panes }, () => ({ surface: 'x', title: 'x' })) })
 	const dir = '/tmp/TEST-ONLY-project'
-	const idle = () => true
 	// A split tab: Claude's old pane and a shell beside it. Claude's pane is the one.
-	assert.equal(paneToStartIn(dir, [{ at: seat(3, 2), dir, tty: 'ttys1', hadClaude: false }, { at: seat(4, 2), dir, tty: 'ttys2', hadClaude: true }], idle)?.tab, 4)
+	assert.equal(paneToStartIn(dir, [{ at: seat(3, 2), dir, idle: true, hadClaude: false }, { at: seat(4, 2), dir, idle: true, hadClaude: true }])?.tab, 4)
 	// No Claude history, alone in its tab or beside others: a shell you may keep for yourself.
-	assert.equal(paneToStartIn(dir, [{ at: seat(5, 1), dir, tty: 'ttys3', hadClaude: false }], idle), undefined)
-	assert.equal(paneToStartIn(dir, [{ at: seat(6, 2), dir, tty: 'ttys4', hadClaude: false }], idle), undefined)
+	assert.equal(paneToStartIn(dir, [{ at: seat(5, 1), dir, idle: true, hadClaude: false }]), undefined)
+	assert.equal(paneToStartIn(dir, [{ at: seat(6, 2), dir, idle: true, hadClaude: false }]), undefined)
 	// Busy, or another project: a new tab, as before.
-	assert.equal(paneToStartIn(dir, [{ at: seat(7, 1), dir, tty: 'ttys5', hadClaude: true }], () => false), undefined)
-	assert.equal(paneToStartIn(dir, [{ at: seat(8, 1), dir: '/tmp/TEST-ONLY-other', tty: 'ttys6', hadClaude: true }], idle), undefined)
+	assert.equal(paneToStartIn(dir, [{ at: seat(7, 1), dir, idle: false, hadClaude: true }]), undefined)
+	assert.equal(paneToStartIn(dir, [{ at: seat(8, 1), dir: '/tmp/TEST-ONLY-other', idle: true, hadClaude: true }]), undefined)
+	// A pane whose directory is not known is never taken for this process's own cwd.
+	assert.equal(paneToStartIn(process.cwd(), [{ at: seat(9, 1), dir: '', idle: true, hadClaude: true }]), undefined)
+})
+
+test('a closed session is resumed in its tab only while that very pane is a bare shell', () => {
+	const at = { host: 'cmux' as const, tab: 2, workspace: 'TEST-ONLY-ws', unread: false, surface: 'TEST-ONLY-pane', panes: [] }
+	const other = { ...at, surface: 'TEST-ONLY-other-pane' }
+	const snaps = (shells: { at: typeof at; idle: boolean }[]) => [
+		{ host: {} as never, snap: { seats: new Map([[A, at]]), byPid: new Map(), byTty: new Map(), shells: shells.map((s) => ({ ...s, dir: '/x', hadClaude: true })) } },
+	]
+	assert.equal(resumableSeat(A, snaps([{ at, idle: true }]))?.tab, 2)
+	assert.equal(resumableSeat(A, snaps([{ at, idle: false }])), undefined, 'typed into a pane that is running something')
+	// Another pane of the same tab being idle says nothing about the session's own.
+	assert.equal(resumableSeat(A, snaps([{ at: other, idle: true }])), undefined)
+	assert.equal(resumableSeat(B, snaps([{ at, idle: true }])), undefined, 'a session with no tab')
 })

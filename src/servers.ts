@@ -38,7 +38,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { reach } from './cmuxreach.ts'
+import { cmuxReachNow as reach } from './terminal/index.ts'
 
 /** Resolved per call so tests can redirect it; the same rule as auth.ts and config.ts. */
 const dir = () => path.join(process.env.GUILDHALL_CONFIG_DIR || path.join(os.homedir(), '.config', 'guildhall'), 'servers')

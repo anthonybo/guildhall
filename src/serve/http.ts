@@ -4,7 +4,7 @@
  */
 import http from 'node:http'
 import { loginPage } from '../login.ts'
-import { reachSoon } from '../cmuxreach.ts'
+import { type HostName, hostOf, hosts } from '../terminal/index.ts'
 import type { Session } from '../data.ts'
 
 export type ServeOptions = {
@@ -52,20 +52,30 @@ export const MIME: Record<string, string> = {
 }
 
 /**
- * Refuse in guildhall's own words when this process cannot drive cmux at all.
+ * Refuse in guildhall's own words when this process cannot drive the session's host.
  *
- * Checked alongside the other control gates rather than left to fail at the cmux call,
+ * Checked alongside the other control gates rather than left to fail at the host call,
  * because what came back otherwise was cmux's sentence — "only processes started inside
  * cmux can connect" — shown on a phone under a panel that said control was on. True,
  * and useless: it names cmux's rule and not what to do about it.
  *
+ * With a host named, that host is asked. Without one — a route checking before it knows
+ * which session it is for, as the old cmux check did — every host is asked, and the
+ * request is refused only if none can be driven, in the first host's words. With cmux
+ * the only host, both are the one check this always was.
+ *
  * 503 rather than 403: nothing about the REQUEST is wrong. The caller is on the right
  * network with the right password, and the server simply cannot carry it out.
  */
-export async function cmuxRefusal(res: http.ServerResponse): Promise<boolean> {
-	const r = await reachSoon()
-	if (r.ok) return false
-	send(res, 503, MIME['.json'], JSON.stringify({ error: `${r.why}. ${r.fix}` }))
+export async function hostRefusal(res: http.ServerResponse, name?: HostName): Promise<boolean> {
+	const named = name && hostOf(name)
+	let why: string | undefined
+	for (const h of named ? [named] : hosts()) {
+		const r = await h.reach()
+		if (r.ok) return false
+		why ??= r.why ?? `${h.name} cannot be reached`
+	}
+	send(res, 503, MIME['.json'], JSON.stringify({ error: why ?? 'no terminal host is enabled' }))
 	return true
 }
 

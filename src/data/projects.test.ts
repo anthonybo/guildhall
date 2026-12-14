@@ -8,7 +8,8 @@ const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-projects-'))
 process.env.GUILDHALL_PROJECTS = ROOT
 
 import { createProject, spawnAllowed } from './projects.ts'
-import { trustNew, uuidOfRef } from '../control.ts'
+import { trustNew } from '../control.ts'
+import { uuidOfRef } from '../terminal/cmux/rpc.ts'
 
 test('a new project is a fresh git repo under the root, and then allowed to spawn', () => {
 	const r = createProject('TEST-ONLY-idea')

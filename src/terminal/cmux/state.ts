@@ -1,11 +1,14 @@
 /**
- * Which cmux tab a session is sitting in, so we can offer to jump there.
+ * Which cmux tab a session is sitting in, so we can offer to jump there — cmux's
+ * `snapshot()` for `Host` (src/terminal/host.ts), read from the state file cmux writes.
  *
  * Read-only, and deliberately so: sessions stay organised wherever they already
  * are. Guildhall observes the layout, it never rearranges it.
  */
 import fs from 'node:fs'
-import { CMUX_STATE } from './paths.ts'
+import { CMUX_STATE } from '../../data/paths.ts'
+import { idleTtys } from '../../data/starting.ts'
+import type { PaneInfo, Seat, Shell, Snapshot } from '../host.ts'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -21,24 +24,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * different workspaces, and addressing a terminal you are about to type into by
  * a number that means something else is exactly the mistake worth designing out.
  * It is stable across reorders, which a position is not.
+ *
+ * `PaneInfo` and `Seat` are host.ts's now, with `host: 'cmux'` on every seat, so a
+ * session is routed back here for its screen and its keys.
  */
-/** One terminal pane in a tab, by the surface id cmux addresses it with. `dir` is where its
- *  shell is, which is how a client tells a session's own backlog from another project's in
- *  a tab shared by several. */
-export type PaneInfo = { surface: string; title: string; dir?: string }
-/** Where a session is: the tab, and the pane inside it when that is known. */
-export type Seat = { tab: number; workspace: string; unread: boolean; surface?: string; panes: PaneInfo[] }
-
-/** A seat as the fields a session row carries. One place, so the four ways a row gets
- *  its tab cannot disagree about which fields come with it. */
-export const seatFields = (at: Seat) => ({
-	tab: at.tab,
-	workspace: at.workspace || undefined,
-	unread: at.unread,
-	surface: at.surface,
-	panes: at.panes.length > 1 ? at.panes : undefined,
-})
-
 let byTty = new Map<string, Seat>()
 
 export function cmuxMap() {
@@ -55,8 +44,7 @@ export function cmuxMap() {
 	// Measured on the headless server after 71 hours: 1,950,036 entries holding 977MB of
 	// a 1,007MB heap, the Mac in swap, and the terminal app the same at 1.4GB.
 	const ttys = new Map<string, Seat>()
-	const devs = new Map<string, string>()
-	const shells: Shell[] = []
+	const shells: Panel[] = []
 	const loose: { dir: string; at: Seat }[] = []
 	for (const win of st.windows ?? []) {
 		;(win.tabManager?.workspaces ?? []).forEach((ws: any, i: number) => {
@@ -70,7 +58,7 @@ export function cmuxMap() {
 					title: String(pn.customTitle || pn.title || 'terminal').slice(0, 40),
 					...(pn.directory ? { dir: String(pn.directory) } : {}),
 				}))
-			const tab = { tab: i + 1, workspace: String(ws.workspaceId ?? ''), unread: !!ws.hasUnreadIndicator, panes }
+			const tab: Seat = { host: 'cmux', tab: i + 1, workspace: String(ws.workspaceId ?? ''), unread: !!ws.hasUnreadIndicator, panes }
 			for (const pn of ws.panels ?? []) {
 				// This panel's own seat: the tab, narrowed to the pane the session is in.
 				const at: Seat = UUID.test(String(pn.id ?? '')) ? { ...tab, surface: String(pn.id) } : tab
@@ -79,13 +67,16 @@ export function cmuxMap() {
 				if (pn.ttyName) {
 					ttys.set(String(pn.ttyName), at)
 					ttys.set(String(pn.ttyName).replace(/^\/dev\//, ''), at)
-					if (at.surface) devs.set(at.surface, String(pn.ttyName).replace(/^\/dev\//, ''))
-					if (at.surface && pn.directory)
+					// Every pane with a tty, even one with no directory recorded: `resumableSeat`
+					// used to need only the tty, and it must keep finding those panes.
+					// `paneToStartIn` skips the ones with no directory, as it always did.
+					if (at.surface)
 						shells.push({
 							at,
-							dir: String(pn.directory),
+							dir: String(pn.directory ?? ''),
 							tty: String(pn.ttyName).replace(/^\/dev\//, ''),
 							hadClaude: [pn.terminal?.agent?.kind, pn.terminal?.resumeBinding?.kind].includes('claude'),
+							lastSession: pn.terminal?.agent?.sessionId ?? pn.terminal?.resumeBinding?.checkpointId,
 						})
 				}
 				const t = pn.terminal
@@ -120,24 +111,42 @@ export function cmuxMap() {
 		})
 	}
 	byTty = ttys
-	ttyBySurface = devs
 	paneList = shells
 	free = loose
 	return m
 }
 
-/** Pane → its terminal device (`ttysNNN`), from the last read. The other direction from
- *  `tabForTty`: given a tab a closed session left behind, what is running in it now. */
-let ttyBySurface = new Map<string, string>()
-export const ttyOfSurface = (surface: string) => ttyBySurface.get(surface)
+/** A terminal pane, where its shell is, and whether Claude has run in it — a `Shell` before
+ *  its idleness is known. See `paneToStartIn` in data/closed.ts. */
+type Panel = { at: Seat; dir: string; tty: string; hadClaude: boolean; lastSession?: string }
+let paneList: Panel[] = []
 
-/** A terminal pane, where its shell is, and whether Claude has run in it — for putting a new
- *  session into a project's existing tab. See `paneToStartIn`. */
-export type Shell = { at: Seat; dir: string; tty: string; hadClaude: boolean }
-let paneList: Shell[] = []
-export function panesNow() {
-	cmuxMap()
-	return paneList.slice()
+/**
+ * Everything cmux knows, from one read of its state file — `Host.snapshot()`.
+ *
+ * `Shell.idle` is a GETTER, asked of `ps` only when somebody reads it and then once for
+ * the whole snapshot. `collect()` takes a snapshot every two seconds and never reads it;
+ * an eager `ps -ax` there would be a new process every poll, which is the cost CLAUDE.md
+ * warns about. The two callers that do read it (resuming in a tab, starting in a
+ * project's tab) used to make exactly one `ps` per question, and still do.
+ *
+ * Whether a pane is a bare shell is decided from its TTY here because that is how cmux
+ * lets it be known: it records each panel's `ttyName`, and `ps` names the foreground of
+ * a tty. A host that sees its panes' processes directly decides it its own way.
+ */
+export function snapshot(): Snapshot {
+	const seats = cmuxMap()
+	let idle: Set<string> | undefined
+	const idleNow = () => (idle ??= idleTtys())
+	const shells: Shell[] = paneList.map(({ tty, lastSession, ...p }) => ({
+		...p,
+		...(lastSession ? { lastSession: String(lastSession) } : {}),
+		// The tty check is `idleShell`'s, kept: only a real terminal device is ever asked about.
+		get idle() {
+			return /^ttys?\d+$/.test(tty) && idleNow().has(tty)
+		},
+	}))
+	return { seats, byPid: new Map(), byTty, shells }
 }
 
 /**

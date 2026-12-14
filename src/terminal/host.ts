@@ -75,6 +75,16 @@ export interface Host {
 	/** The latest snapshot; never blocks (see `Snapshot`). */
 	snapshot(): Snapshot
 
+	/** Whether a pane's ids are well formed for this host, checked before anything is spent
+	 *  on it. Optional; a host without it is taken to accept any id.
+	 *
+	 *  Added when cmux moved behind this interface: three host-neutral callers refused a
+	 *  malformed id up front — `ask` and `press` before typing, `trustNew` before a minute
+	 *  of polling, the room's glance before minting a cache entry — and that check was
+	 *  cmux's UUID test. Asking the host keeps those refusals without the callers knowing
+	 *  what an id looks like. */
+	addresses?(pane: PaneRef): boolean
+
 	/** The screen as cmux's `render_grid` JSON (`{render_grid: {...}}`), whatever the host. */
 	grid(pane: PaneRef): Promise<Result>
 
@@ -100,5 +110,11 @@ export interface Host {
 	fit?: {
 		on(pane: PaneRef, client: string, cols: number, rows: number): Promise<Result>
 		off(pane: PaneRef, client: string): Promise<Result>
+		/** Let go of every hold nobody has renewed lately, for a client that vanished
+		 *  without saying so. The server calls it every ten seconds. Optional, like the two
+		 *  below: added for cmux, which never drops a viewer by itself. */
+		sweep?(): Promise<void>
+		/** On the server starting: let go of whatever a previous server held when it died. */
+		leftovers?(): Promise<void>
 	}
 }

@@ -190,8 +190,8 @@ if (process.argv.includes('--set-passcode')) {
  * switch said "on" while every send came back with cmux's own refusal.
  */
 if (process.argv.includes('--cmux-reach')) {
-	const { reach } = await import('../cmuxreach.ts')
-	console.log(JSON.stringify(reach()))
+	const { cmuxReachNow } = await import('../terminal/index.ts')
+	console.log(JSON.stringify(cmuxReachNow()))
 	process.exit(0)
 }
 if (process.argv.includes('--servers')) {

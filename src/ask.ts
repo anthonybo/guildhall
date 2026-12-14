@@ -5,7 +5,10 @@
  * repository allows. Everything here is the one path that types AND presses Enter,
  * so it is kept together where its guards can be read in one place.
  */
-import { type Pane, type Result, paneOf, paneParams, readScreen, rpcAt } from './control.ts'
+import { type HostName, type PaneRef, type Result, addressable, hostOf, paneOf } from './terminal/index.ts'
+
+/** A pane, a session row, or a bare workspace id; see `paneOf`. */
+type Where = string | { host?: HostName; workspace: string; surface?: string }
 
 /**
  * Type `text` into the session and submit it.
@@ -14,9 +17,9 @@ import { type Pane, type Result, paneOf, paneParams, readScreen, rpcAt } from '.
  * make a bare Enter reachable, and a bare Enter is how you accept whatever
  * prompt happens to be on screen — including a permission request.
  */
-export async function ask(where: string | Pane, text: string, io: Io = cmuxIo): Promise<Result> {
+export async function ask(where: Where, text: string, io: Io = hostIo): Promise<Result> {
 	const pane = paneOf(where)
-	if (!paneParams(pane)) return { ok: false, error: 'not a workspace id' }
+	if (!pane || !addressable(pane)) return { ok: false, error: 'not a workspace id' }
 	const body = text.trim()
 	if (!body) return { ok: false, error: 'nothing to send' }
 	// A single line. Newlines inside would submit early and run the remainder as
@@ -44,7 +47,8 @@ export async function ask(where: string | Pane, text: string, io: Io = cmuxIo): 
 	// the failure the guard above is meant to prevent and could not see, because it
 	// looks for real newline characters and this is two ordinary ones. cmux offers no
 	// way to escape it. `terminal.input` takes the text raw and passes it through
-	// unread, so there is nothing to escape.
+	// unread, so there is nothing to escape. That is what `Host.input` means — literal
+	// text — for every host.
 	//
 	// Text and Enter are STILL one operation to every caller, which is the safety
 	// property that matters: nothing outside this function can reach a bare Enter, and
@@ -59,8 +63,8 @@ export const MAX_ASK = 20_000
 
 /** How a send reaches a terminal. A seam so the dangerous paths can be tested. */
 export type Io = {
-	input: (pane: Pane, text: string) => Promise<Result>
-	read: (pane: Pane) => Promise<Result>
+	input: (pane: PaneRef, text: string) => Promise<Result>
+	read: (pane: PaneRef) => Promise<Result>
 	wait: (ms: number) => Promise<void>
 }
 /**
@@ -90,19 +94,23 @@ export function pieces(text: string, size = 512): string[] {
 	return out
 }
 
-const cmuxIo: Io = {
+/** The session's own host. The pieces are here rather than in a host: the input queue they
+ *  protect is the terminal's, whichever program draws it. */
+const hostIo: Io = {
 	async input(pane, text) {
+		const host = hostOf(pane.host)
+		if (!host) return { ok: false, error: 'not a workspace id' }
 		const parts = pieces(text)
 		for (let i = 0; i < parts.length; i++) {
 			if (i) await new Promise((r) => setTimeout(r, 20))
-			const r = await rpcAt('terminal.input', pane, { text: parts[i] })
+			const r = await host.input(pane, parts[i]!)
 			// Part of it is already in the prompt, unsent. Say so, or the retry this
 			// invites would put a second copy beside it.
 			if (!r.ok) return i ? { ok: false, error: `only part of the message went in (${r.error}) — clear the session's prompt at the machine before sending again` } : r
 		}
 		return { ok: true, text: '' }
 	},
-	read: (pane) => readScreen(pane, 40),
+	read: (pane) => hostOf(pane.host)?.text(pane, 40) ?? Promise.resolve({ ok: false, error: 'not a workspace id' }),
 	wait: (ms) => new Promise((r) => setTimeout(r, ms)),
 }
 
@@ -142,7 +150,7 @@ const cmuxIo: Io = {
  * the dangerous outcome here is a message delivered twice, and that has to be
  * demonstrated not to happen.
  */
-export async function settled(pane: Pane, body: string, io: Io = cmuxIo): Promise<Result> {
+export async function settled(pane: PaneRef, body: string, io: Io = hostIo): Promise<Result> {
 	// Compared with whitespace collapsed. The TUI wraps a long message across
 	// several lines, so a raw substring test would miss text that plainly arrived.
 	const flat = (s: string) => s.replace(/\s+/g, ' ').trim()

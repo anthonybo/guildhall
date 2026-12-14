@@ -18,9 +18,9 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { type Seat, type Shell, cmuxMap, panesNow, ttyOfSurface } from './cmux.ts'
+import { type Seat, type Shell, type Snapshots, seatsOf, shellsOf, snapshots } from '../terminal/index.ts'
 import { spawnAllowed } from './projects.ts'
-import { idleShell, idleTtys, startingSessions } from './starting.ts'
+import { startingSessions } from './starting.ts'
 import { liveSessions } from './registry.ts'
 import { transcriptIndex } from './transcript.ts'
 
@@ -49,12 +49,6 @@ const HEAD = 64 * 1024
 /** Beyond this a session is unlikely to be one you meant to come back to, and the list
  *  stops being a list you can read. */
 const MAX_AGE = 30 * 24 * 3600 * 1000
-
-/** `f`, run on first use only — so a list with no tab-bound sessions never runs `ps`. */
-const once = <T,>(f: () => T) => {
-	let v: { v: T } | undefined
-	return () => (v ??= { v: f() }).v
-}
 
 /** Cheap identity for a transcript: if neither has moved, the parse is still good. */
 type Cached = { size: number; at: number; head: { cwd: string; title: string } | null }
@@ -157,14 +151,16 @@ function describe(file: string): { cwd: string; title: string } | null {
  * a second tab for it beside the first is what made "it should be in cmux" true and
  * unreachable at once.
  *
- * Only a pane whose foreground is a bare shell — see `idleShell`. Asked again at the moment
- * of resuming, never taken from the browser, because the pane could have changed since
+ * Only a pane whose foreground is a bare shell — `Shell.idle`, which cmux decides by its
+ * tty (`idleShell` in data/starting.ts). Asked again at the moment of resuming, from a
+ * fresh snapshot, never taken from the browser, because the pane could have changed since
  * the list was drawn.
  */
-export function resumableSeat(id: string, seats = cmuxMap(), idle = idleShell): Seat | undefined {
-	const at = seats.get(id)
-	const tty = at?.surface ? ttyOfSurface(at.surface) : undefined
-	return at && tty && idle(tty) ? at : undefined
+export function resumableSeat(id: string, snaps: Snapshots = snapshots()): Seat | undefined {
+	const at = seatsOf(snaps).get(id)
+	if (!at?.surface) return undefined
+	const shell = shellsOf(snaps).find((p) => p.at.host === at.host && p.at.surface === at.surface)
+	return shell?.idle ? at : undefined
 }
 
 /**
@@ -175,12 +171,13 @@ export function resumableSeat(id: string, seats = cmuxMap(), idle = idleShell): 
  * at an idle shell in its project. Starting fresh in a new tab beside that one is the same
  * duplication as resuming in a new tab.
  *
- * Only a pane Claude has run in before, and only while it is a bare shell (`idleShell`). A
+ * Only a pane Claude has run in before, and only while it is a bare shell (`Shell.idle`). A
  * plain shell tab in the same folder is not one: it may be the one you keep for yourself,
- * and typing a `claude` command into it would take it over.
+ * and typing a `claude` command into it would take it over. A pane whose directory its
+ * host does not know is never a match: `path.resolve('')` is this process's own cwd.
  */
-export function paneToStartIn(dir: string, panes: Shell[] = panesNow(), idle = idleShell): Seat | undefined {
-	return panes.find((p) => p.hadClaude && path.resolve(p.dir) === path.resolve(dir) && idle(p.tty))?.at
+export function paneToStartIn(dir: string, panes: Shell[] = shellsOf()): Seat | undefined {
+	return panes.find((p) => p.hadClaude && p.dir && path.resolve(p.dir) === path.resolve(dir) && p.idle)?.at
 }
 
 /**
@@ -195,11 +192,9 @@ export function closedSessions(
 	live: Iterable<string> = [...liveSessions().map((s) => s.sessionId), ...startingSessions().map((s) => s.id)],
 	now = Date.now(),
 	max = 12,
-	// One read of cmux's state and one `ps` for the whole list, not one per transcript.
-	seatOf: (id: string) => Seat | undefined = ((seats, idle) => (id: string) => (seats.has(id) ? resumableSeat(id, seats, (t) => idle().has(t)) : undefined))(
-		cmuxMap(),
-		once(idleTtys),
-	),
+	// One snapshot for the whole list, not one per transcript — and so one `ps` at most,
+	// which a snapshot makes only when a pane's `idle` is first read (terminal/cmux/state.ts).
+	seatOf: (id: string) => Seat | undefined = ((snaps) => (id: string) => resumableSeat(id, snaps))(snapshots()),
 ): Closed[] {
 	const running = new Set(live)
 	const out: Closed[] = []

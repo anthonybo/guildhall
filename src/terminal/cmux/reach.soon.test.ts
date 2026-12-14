@@ -23,7 +23,7 @@ fs.writeFileSync(fake, `#!/bin/sh\n[ -s '${answer}' ] || exit 1\ncat '${answer}'
 process.env.GUILDHALL_CMUX = fake
 delete process.env.CMUX_SOCKET_CAPABILITY
 
-const { reachSoon } = await import('./cmuxreach.ts')
+const { reachSoon } = await import('./reach.ts')
 
 const says = (mode: string | null) => fs.writeFileSync(answer, mode === null ? '' : JSON.stringify({ access_mode: mode }))
 

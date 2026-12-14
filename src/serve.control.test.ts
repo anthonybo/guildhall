@@ -187,7 +187,7 @@ test('the screen returned is the session asked for, not whatever is focused', as
 	// session. Reading one project while `send` typed into another is the most
 	// dangerous shape this feature can take, and a wrong name is invisible without
 	// a check like this one.
-	const { readGrid } = await import('./control.ts')
+	const { readGrid } = await import('./terminal/cmux/rpc.ts')
 	const fake = '00000000-1111-2222-3333-444444444444'
 	const r = await readGrid(fake)
 	// no such workspace: it must fail rather than fall back to the focused surface
@@ -227,7 +227,7 @@ test('a send names the workspace in the one spelling cmux honours', async () => 
 	// The parameters are now built in ONE place, `paneParams`, which every typing and
 	// reading call goes through — so that is what is checked, by its output rather than
 	// its source, along with ask.ts never building its own.
-	const { paneParams } = await import('./control.ts')
+	const { paneParams } = await import('./terminal/cmux/rpc.ts')
 	const ws = '11111111-2222-3333-4444-555555555555'
 	const sf = '66666666-7777-8888-9999-AAAAAAAAAAAA'
 	assert.deepEqual(paneParams({ workspace: ws }), { workspace_id: ws })

@@ -20,9 +20,9 @@
  *
  * Deliberately does not import `control.ts`. That file's header exists so "is this still
  * read-only?" has a one-file answer, and a module the room draws from should not widen
- * it. This builds its own read-screen call over `runCmux`.
+ * it. This asks the session's host for its text (`Host.text`), which only reads.
  */
-import { runCmux } from './cmuxreach.ts'
+import { addressable, hostOf, paneOf } from './terminal/index.ts'
 
 /**
  * How much of a screen to keep.
@@ -36,9 +36,6 @@ import { runCmux } from './cmuxreach.ts'
  * or 58KB, because the cost is starting the cmux process and not the bytes it hands back.
  */
 export const PEEK_LINES = 40
-
-/** A glance that takes longer than this is not a glance. */
-const TIMEOUT = 4000
 
 /**
  * A backstop, for what the token cannot see.
@@ -57,8 +54,6 @@ const BACKSTOP = 30_000
  * asked again on every frame, forever.
  */
 const AFTER_ERROR = 30_000
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export type Glance = {
 	/** Newest last. Empty until the first read lands, which is not the same as blank. */
@@ -116,8 +111,13 @@ export async function whenQuiet() {
  */
 export type Reader = (workspace: string) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
 
+/** The workspace's screen, from whichever host it is in. The tab, not a pane: what the
+ *  room has always drawn, and the read is the same `read-screen` it always was for cmux. */
 const readScreen: Reader = async (workspace) => {
-	const r = await runCmux(['read-screen', '--workspace', workspace, '--lines', String(PEEK_LINES)], TIMEOUT)
+	const pane = paneOf(workspace)
+	const host = pane && hostOf(pane.host)
+	if (!host) return { ok: false, error: 'not a workspace id' }
+	const r = await host.text(pane, PEEK_LINES)
 	return r.ok ? { ok: true, text: r.text } : { ok: false, error: r.error }
 }
 
@@ -258,10 +258,10 @@ export function clean(text: string): string[] {
  * transcript size is ideal and free. Same token in, no read out.
  */
 export function glance(workspace: string, token: string, now = Date.now(), read: Reader = readScreen): Glance {
-	// Junk in, nothing out, and no entry minted for it. `runCmux` would refuse the id too,
-	// but only after paying for a process, and a caller passing rubbish in a loop would
-	// grow this map a key at a time.
-	if (!UUID.test(workspace)) return { lines: [], at: 0, reading: false, error: 'not a workspace id' }
+	// Junk in, nothing out, and no entry minted for it. The host would refuse the id too,
+	// but a caller passing rubbish in a loop would grow this map a key at a time.
+	const pane = paneOf(workspace)
+	if (!pane || !addressable(pane)) return { lines: [], at: 0, reading: false, error: 'not a workspace id' }
 	const had = seen.get(workspace)
 	// `slice()`, never the cached array itself: handing that out let one caller's `pop()`
 	// corrupt every other reader of the same session.
