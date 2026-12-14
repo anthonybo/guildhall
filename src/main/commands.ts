@@ -19,6 +19,15 @@ import { readSecret } from './secret.ts'
 import { others, stop as stopServer, supervisor } from '../servers.ts'
 import { ROOT } from '../root.ts'
 
+/**
+ * Drive another computer's guildhall with a grant — see main/remote.ts. First, and only as
+ * the FIRST argument, because what follows is a message to type: `send <id> --help` must
+ * send "--help", not print this program's help.
+ */
+if (process.argv[2] === '--on') {
+	const { remote } = await import('./remote.ts')
+	process.exit(await remote(process.argv.slice(3)))
+}
 if (process.argv.includes('--version') || process.argv.includes('-v')) {
 	console.log(BUILD)
 	process.exit(0)
@@ -154,7 +163,7 @@ if (process.argv.includes('--set-passcode')) {
  * exit.
  */
 {
-	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|share|set-control|codex|no-codex|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach)$|^-[vh]$/
+	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|share|set-control|codex|no-codex|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach|on)$|^-[vh]$/
 	const stray = process.argv.slice(2).filter((a) => a.startsWith('-') && !known.test(a))
 	if (stray.length) {
 		console.error(`guildhall: unknown option ${stray[0]} — see guildhall --help`)
@@ -374,6 +383,12 @@ alongside the room
 
   guildhall --upgrade      pull the latest and set it all up again
   guildhall --version      print the version and exit
+
+another computer, with a grant its owner approves there (default port 4319)
+  guildhall --on <host[:port]> request [15|60|480]   ask for control for that many minutes
+  guildhall --on <host> status | sessions             the grant's time left; its sessions
+  guildhall --on <host> screen <id> [lines]           a session's screen, as text
+  guildhall --on <host> send <id> <text…> | key <id> <up|down|enter|escape>
 
 ports and servers
   guildhall --pick-port    print a port nothing is listening on

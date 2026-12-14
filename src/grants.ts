@@ -211,7 +211,9 @@ export function grantFor(addr: string, token: string | undefined, now = Date.now
 export function listGrants(now = Date.now()) {
 	prune(now)
 	return {
-		pending: [...pending.values()].filter((p) => p.state === 'pending' && now <= p.until).map((p) => ({ id: p.id, from: p.from, label: p.label, code: p.code, minutes: p.minutes, ageMs: now - p.created })),
+		pending: [...pending.values()]
+			.filter((p) => p.state === 'pending' && now <= p.until)
+			.map((p) => ({ id: p.id, from: p.from, label: p.label, code: p.code, minutes: p.minutes, ageMs: now - p.created })),
 		active: [...grants.values()].map((g) => ({ id: g.id, from: g.from, label: g.label, expires: g.expires })),
 	}
 }
