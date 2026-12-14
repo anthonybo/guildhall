@@ -647,8 +647,10 @@ wrangler, so they are fetched only when you ask — the toggle is remembered.
 ```
 src/
   main.ts          driver: frame loop, input, image transport
-  data.ts          joins registry + transcripts + cmux into Sessions
-  data/            paths · registry · agents · transcript · digest · state · score · describe · cmux
+  data.ts          joins registry + transcripts + terminal tabs into Sessions
+  data/            paths · registry · agents · transcript · digest · state · score · describe
+  terminal/        the terminal a session runs in, behind one interface (host.ts)
+  terminal/cmux/   cmux: reading its tabs, typing, fit, and whether this process may drive it
   data/codex.ts    Codex sessions, from rollouts and the lock directory
   office.ts        Office — drawing and labels
   office/          model · plan (pure layout) · room (seats, paths) · sim (behavior)
@@ -662,7 +664,6 @@ src/
   theme.ts         palette, tiers
   port.ts          which port to use, and how a free one is found
   servers.ts       which guildhalls are serving, and stopping one
-  cmuxreach.ts     whether this process may drive cmux, and why not
   serve.ts, serve/ the browser view's server and its JSON API
   notify.ts        posts to ntfy when a session finishes or needs you
 web/               the browser client

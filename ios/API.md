@@ -124,18 +124,19 @@ ids replaced.
 | `distinct?` | string | discriminator, present only when two live sessions share a name (`types.ts:28-37`) |
 | `cwd` | string | absolute working directory |
 | `state` | State | see below |
-| `waitingFor?` | string | why it is blocked, e.g. `"answer a question"`, `"a prompt before it can start"` (`src/data.ts:152,241`) |
+| `waitingFor?` | string | why it is blocked, e.g. `"answer a question"`, `"a prompt before it can start"` (`src/data.ts:153,242`) |
 | `stale` | number | ms since the registry last wrote about it. Ages on the feed may be up to 30 s old (§2) |
-| `title` | string | what the session is about (AI title, else name) (`src/data.ts:154`) |
+| `title` | string | what the session is about (AI title, else name) (`src/data.ts:155`) |
 | `doing` | string | one line: what it is doing now |
 | `short` | string | a few words of the same; may be `""` |
 | `last` | string | first sentence of the last thing it said |
-| `ctxUsed`, `ctxLimit` | number | context tokens used / 200000 or 1000000 (`src/data.ts:158-160`) |
+| `ctxUsed`, `ctxLimit` | number | context tokens used / 200000 or 1000000 (`src/data.ts:159-161`) |
+| `host?` | string | the terminal host the tab is in (`"cmux"`), present whenever `tab` is. Server routing; a client ignores it (`src/data/types.ts:50-52`) |
 | `tab?` | number | cmux tab number |
-| `workspace?` | string | cmux workspace UUID. **Absent = no terminal**: screen/key/click/fit answer 404 (`types.ts:51-53`) |
+| `workspace?` | string | cmux workspace UUID. **Absent = no terminal**: screen/key/click/fit answer 404 (`types.ts:54-56`) |
 | `surface?` | string | the session's own pane UUID |
-| `panes?` | `{surface, title}[]` | every pane in the tab **including the session's own**, only when there are 2+ (`src/data/cmux.ts:32-38`) |
-| `deferred?` | string | a send will be queued behind a background job; echoed back as `note` on send (`types.ts:60-74`, `src/data.ts:318`) |
+| `panes?` | `{surface, title}[]` | every pane in the tab **including the session's own**, only when there are 2+ (`src/terminal/index.ts:95-102`) |
+| `deferred?` | string | a send will be queued behind a background job; echoed back as `note` on send (`types.ts:63-77`, `src/data.ts:320`) |
 | `unread` | boolean | cmux shows the tab unread. **Missing on "waiting to start" rows without a seat field** — treat as optional (`src/data.ts:233-256`) |
 | `palette`, `hueShift` | number | character look (office view only) |
 | `toolKind` | `'edit'\|'read'\|'run'\|'search'\|'agent'\|'think'` | class of current tool |
@@ -245,7 +246,7 @@ control-gate table.
 
 ### Grid format
 
-The body is cmux's `terminal.replay` reply passed through unchanged (`src/control.ts:121-123`,
+The body is cmux's `terminal.replay` reply passed through unchanged (`src/terminal/cmux/rpc.ts:100-102`,
 `reads.ts:40-42`). The client reads only `render_grid` (`web/termpoll.ts:92`):
 
 ```ts
@@ -326,8 +327,8 @@ Example (shape from the types and the test fixture; values illustrative, not a l
 ```
 
 Pressed into the session's own pane (`src/serve/control.ts:338-359`). Case-insensitive
-(`src/control.ts:379`). The complete list — anything else is
-`400 {"error":"not an answerable key: …"}` (`src/control.ts:348-384`):
+(`src/control.ts:247`). The complete list — anything else is
+`400 {"error":"not an answerable key: …"}` (`src/control.ts:214-250`):
 
 | key | What | Browser button |
 |---|---|---|
@@ -339,7 +340,7 @@ Pressed into the session's own pane (`src/serve/control.ts:338-359`). Case-insen
 | `ctrl+b` | move a running shell command to the background | ⌃B bg |
 | `ctrl+o` | toggle the detailed transcript | ⌃O log |
 
-(`web/termform.ts:196-239`.) No letters, no `ctrl+c`/`ctrl+d` (`src/control.ts:367-368`).
+(`web/termform.ts:196-239`.) No letters, no `ctrl+c`/`ctrl+d` (`src/control.ts:235-236`).
 All of them are "remote" — every route here is remote by definition; there is no separate
 local-only set.
 
@@ -364,7 +365,7 @@ In the browser, ⏎ with text in the compose box sends the text instead
 | Field | |
 |---|---|
 | `id` | session id |
-| `text` | **one line**: a `\r` or `\n` is refused (`src/ask.ts:24`). Trimmed; empty refused. Max 20 000 chars (`src/ask.ts:28,58`); Codex queue path max 4 000 and no control characters (`src/control.ts:439-462`) |
+| `text` | **one line**: a `\r` or `\n` is refused (`src/ask.ts:24`). Trimmed; empty refused. Max 20 000 chars (`src/ask.ts:28,58`); Codex queue path max 4 000 and no control characters (`src/control.ts:290-313`) |
 | `key` | optional, 8–128 chars. Generate once per composed message (browser: 16 random bytes, hex; `web/termstate.ts:211-223`) and **reuse it for every retry of that message**. Cleared only after a confirmed success (`web/termform.ts:281,320`) |
 
 **Idempotency** (`src/serve/control.ts:78-108`, `src/once.ts:37-42`): for 2 min the server
@@ -391,7 +392,7 @@ so usually well under 5 s. **Codex pane:** the schedule switches to 250…5500 m
 waits) and up to 6 Enters, because Codex ignores Enter for seconds after a long paste —
 measured 21.4 s for 2 900 chars (`src/ask.ts:160-178`, `web/termform.ts:301-303`). **Use a
 35 s timeout**, as the browser does. Each cmux call itself has a 5 s timeout
-(`src/control.ts:33`).
+(`src/terminal/cmux/rpc.ts:21`).
 
 A Codex session **with no `workspace`** goes through `codex queue` instead of typing — still
 this route, same gates, no cmux check (`src/serve/control.ts:141-146`).
@@ -408,7 +409,7 @@ Do not poll the screen while a send is in flight; poll once after it returns
 A left click at a 0-based cell of **another** pane in the session's tab — e.g. a backlog TUI
 beside the chat (`src/serve/control.ts:270-299`). The session's own pane is refused:
 `404 {"error":"no such pane beside this session"}`. `row`/`col` integers 0…999 else
-`400 {"error":"not a cell"}` (`src/control.ts:396-399`). Programs that did not ask for
+`400 {"error":"not a cell"}` (`src/terminal/cmux/index.ts:100-103`). Programs that did not ask for
 mouse input receive nothing. The browser repaints 250 ms later (`web/terminal.ts:104-111`).
 
 ## 7. `POST /api/fit` — control
@@ -419,12 +420,12 @@ mouse input receive nothing. The browser repaints 250 ms later (`web/terminal.ts
 ```
 
 Resizes the session's real terminal to `cols`×`rows` for **everyone**, including its pane
-on the Mac, which shows it cut off meanwhile (`src/serve/control.ts:309-336`, `src/fit.ts`).
+on the Mac, which shows it cut off meanwhile (`src/serve/control.ts:309-336`, `src/terminal/cmux/fit.ts`).
 Each must be an integer, 20…1000 cols and 20…500 rows, else `400 {"error":"not a terminal size"}`
-(`src/fit.ts:60-67`). `404` if the session has no `workspace` or `surface`.
+(`src/terminal/cmux/fit.ts:60-67`). `404` if the session has no `workspace` or `surface`.
 
 - **It is a lease.** The server lets go automatically if not renewed within 30 s
-  (`src/fit.ts:33,118-120`, swept every 10 s, `src/serve.ts:175`). The browser re-sends
+  (`src/terminal/cmux/fit.ts:33,118-120`, swept every 10 s, `src/serve.ts:176`). The browser re-sends
   `on:true` every 10 s while visible (`web/termfit.ts:17-18,60-66`), sends `on:false` when
   hidden, closed or switched away, and re-sends on resize, debounced 300 ms
   (`web/termfit.ts:89-113`).
@@ -512,11 +513,11 @@ the only directories `/api/spawn` accepts.
 | Body | Does |
 |---|---|
 | `{ "dir": "<projects[].dir>" }` | new empty session there (no prompt is passed) |
-| `{ "dir": "<closed[].cwd>", "resume": "<closed[].id>" }` | reopen a closed session; `resume` must be a UUID (`src/control.ts:194`) |
+| `{ "dir": "<closed[].cwd>", "resume": "<closed[].id>" }` | reopen a closed session; `resume` must be a UUID (`src/control.ts:89`) |
 | `{ "create": "<name>" }` | make a new project folder, then start there. Name `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$` (`src/data/projects.ts:88-99`) |
 
 - `dir` must be one the server offered, else `400 {"error":"not a directory this machine offered"}`
-  (`src/control.ts:189`).
+  (`src/control.ts:84`).
 - `409 {"error":"that session is already open, or opening"}` for `resume` when that
   conversation is live, starting, or was reopened by this server in the last 2 min
   (`src/serve/control.ts:208-209,234-248`). Not an error to retry: refresh the list.

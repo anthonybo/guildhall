@@ -1,6 +1,6 @@
 /**
  * The "Fit" button: size this session's terminal to the window while you look at it, so
- * Claude Code itself lays out at the browser's width — see src/fit.ts for how, and for
+ * Claude Code itself lays out at the browser's width — see src/terminal/cmux/fit.ts for how, and for
  * what it costs elsewhere.
  *
  * On demand, and only while it is actually being looked at. That session is that wide

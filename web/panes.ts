@@ -39,7 +39,7 @@ export function arrangePanes(panes: PaneInfo[], own: string) {
 
 /**
  * Taps on the drawn screen, as terminal cells — so a TUI in another pane can be
- * clicked from a phone (src/control.ts `click`).
+ * clicked from a phone (src/terminal/cmux/index.ts `click`).
  *
  * A TAP, decided on release: the finger moved less than a few pixels and lifted
  * quickly. Anything else was a scroll or a selection and is left to the browser —

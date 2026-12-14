@@ -19,7 +19,7 @@ enum Cmux {
 	/// A click that silently does nothing is the bug this whole file is about, and it
 	/// survived two fixes precisely because every failure went to `/dev/null`. So the
 	/// refusal is now a value the panel can render, and it follows the rule the browser
-	/// side already follows in `src/cmuxreach.ts`: say what is wrong AND what to do.
+	/// side already follows in `src/terminal/cmux/reach.ts`: say what is wrong AND what to do.
 	@MainActor final class Status: ObservableObject {
 		static let shared = Status()
 		@Published var note: String?
@@ -114,7 +114,7 @@ enum Cmux {
 	///
 	/// The password is sent because cmux documents it ("Socket Auth: --password takes
 	/// precedence, then CMUX_SOCKET_PASSWORD, then the password saved in Settings") and
-	/// `src/cmuxreach.ts` reads the same file for the server. But do not assume it is
+	/// `src/terminal/cmux/reach.ts` reads the same file for the server. But do not assume it is
 	/// the way out of `cmuxOnly`: with no password configured in cmux, a launchd child
 	/// supplying one was refused with the same "only processes started inside cmux"
 	/// error, byte for byte. Whether it works once one IS configured in cmux's own
@@ -206,7 +206,7 @@ enum Cmux {
 			return set
 		}
 		// `Resources/bin/cmux`, which is what `cmux` on PATH resolves to. This list
-		// disagreed with src/data/cmux-bin.ts and every entry was wrong in a way that
+		// disagreed with src/terminal/cmux/bin.ts and every entry was wrong in a way that
 		// failed silently:
 		//
 		//   - `Resources/cmux` (first choice) does not exist
