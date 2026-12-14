@@ -28,8 +28,11 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
+// fileURLToPath, not `.pathname`: on Windows the pathname is `/D:/a/...`, which resolved to
+// `D:\D:\a\...` and crashed the check before it read a file.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** British -> American. Only pairs where the American form is unambiguous. */
 const SWAP = {
@@ -124,7 +127,9 @@ function walk(dir, out = []) {
 
 const hits = []
 for (const file of walk(ROOT)) {
-	const rel = path.relative(ROOT, file)
+	// Forward slashes on every platform: the patterns below are written with `/`, and with
+	// Windows' `\` they matched nothing, so src/ and web/ would silently go unchecked there.
+	const rel = path.relative(ROOT, file).split(path.sep).join('/')
 	const markdown = file.endsWith('.md')
 	// Tests are excluded: their names are read by whoever runs the suite, not by a
 	// user, and `test('a colour is kept')` is not prose anybody ships.
