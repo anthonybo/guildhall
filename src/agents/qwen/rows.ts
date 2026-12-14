@@ -15,7 +15,7 @@ import { firstSentence } from '../../data/describe.ts'
 import { hostOf, paneOf, type Seat } from '../../terminal/index.ts'
 import type { Poll, Rows } from '../types.ts'
 import { liveQwen, qwenHome, type QwenEntry } from './registry.ts'
-import { chosenTitle, digestOf, emptyDigest, keepDigests, titleInfo, transcriptOf, workOf, type QwenDigest } from './transcript.ts'
+import { chosenTitle, digestOf, emptyDigest, keepDigests, since, titleInfo, transcriptOf, workOf, type QwenDigest } from './transcript.ts'
 import { homeName, shortTitle } from '../name.ts'
 import { qwenWaiting } from './screen.ts'
 
@@ -153,7 +153,11 @@ export function qwenRows({ now, tabs }: Poll, deps: Deps = {}): Rows {
 	const rows: Session[] = live.map((e) => {
 		const file = transcriptOf(home, e.sessionId, now)
 		if (file) files.add(file)
-		const d = (file && digestOf(file)) || emptyDigest()
+		// Only what this process can still be doing: a call or request from before it started was
+		// made by a process that is gone (killed mid-command, then resumed) and never got a result.
+		// Two seconds of slack for the registry stamping its start a moment after the process began.
+		const all = (file && digestOf(file)) || emptyDigest()
+		const d = e.startedAt > 0 ? since(all, e.startedAt - 2000) : all
 		const seat = tabs.get(e.sessionId)
 		// Rounded: every other session's `stale` is an integer, and the stream's change
 		// guard strips `"stale":\d+` (see codex/sessions.ts on the same point).

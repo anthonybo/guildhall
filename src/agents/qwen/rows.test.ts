@@ -197,3 +197,18 @@ test('a session in a project folder keeps the folder as its project, and a chose
 	const r = qwenRows({ now: NOW, snaps: [], tabs: new Map() }, { home: at, live: () => [entry('n6')], screens: new Screens(async () => null) }).rows[0]!
 	assert.deepEqual([r.proj, r.name], ['example', 'Tidy the parser'])
 })
+
+test('a resumed session is not working on a call its killed predecessor never finished', () => {
+	resetQwenTranscripts()
+	const at = home()
+	const chats = path.join(at, 'projects', 'p', 'chats')
+	fs.mkdirSync(chats, { recursive: true })
+	const before = { type: 'assistant', timestamp: new Date(NOW - 30 * 60_000).toISOString(), message: { parts: [{ functionCall: { id: 'dead', name: 'run_shell_command', args: { command: 'app.exe &' } } }] } }
+	fs.writeFileSync(path.join(chats, 'r1.jsonl'), JSON.stringify(before) + '\n')
+	const resumed = qwenRows({ now: NOW, snaps: [], tabs: new Map() }, { home: at, live: () => [entry('r1', { startedAt: NOW - 60_000 })], screens: new Screens(async () => null) })
+	assert.notEqual(resumed.rows[0]!.state, 'working')
+	assert.doesNotMatch(resumed.rows[0]!.doing, /running/)
+	// The process that made it, still alive, is working on it.
+	const same = qwenRows({ now: NOW, snaps: [], tabs: new Map() }, { home: at, live: () => [entry('r1', { startedAt: NOW - 40 * 60_000 })], screens: new Screens(async () => null) })
+	assert.equal(same.rows[0]!.state, 'working')
+})
