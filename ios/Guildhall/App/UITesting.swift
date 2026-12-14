@@ -10,7 +10,16 @@ import Foundation
 enum UITesting {
 	static let suite = "dev.guildhall.app.ui-testing"
 
-	static var active: Bool { ProcessInfo.processInfo.arguments.contains("-ui-testing") }
+	/// Debug builds only. The app on the phone is a Release build (ios/tools/install.sh), and a
+	/// launch argument there must not be able to seed computers or open a chosen link
+	/// (security review); UI tests run Debug builds in the simulator.
+	static var active: Bool {
+		#if DEBUG
+		ProcessInfo.processInfo.arguments.contains("-ui-testing")
+		#else
+		false
+		#endif
+	}
 
 	/// `GUILDHALL_UI_COMPUTERS`: a JSON array of computers to save, the first current.
 	/// Only ever TEST-ONLY codes for a throwaway server, put there by the test itself.

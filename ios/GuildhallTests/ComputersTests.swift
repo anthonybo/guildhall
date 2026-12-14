@@ -59,6 +59,21 @@ struct ComputersTests {
 		#expect(again.controlPassword == "TEST-ONLY-control")
 	}
 
+	/// Removing the upgraded computer removes the old single-computer copies of its secrets
+	/// too: the form promises its passwords are deleted from this iPhone (security review).
+	@Test func removingTheUpgradedComputerRemovesTheOldCopies() throws {
+		defer { cleanUp() }
+		try seedOldBuild()
+		let settings = store()
+		let first = settings.current
+		let base = try ServerAddress.parse(first.address).get()
+		_ = settings.add(address: "other.example.ts.net")
+		settings.remove(first.id)
+		#expect(try keychain.read(SettingsStore.passcodeAccount) == nil)
+		#expect(try keychain.read(SettingsStore.controlPasswordAccount) == nil)
+		#expect(try keychain.read(KeychainSidStore.legacyAccount(base)) == nil)
+	}
+
 	/// Later changes are the list's: the old items are never read again, so a password
 	/// changed after the upgrade is not undone by the next launch.
 	@Test func theUpgradeDoesNotRunTwice() throws {

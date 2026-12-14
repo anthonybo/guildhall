@@ -127,6 +127,10 @@ struct DeepLinkTests {
 		#expect(match("desktop-a1b2c3d")?.id == pc.id, "the bare name of a saved full one")
 		#expect(match("127.0.0.1:50123")?.id == local.id)
 		#expect(match("secure.tail1234.ts.net:443")?.id == tls.id)
+		// Behind `tailscale serve` the phone saves https (443) while the server names its own
+		// port: the same machine, not a computer to add again.
+		#expect(match("secure.tail1234.ts.net:4319")?.id == tls.id)
+		#expect(match("secure:4319")?.id == tls.id)
 		#expect(match("127.0.0.1") == nil, "another port is another server")
 		#expect(match("desktop-a1b2c3d:4320") == nil)
 		#expect(match("desktop-a1b2c3d.other.ts.net") == nil, "two qualified names are two machines")
@@ -137,7 +141,7 @@ struct DeepLinkTests {
 		#expect(HostPort(link: "desktop-a1b2c3d")?.match(in: saved + [twin]) == nil)
 	}
 
-	/// A link to a computer the phone does not know offers to add it, and one it knows
+	/// A link to a computer the phone does not know only says so (never offers to add it), and one it knows
 	/// without codes offers its form; neither shows a section, so no code from anywhere.
 	@MainActor @Test func boardForUnknownAndIncompleteComputers() {
 		let mac = Computer(name: "Mac", address: "mymac.tail1234.ts.net")

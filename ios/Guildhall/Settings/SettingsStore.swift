@@ -161,6 +161,8 @@ final class SettingsStore {
 	/// replaced by a blank, so there is always a current computer to fill in.
 	func remove(_ id: UUID) {
 		guard let index = computers.firstIndex(where: { $0.id == id }) else { return }
+		let gone = secrets[id] ?? Secrets()
+		let goneBase = try? ServerAddress.parse(computers[index].address).get()
 		computers.remove(at: index)
 		secrets[id] = nil
 		do {
@@ -168,6 +170,16 @@ final class SettingsStore {
 			try keychain.delete(Self.controlAccount(id))
 			for account in try keychain.accounts() where account.hasPrefix(KeychainSidStore.prefix(id)) {
 				try keychain.delete(account)
+			}
+			// The migration leaves the single-computer items in place for an older build. They
+			// are this computer's secrets when they hold the same values; removing it said its
+			// passwords were deleted from this iPhone, and those copies were not (review).
+			let oldPass = (try? keychain.read(Self.passcodeAccount)) ?? nil
+			let oldControl = (try? keychain.read(Self.controlPasswordAccount)) ?? nil
+			if (oldPass ?? "") == gone.passcode && (oldControl ?? "") == gone.control && (oldPass != nil || oldControl != nil) {
+				try keychain.delete(Self.passcodeAccount)
+				try keychain.delete(Self.controlPasswordAccount)
+				if let goneBase { try keychain.delete(KeychainSidStore.legacyAccount(goneBase)) }
 			}
 		} catch {
 			storageError = "\(error)"

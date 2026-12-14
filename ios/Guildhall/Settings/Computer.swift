@@ -4,8 +4,9 @@ import Foundation
 ///
 /// Only what is not secret lives here, and this is what goes to UserDefaults. The passcode
 /// and the control password are kept per computer in the Keychain by `SettingsStore`,
-/// under accounts named by `id`, never by the address: an address can be retyped, and a
-/// secret must not follow it to a different machine.
+/// under accounts named by `id`, never by the address. So retyping a computer's address keeps
+/// its passcode and control password, and they are sent to the new address: correcting a typo
+/// or a renamed machine should not mean typing both again. Add a new computer for a new machine.
 struct Computer: Codable, Identifiable, Hashable, Sendable {
 	let id: UUID
 	/// As the owner typed it; empty means "call it after its host" (`displayName`).
@@ -111,7 +112,14 @@ struct HostPort: Hashable, Sendable, CustomStringConvertible {
 		let known = computers.compactMap { c in c.hostPort.map { (c, $0) } }
 		if let exact = known.first(where: { $0.1 == self }) { return exact.0 }
 		let near = known.filter { $0.1.port == port && $0.1.sameMachineName(as: self) }
-		return near.count == 1 ? near[0].0 : nil
+		if near.count == 1 { return near[0].0 }
+		// A computer reached through `tailscale serve` is saved as https on 443, while its
+		// server names itself with the port it listens on (4319), so name+port never matched
+		// and the screen pushed the owner toward adding a duplicate (security review). So a
+		// computer saved on 443 also answers its server's own port, by name only (never an IP,
+		// where the port is what tells two local servers apart), and only when it is the one.
+		let fronted = known.filter { $0.1.port == 443 && !Self.isIPv4(host) && ($0.1.host == host || $0.1.sameMachineName(as: self)) }
+		return near.isEmpty && fronted.count == 1 ? fronted[0].0 : nil
 	}
 
 	private func sameMachineName(as other: HostPort) -> Bool {

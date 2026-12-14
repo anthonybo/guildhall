@@ -121,13 +121,13 @@ struct GrantsView: View {
 					.accessibilityIdentifier("grants-open-computer")
 			}
 		} else if let unknown = board.unknownFocus {
+			// No "Add" here. Anyone can make this link (a web page, a message, anything that can
+			// post to the notification topic), and a one-tap Add straight into a form asking for
+			// the passcode and control password is how those would be typed into a server the
+			// attacker chose (security review). Adding a computer stays a deliberate act in Settings.
 			Section {
-				Text("\(unknown.description) is not one of your computers. Add it, then enter its passcode and control password.")
-				Button("Add \(unknown.description)") {
-					let added = settings.add(address: unknown.description)
-					router.show(.computer(added.id))
-				}
-				.accessibilityIdentifier("grants-add-computer")
+				Text("\(unknown.description) is not one of your computers, so nothing was asked of it. If it is yours, add it in Settings › Computers; if you do not recognize it, ignore this.")
+					.accessibilityIdentifier("grants-unknown-computer")
 			}
 		}
 	}
