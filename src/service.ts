@@ -1,9 +1,13 @@
-import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_PORT } from './port.ts'
+import { commandOf, portListener } from './platform/processes.ts'
+import { sleepSync } from './platform/run.ts'
+import { launchd } from './platform/service-darwin.ts'
+import type { ServiceBackend, ServiceResult } from './platform/service-types.ts'
+import { windowsService } from './platform/service-win32.ts'
 
 /**
  * Install or remove the login service that serves the browser view.
@@ -18,13 +22,30 @@ import { DEFAULT_PORT } from './port.ts'
  * The panel showing "go run a script in the terminal" was the thing this replaces.
  * A control panel does not get to answer that way — the same objection the control
  * password already records, for the same reason.
+ *
+ * The mechanism is per platform — launchd on macOS, a Startup-folder launcher on Windows
+ * (platform/service-*.ts) — and everything that decides whether it WORKED is here, shared,
+ * because that is the part that went wrong three times (MISTAKES.md: "Reporting that a
+ * service started"). Linux has no mechanism yet: a systemd user unit is the natural one,
+ * and is left for someone who can test it rather than shipped untried.
  */
 
-const LABEL = 'dev.guildhall.headless'
+export type { ServiceResult }
+
 const root = () => path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const agentDir = () => path.join(os.homedir(), 'Library', 'LaunchAgents')
-const agentFile = () => path.join(agentDir(), `${LABEL}.plist`)
-const domain = () => `gui/${process.getuid?.() ?? 0}`
+
+/** This platform's mechanism, or null where there is none. */
+function backend(): ServiceBackend | null {
+	if (process.platform === 'darwin') return launchd
+	if (process.platform === 'win32') return windowsService()
+	return null
+}
+
+const unsupported = (): ServiceResult => ({
+	ok: false,
+	why: `no login service on ${process.platform} yet — run \`guildhall --headless\` from your own startup mechanism`,
+})
+
 /** The port the service will use, from the one place that owns it. */
 function port(): number {
 	try {
@@ -35,10 +56,10 @@ function port(): number {
 	}
 }
 
-/** `&`, `<` and `>` are the three that make a plist unparseable rather than wrong. */
-const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
-export type ServiceResult = { ok: true; note: string } | { ok: false; why: string }
+/** Is this pid another guildhall? Then the port is not a conflict, it is a handover. */
+export function isGuildhall(pid: string): boolean {
+	return /main\.mjs|guildhall/.test(commandOf(pid))
+}
 
 /**
  * Who is listening on a port, if anyone.
@@ -52,105 +73,22 @@ export type ServiceResult = { ok: true; note: string } | { ok: false; why: strin
  * same port looks exactly like a working service. So the holder is identified by
  * pid, not by whether something replies.
  */
-/** Is this pid another guildhall? Then the port is not a conflict, it is a handover. */
-export function isGuildhall(pid: string): boolean {
-	try {
-		const out = execFileSync('/bin/ps', ['-o', 'command=', '-p', pid], { encoding: 'utf8' })
-		return /main\.mjs|guildhall/.test(out)
-	} catch {
-		return false
-	}
-}
-
-export function portHolder(port: number): { pid: string; cmd: string } | null {
-	try {
-		const out = execFileSync('/usr/sbin/lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-F', 'pc'], {
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'ignore'],
-		})
-		// -F pc emits `p<pid>` then `c<command>` on separate lines.
-		const pid = /^p(\d+)/m.exec(out)?.[1]
-		const cmd = /^c(.+)/m.exec(out)?.[1]
-		return pid ? { pid, cmd: cmd ?? 'something' } : null
-	} catch {
-		// lsof missing, or nothing listening — both mean "no known holder".
-		return null
-	}
-}
-
-/** The job's last exit code, or null when launchd has no opinion yet. */
-function lastExit(): number | null {
-	const r = spawnSync('/bin/launchctl', ['print', `${domain()}/${LABEL}`], { encoding: 'utf8' })
-	const m = /last exit code = (\d+)/.exec(r.stdout ?? '')
-	return m ? Number(m[1]) : null
-}
+export const portHolder = (p: number): { pid: string; cmd: string } | null => portListener(p)
 
 /** Is the job loaded right now? The only honest answer to "is it serving". */
 export function serviceLoaded(): boolean {
-	if (process.platform !== 'darwin') return false
-	const r = spawnSync('/bin/launchctl', ['print', `${domain()}/${LABEL}`], { stdio: 'ignore' })
-	return r.status === 0
+	return backend()?.loaded() ?? false
 }
 
 export function serviceInstalled(): boolean {
-	return fs.existsSync(agentFile())
-}
-
-/**
- * Wait for a bootout to actually take effect.
- *
- * `bootout` returns when the request is accepted, not when the job is gone. A
- * bootstrap into that window fails with `Bootstrap failed: 5: Input/output error`,
- * which is launchd's way of saying the label is already loaded — the failure that
- * broke `--upgrade` on a machine whose app was slower to quit than mine.
- */
-function settle(): void {
-	for (let i = 0; i < 40 && serviceLoaded(); i++) {
-		// 250ms, matching the installer's loop. Ten seconds total is far longer than a
-		// node process needs and still finite.
-		spawnSync('/bin/sleep', ['0.25'])
-	}
-}
-
-/** Write the LaunchAgent, substituting this machine's paths into the template. */
-function writeAgent(): ServiceResult {
-	const template = path.join(root(), 'contrib', `${LABEL}.plist`)
-	let body: string
-	try {
-		body = fs.readFileSync(template, 'utf8')
-	} catch {
-		return { ok: false, why: `cannot read ${template} — is this a git checkout?` }
-	}
-	// `process.execPath` rather than a PATH lookup: launchd starts the job with almost
-	// no environment, so the node that runs it has to be named absolutely. This is the
-	// node running right now, which is the one the caller meant.
-	body = body
-		.replaceAll('/CHANGEME-NODE', xml(process.execPath))
-		.replaceAll('/Users/CHANGEME/projects/guildhall', xml(root()))
-		.replaceAll('/Users/CHANGEME', xml(os.homedir()))
-	if (body.includes('CHANGEME')) {
-		return { ok: false, why: 'a placeholder survived substitution; refusing to hand launchd a broken job' }
-	}
-	try {
-		fs.mkdirSync(agentDir(), { recursive: true })
-		fs.mkdirSync(path.join(os.homedir(), 'Library', 'Logs'), { recursive: true })
-		fs.writeFileSync(agentFile(), body)
-	} catch (e) {
-		return { ok: false, why: `cannot write ${agentFile()}: ${(e as Error).message}` }
-	}
-	// plutil is the difference between a clear failure here and a job that silently
-	// never starts.
-	try {
-		execFileSync('/usr/bin/plutil', ['-lint', agentFile()], { stdio: 'ignore' })
-	} catch {
-		return { ok: false, why: `${agentFile()} is not valid plist` }
-	}
-	return { ok: true, note: 'written' }
+	const b = backend()
+	return b ? fs.existsSync(b.file()) : false
 }
 
 /** Turn the browser-view service on: install the agent if needed, then load it. */
 export function serviceOn(): ServiceResult {
-	if (process.platform !== 'darwin') return { ok: false, why: 'launchd is macOS only' }
+	const b = backend()
+	if (!b) return unsupported()
 	// A port held by ANOTHER GUILDHALL is not a conflict and must not be reported as
 	// one. The room already treats this arrangement as normal in the other order —
 	// "a room opened after the service cannot have the port and does not need it" —
@@ -162,23 +100,16 @@ export function serviceOn(): ServiceResult {
 	// take over the moment the room lets go.
 	const before = portHolder(port())
 	const handover = before !== null && isGuildhall(before.pid)
-	if (before && !handover && !serviceLoaded()) {
+	if (before && !handover && !b.loaded()) {
 		return {
 			ok: false,
 			why: `port ${port()} is held by ${before.cmd} (pid ${before.pid}), which is not guildhall. Choose another port.`,
 		}
 	}
-	const written = writeAgent()
+	const written = b.install(root())
 	if (!written.ok) return written
-	// Always bootout first: launchd caches the job definition, so writing the plist
-	// changes nothing about a job it is already holding.
-	spawnSync('/bin/launchctl', ['bootout', `${domain()}/${LABEL}`], { stdio: 'ignore' })
-	settle()
-	const r = spawnSync('/bin/launchctl', ['bootstrap', domain(), agentFile()], { encoding: 'utf8' })
-	if (r.status !== 0 && !serviceLoaded()) {
-		const said = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim()
-		return { ok: false, why: said || `launchctl bootstrap exited ${r.status}` }
-	}
+	const started = b.start()
+	if (!started.ok) return started
 	// Wait until OUR job is the thing listening, and say so only then.
 	//
 	// Three weaker versions of this check were wrong in a way that mattered. Returning
@@ -201,31 +132,27 @@ export function serviceOn(): ServiceResult {
 			note: `installed. A guildhall room (pid ${before.pid}) is serving port ${port()} right now, so the browser view already works; the service takes over when that room stops.`,
 		}
 	}
-	for (let i = 0; i < 40; i++) {
-		const code = lastExit()
+	const deadline = Date.now() + b.waitMs
+	for (let i = 0; i < 40 && Date.now() < deadline; i++) {
+		const code = b.lastExit()
 		if (code !== null && code !== 0) {
-			const tail = logTail()
+			const tail = logTail(b)
 			return { ok: false, why: `it starts and immediately exits (code ${code})${tail ? `: ${tail}` : ''}` }
 		}
 		const holder = portHolder(port())
-		if (holder && holder.pid === servicePid()) return { ok: true, note: 'serving' }
-		spawnSync('/bin/sleep', ['0.25'])
+		if (holder && holder.pid === b.pid()) return { ok: true, note: 'serving' }
+		sleepSync(250)
 	}
-	const tail = logTail()
-	return { ok: false, why: `it loaded but is not listening on port ${port()} after ten seconds${tail ? `: ${tail}` : ''}` }
-}
-
-/** The pid launchd currently has for the job, as a string to compare with lsof's. */
-function servicePid(): string | null {
-	const r = spawnSync('/bin/launchctl', ['print', `${domain()}/${LABEL}`], { encoding: 'utf8' })
-	return /pid = (\d+)/.exec(r.stdout ?? '')?.[1] ?? null
+	const tail = logTail(b)
+	// Forty quarter-second polls is the ten seconds; a bounded backend says its own bound.
+	const waited = Number.isFinite(b.waitMs) ? `${b.waitMs / 1000} seconds` : 'ten seconds'
+	return { ok: false, why: `it loaded but is not listening on port ${port()} after ${waited}${tail ? `: ${tail}` : ''}` }
 }
 
 /** The last line of the service's own log, which usually says exactly what failed. */
-function logTail(): string {
+function logTail(b: ServiceBackend): string {
 	try {
-		const f = path.join(os.homedir(), 'Library', 'Logs', 'guildhall-headless.log')
-		const lines = fs.readFileSync(f, 'utf8').trim().split('\n')
+		const lines = fs.readFileSync(b.logFile(), 'utf8').trim().split(/\r?\n/)
 		return lines[lines.length - 1]?.replace(/^\S+ \S+\s+/, '') ?? ''
 	} catch {
 		return ''
@@ -240,14 +167,14 @@ function logTail(): string {
  * same shape of surprise as the default that made this setting necessary.
  */
 export function serviceOff(): ServiceResult {
-	if (process.platform !== 'darwin') return { ok: false, why: 'launchd is macOS only' }
-	spawnSync('/bin/launchctl', ['bootout', `${domain()}/${LABEL}`], { stdio: 'ignore' })
-	settle()
+	const b = backend()
+	if (!b) return unsupported()
+	b.stop()
 	try {
-		if (fs.existsSync(agentFile())) fs.unlinkSync(agentFile())
+		if (fs.existsSync(b.file())) fs.unlinkSync(b.file())
 	} catch (e) {
-		return { ok: false, why: `stopped it, but could not remove ${agentFile()}: ${(e as Error).message}` }
+		return { ok: false, why: `stopped it, but could not remove ${b.file()}: ${(e as Error).message}` }
 	}
-	if (serviceLoaded()) return { ok: false, why: 'launchd still reports the job as loaded' }
+	if (b.loaded()) return { ok: false, why: `${b.what} still reports the job as loaded` }
 	return { ok: true, note: 'stopped' }
 }
