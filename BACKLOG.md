@@ -18,6 +18,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-12 | pending@6812f01 | On the PC (feature/qwen): switch `qwen` on in the `?` panel, start Qwen Code in a herdr pane. On the phone or browser its row has the violet star, its screen and history open, a message sent arrives once and is answered, and when it asks to allow a tool the row says it needs you and Enter answers it. Claude rows look as before | B-15 |
 | V-11 | pending@1fb75b4 | In the app: the computer menu on the home screen lists your Mac; Add computer… the PC (http://desktop-b8dbmqb:4319 + its codes). Your Mac's settings were carried over untouched. Switching shows the PC's sessions | B-19 |
 | V-10 | pending@34930af | PC: git pull, npm install, restart guildhall. When I request control from the Mac, a phone notification with a code arrives; tapping it opens Control requests in the app (after the app is reinstalled), the code matches, Approve works, and Revoke cuts it off | B-20 |
 | V-09 | pending@8389654 | On the PC: run node dist/main.mjs --set-control-password, type it, press Enter: it says ok straight away. Then --set-control on, and typing from the browser here works | B-18 |
@@ -48,7 +49,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-18 | P1 | bug | verify | On Windows a switch in the room (after setting the control password) takes a long time to go from off to on, and closing the room before it does loses the change |
 | B-17 | P1 | bug | verify | Sharing on the PC answered only the PC itself (host 127.0.0.1) and nothing said so; reaching it needed config.json edited by hand. Default to the user's Tailscale devices and show the address |
 | B-16 | P3 | bug | open | `guildhall --sessions` (one poll, then exit) shows herdr sessions with no terminal: it exits before herdr's first background refresh |
-| B-15 | P2 | feature | needs design | Support sessions that run local AI models (e.g. Qwen) on the owner's Windows machine |
+| B-15 | P2 | feature | verify | Support sessions that run local AI models (e.g. Qwen) on the owner's Windows machine |
 | B-14 | P2 | feature | partly | Run guildhall on the owner's Windows machine (never built or tested there; control needs cmux, which is macOS only) |
 | B-13 | P2 | feature | verify | Draw the pictures a session's screen shows on the iPhone, not only their file names |
 | B-12 | P2 | feature | needs design | A session started from the phone opens a new cmux tab even when a tab named for its project exists |
@@ -86,6 +87,12 @@ indented. Items without a note need no bullet.
   Wanted: a list of computers with their own codes, a switcher (or one combined session list), and
   notifications from each. Mostly iPhone app work, plus a computer switcher in the browser view. Owner uses
   the browser for the PC meanwhile.
+- **B-15 Qwen Code.** On feature/qwen: the harnesses behind `src/agents/` (Claude and Codex byte-identical
+  before and after), Qwen Code read from its registry and transcripts, seated by herdr's Qwen integration,
+  typed into and its dialogs answered like Claude's. Verified live on the PC against the local model in a
+  scratch pane: row seated, send arrived once, working then done, a write_file dialog read as needs-you,
+  `y` refused, Enter allowed it, history with results. Left: V-12 by the owner, the iPhone mug color built on
+  the Mac (Swift cannot build here), and merging.
 - **B-21 Typing into the Qwen4 app's sessions.** They are shown read-only (B-15). The Web Shell is a daemon
   that writes `~/.qwen/daemon/daemon-<port>.json` (url, workspaces, `auth`) and runs prompts through its own
   API — the transcripts carry its `turn_attempt` and `turn_result` records — so a message could be posted

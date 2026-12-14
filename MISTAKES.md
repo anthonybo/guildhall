@@ -1489,3 +1489,19 @@ CALLER's tab, not the one on screen (it named Guildhall while IPTV was showing);
 no caller context (`rpc workspace.current` from the headless service). And the
 `select-workspace` refusal recorded above was for a launchd process under `cmuxOnly`;
 with `socketControlMode: allowAll` the headless service is allowed.
+
+## A finished Qwen Code session read as working
+
+**Status: fixed on feature/qwen.** The first Qwen reader (6812f01) called a session working
+while any model request in its transcript was open. Unit tests built on invented records
+passed; the first live run did not: after Qwen answered "ready" the screen showed the idle
+composer, and the row said working for as long as anyone watched.
+
+| What looked right | Why it was wrong | What was measured |
+|---|---|---|
+| An open `request_lifecycle` means the session is busy | Qwen Code runs its own housekeeping after every turn, as a subagent, with requests in the same transcript | After the turn's request ended at 20:22:49, `managed-auto-memory-extractor-…` requests ran until 20:23:10, each carrying `subagentId` |
+| The newest `api_response` is the session's context use | The housekeeping's responses are newest | 6,566 tokens from the extractor against 10,583 from the turn; Qwen's own footer said 10.8% of 98.3k, which is the turn's |
+
+**Rule:** a request with a `subagentId` is not the session's. And for a new harness, invented
+fixtures prove the parser, not the premise: watch one real session end before trusting a
+"working" rule.

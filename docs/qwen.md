@@ -36,7 +36,15 @@ the Web Shell's HTTP API is BACKLOG B-21.
 **Working or idle, from the transcript.** An open model request (a `ui_telemetry`
 `request_lifecycle` that started and has not ended) or a tool call with no result yet
 is working, while the file keeps moving; after 45 quiet minutes it is not, the same
-window Claude Code's state uses for a session killed mid-turn.
+window Claude Code's state uses for a session killed mid-turn. A request carrying a
+`subagentId` is not the session's: Qwen Code runs a memory extractor after every turn
+while the screen already shows the idle composer (MISTAKES.md, "A finished Qwen Code
+session read as working").
+
+**After a turn Qwen suggests a next prompt inside the composer.** The send check reads
+it as text in the box, which is harmless: it presses Enter only while the box holds the
+message just typed, so a suggestion is never submitted. A test replays the measured
+screens.
 
 **Which pane.** herdr's Qwen integration (installed by herdr, a `SessionStart` hook in
 `~/.qwen/settings.json`) reports the session id of the Qwen Code in each pane. Measured:
