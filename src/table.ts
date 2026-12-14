@@ -346,10 +346,12 @@ export function footer(
  * — so this takes a row of the room rather than hiding in a log file, and it
  * names the project so "which session did that go to" needs no investigation.
  */
-export function remoteLine(e: { at: number; proj: string; text: string; ok: boolean }, cols: number) {
+export function remoteLine(e: { at: number; proj: string; text: string; ok: boolean; by?: string }, cols: number) {
 	const when = new Date(e.at).toLocaleTimeString()
 	const mark = e.ok ? '⇢' : '✗'
-	const head = ` ${mark} remote → ${e.proj} ${when}  `
+	// `by` names a grant when one did it, so a send from another computer is told apart
+	// from one from the phone; no project for a line about a grant itself.
+	const head = ` ${mark} ${e.by ?? 'remote'}${e.proj ? ` → ${e.proj}` : ''} ${when}  `
 	const room = Math.max(0, cols - [...head].length - 1)
 	const body = cut(e.text, room)
 	const tint = e.ok ? C.screenAgent : LOOK.error.color

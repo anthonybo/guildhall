@@ -440,3 +440,19 @@ test("the room's notify log is private and appends", () => {
 	assert.match(fs.readFileSync(file, 'utf8'), /first\n.*second\n$/)
 	fs.unlinkSync(file)
 })
+
+test('a grant request is one notification, linked to the grants screen, whoever leads', async () => {
+	const f = fake()
+	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => false, log: () => {}, tokenFile: path.join(dir, 'no-token'), fetch: f.fetch })
+	n.alert('A computer asks to control this one', '100.64.0.2 — code 4821') // allow-personal: a synthetic CGNAT address
+	await flush()
+	assert.equal(f.calls.length, 1)
+	assert.equal(f.calls[0].body.click, 'guildhall://grants')
+	assert.equal(f.calls[0].body.topic, TOPIC)
+	assert.match(f.calls[0].body.message, /code 4821/)
+	// and nothing at all when notifications are off
+	const off = fake()
+	new Notifier({ settings: () => null, leader: () => true, log: () => {}, fetch: off.fetch }).alert('x', 'y')
+	await flush()
+	assert.equal(off.calls.length, 0)
+})

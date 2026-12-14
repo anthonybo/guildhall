@@ -16,7 +16,7 @@ import { answerLocally, answeringLocally } from '../serve/local.ts'
 import { Notifier, fileLog } from '../notify.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
 import { imageIds, sent } from './images.ts'
-import { adoptDiskSettings, adoptNotify, serveError, serveHandover, server, syncServe } from './serving.ts'
+import { adoptDiskSettings, adoptNotify, serveError, serveHandover, server, setGrantAlert, syncServe } from './serving.ts'
 import { animate, layout, sessions, setSessions } from './state.ts'
 import { draw } from './draw.ts'
 import { cleanup, onInput } from './keys.ts'
@@ -35,6 +35,7 @@ let timers: NodeJS.Timeout[] = []
  */
 let logLine: (line: string) => void = fileLog()
 const notifier = new Notifier({ settings: () => cfg.notify, leader: answeringLocally, log: (l) => logLine(l) })
+setGrantAlert((title, text) => notifier.alert(title, text))
 
 function start() {
 	for (const t of timers) clearInterval(t)

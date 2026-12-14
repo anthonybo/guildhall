@@ -25,7 +25,7 @@ import { othersNote } from '../servers.ts'
 import { IMAGES, cfg } from './run.ts'
 import { paint } from './screen.ts'
 import { LEVEL_LOOK, drawDeskScreens, drawImages, drawMonitors, drawPlates, drawProps, resetSentinel } from './images.ts'
-import { remoteLog, serveError, serveHandover, server } from './serving.ts'
+import { remoteLog, serveError, serveHandover, server, waitingLine } from './serving.ts'
 import { ctlNote, ctlPass, helpOpen, helpScroll, pin, pinNote, portEntry, portNote, showHelp } from './keys.ts'
 import { cv, deskScreens, expanded, faultsOnly, geom, labels, mode, office, screenFrame, selectedId, sessions, visible } from './state.ts'
 
@@ -195,7 +195,9 @@ export function draw() {
 	// The newest remote send, on this machine's own screen. It takes a row from
 	// the room rather than being tucked somewhere quiet: the whole reason it
 	// exists is that somebody typing here from a phone must be impossible to miss.
-	const remote = cfg.control && remoteLog.length ? T.remoteLine(remoteLog[0], cols) : null
+	// A grant request waiting on the owner outranks the newest send: see waitingLine.
+	const shown = cfg.control ? (waitingLine() ?? remoteLog[0]) : undefined
+	const remote = shown ? T.remoteLine(shown, cols) : null
 	if (remote) body.pop()
 	while (body.length < rows) body.push('')
 	const awakeState = { armed: awake.isArmed(), holding: awake.isHolding(), always: awake.isAlways() }

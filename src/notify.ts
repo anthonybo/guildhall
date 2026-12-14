@@ -343,6 +343,24 @@ export class Notifier {
 		this.o.log(line)
 	}
 
+	/**
+	 * One notification that is not about a session: a computer asking for control.
+	 *
+	 * Not gated on `leader()`: only the process holding the HTTP port receives a request, so
+	 * exactly one process ever calls this for it. The link opens the app's grants screen;
+	 * the app refuses links it does not know, so an older app simply opens ntfy.
+	 */
+	alert(title: string, text: string) {
+		const n = this.o.settings()
+		if (!n) return
+		const where = target(n)
+		if ('why' in where) return this.say(`notify: not sending — ${where.why}`)
+		const auth = token(this.o.tokenFile)
+		if ('why' in auth) return this.say(`notify: not sending — ${auth.why}`)
+		if (this.inFlight >= IN_FLIGHT) return
+		this.post(where.url, auth.token, { topic: n.topic, title: cut(title, 80), message: cut(text, 240), priority: 4, tags: ['key'], click: 'guildhall://grants' })
+	}
+
 	private send(events: Event[]) {
 		const n = this.o.settings()
 		// Not configured, or not the elected process: the transition is recorded above and

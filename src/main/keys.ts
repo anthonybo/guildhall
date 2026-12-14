@@ -20,7 +20,7 @@ import { bindAddress } from '../sharing.ts'
 import { cfg } from './run.ts'
 import { OUT, alt, eraseDisplay, resetPrev } from './screen.ts'
 import { cell, imageIds, sent, setCell } from './images.ts'
-import { copyAddress, cycleReach, movePort, server } from './serving.ts'
+import { approveWaiting, copyAddress, cycleReach, movePort, server } from './serving.ts'
 import { toggleAwake, toggleCodex, toggleLabels, toggleShare } from './toggles.ts'
 import {
 	deskScreens,
@@ -405,6 +405,11 @@ export function onKey(b: Buffer) {
 		layout()
 	} else if (k === 's') {
 		toggleShare()
+	} else if (k === 'G' && cfg.control) {
+		// Approve the waiting grant request for an hour. Allowed without the control password
+		// because whoever presses a key here is at this machine, which is more than the
+		// password proves. Shift, not `g`: a stray lowercase key must not hand out control.
+		approveWaiting()
 	} else if (k === 'a') {
 		toggleAwake()
 	} else if (/^[0-9]$/.test(k)) jump(k === '0' ? 10 : Number(k))

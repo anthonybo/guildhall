@@ -7,6 +7,8 @@ import { clipboard } from '../kitty.ts'
 import * as awake from '../awake.ts'
 import * as cfgStore from '../config.ts'
 import { createServer } from '../serve.ts'
+import type { GrantEvent } from '../serve/http.ts'
+import { approveGrant, newestPending } from '../grants.ts'
 import { HOSTS, type Share, bindAddress, shareOf } from '../sharing.ts'
 import { isGuildhall, portHolder } from '../service.ts'
 import { announce, withdraw } from '../servers.ts'
@@ -38,7 +40,46 @@ export let serveHandover = false
  * must not be able to act invisibly, and the machine's own screen is the one
  * place the person who owns it is certain to be looking.
  */
-export const remoteLog: { at: number; proj: string; text: string; ok: boolean }[] = []
+export const remoteLog: { at: number; proj: string; text: string; ok: boolean; by?: string }[] = []
+
+/**
+ * How a grant request reaches the phone. Set by room.ts, which owns the notifier; a setter
+ * rather than an import because room.ts already imports this module.
+ */
+let grantAlert: ((title: string, message: string) => void) | null = null
+export const setGrantAlert = (f: (title: string, message: string) => void) => (grantAlert = f)
+
+const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5)
+
+/**
+ * The request still waiting, if any, as the remote line draws it. It holds that line for as
+ * long as it waits rather than scrolling off under the next send: the owner has to see the
+ * code to compare it, and approving is the one thing here that hands out control.
+ */
+export function waitingLine(now = Date.now()) {
+	const p = newestPending(now)
+	return p && { at: p.created, proj: '', text: grantLine({ kind: 'asked', from: p.from, label: p.label, code: p.code, minutes: p.minutes }), ok: true, by: 'grant' }
+}
+
+/** The room's `G`: approve the waiting request for an hour, and log it like any approval. */
+export function approveWaiting() {
+	const p = newestPending()
+	const r = p && approveGrant(p.id, 60)
+	if (r?.ok) logGrant({ kind: 'approved', from: r.grant.from, label: r.grant.label, expires: r.grant.expires })
+}
+
+function logGrant(e: GrantEvent) {
+	remoteLog.unshift({ at: Date.now(), proj: '', text: grantLine(e), ok: e.kind !== 'denied', by: 'grant' })
+	remoteLog.length = Math.min(remoteLog.length, 20)
+}
+
+/** A grant event as one line of the remote log. */
+function grantLine(e: GrantEvent): string {
+	const who = e.label ? `${e.from} (says it is "${e.label}")` : e.from
+	if (e.kind === 'asked') return `${who} asks for control for ${e.minutes} min — code ${e.code} · G approves 1 h`
+	if (e.kind === 'approved') return `${who} may control until ${hhmm(e.expires ?? 0)}`
+	return `${who} ${e.kind}`
+}
 
 /** Start or stop the listener to match the setting. Returns what happened. */
 export function syncServe() {
@@ -60,12 +101,19 @@ export function syncServe() {
 			// read at call time, so toggling control in the running app takes effect
 			// at once rather than at the next restart
 			control: () => cfg.control,
-			onSend: (proj, text, ok) => {
+			onSend: (proj, text, ok, by) => {
 				// Every remote send is announced here. Somebody typing into this
 				// machine from a phone must not be able to do it without it appearing
 				// on the machine's own screen.
-				remoteLog.unshift({ at: Date.now(), proj, text, ok })
+				remoteLog.unshift({ at: Date.now(), proj, text, ok, by })
 				remoteLog.length = Math.min(remoteLog.length, 20)
+				draw()
+			},
+			onGrant: (e) => {
+				logGrant(e)
+				// The code, and nothing secret: it is shown on this screen anyway, and it is
+				// only good for matching against what the asking computer prints.
+				if (e.kind === 'asked') grantAlert?.('A computer asks to control this one', `${e.from}${e.label ? ` ("${e.label}")` : ''} — code ${e.code}`)
 				draw()
 			},
 		})
