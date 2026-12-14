@@ -150,6 +150,19 @@ export function snapshot(): Snapshot {
 }
 
 /**
+ * `Host.idleNow`: whether this one pane is a bare shell right now. The state file is read
+ * again (its tty for the pane may have changed) and `ps` asked again, never the getter of
+ * a snapshot somebody took earlier. A pane cmux does not list, or lists in another
+ * workspace, is not idle as far as anyone can tell.
+ */
+export function idleNow(workspace: string, surface: string | undefined, idleTtysNow: () => Set<string> = idleTtys): boolean {
+	if (!surface) return false
+	cmuxMap()
+	const p = paneList.find((x) => x.at.surface === surface && x.at.workspace === workspace)
+	return !!p && /^ttys?\d+$/.test(p.tty) && idleTtysNow().has(p.tty)
+}
+
+/**
  * Tabs holding no agent, by the directory they are open in.
  *
  * For sessions cmux does not know are sessions. `cmuxMap` matches a tab to a

@@ -221,6 +221,14 @@ export function herdrHost(opts: HerdrOptions = {}): Host {
 			return done(await run(['pane', 'send-keys', pane, name]))
 		},
 
+		async idleNow(ref) {
+			const pane = paneOf(ref, true)
+			if (typeof pane !== 'string') return false
+			// One process spawn, asked now: the snapshot's `idle` is from the last refresh.
+			const r = result<{ process_info?: HProcs }>(await run(['pane', 'process-info', '--pane', pane]))
+			return r.ok && idleShell(r.result.process_info)
+		},
+
 		async spawn(dir, title, command) {
 			if (!dir || /[\0\r\n]/.test(dir)) return fail('not a directory')
 			// One line: a newline would run whatever follows it as a second command.

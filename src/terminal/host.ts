@@ -96,6 +96,13 @@ export interface Host {
 
 	key(pane: PaneRef, key: KeyName): Promise<Result>
 
+	/** Whether the pane is a bare shell at this moment (`Shell.idle`, asked again), checked
+	 *  right before a command is typed into it. Required, and false whenever it cannot tell:
+	 *  `Shell.idle` may be seconds old — herdr's comes from a background refresh up to ~4s
+	 *  old, and a reviewer measured idle=true 1.5s after `sleep 8` started — and typing
+	 *  `cd … && claude …` into a vim somebody just opened is the one thing this must not do. */
+	idleNow(pane: PaneRef): Promise<boolean>
+
 	/** A new tab in `dir` running `command`. Resolves to the new pane. */
 	spawn(dir: string, title: string, command: string): Promise<Result & { pane?: PaneRef }>
 

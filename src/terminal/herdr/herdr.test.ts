@@ -331,6 +331,20 @@ test('every key the server accepts maps to a herdr key name, and nothing else do
 	assert.equal(f.calls.length, n)
 })
 
+test('idleNow asks herdr now, not the last refresh', async () => {
+	const { h, f } = host()
+	h.snapshot()
+	await settle()
+	const n = f.calls.length
+	assert.equal(await h.idleNow({ host: 'herdr', workspace: 'w1', surface: 'w1:p2' }), true)
+	assert.deepEqual(f.calls.at(-1), ['pane', 'process-info', '--pane', 'w1:p2'])
+	assert.equal(await h.idleNow({ host: 'herdr', workspace: 'w1', surface: 'w1:p1' }), false, 'claude in the foreground')
+	assert.equal(f.calls.length, n + 2, 'one process-info per question')
+	assert.equal(await h.idleNow({ host: 'herdr', workspace: 'w2', surface: 'w1:p2' }), false, 'a pane in another workspace')
+	assert.equal(await h.idleNow({ host: 'herdr', workspace: 'w1' }), false, 'no pane named')
+	assert.equal(f.calls.length, n + 2, 'and neither of those reached herdr')
+})
+
 // --- opening a tab -------------------------------------------------------------------------
 
 test('spawn makes a workspace, waits for its shell, clears the line, then runs the command', async () => {
