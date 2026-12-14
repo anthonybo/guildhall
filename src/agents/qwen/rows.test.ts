@@ -117,6 +117,15 @@ test('a row per live session, marked as Qwen and titled from its transcript', ()
 	assert.deepEqual(deal, ['s1'])
 })
 
+test('a conversation open in two places says so, whatever it is doing', () => {
+	resetQwenTranscripts()
+	const { rows } = qwenRows({ now: NOW, snaps: [], tabs: new Map() }, { home: home(), live: () => [entry('t', { holders: 2 })], screens: new Screens(async () => null) })
+	assert.match(rows[0]!.doing, /open in two places/)
+	assert.equal(rows[0]!.short, 'open twice')
+	const one = qwenRows({ now: NOW, snaps: [], tabs: new Map() }, { home: home(), live: () => [entry('t', { holders: 1 })], screens: new Screens(async () => null) })
+	assert.doesNotMatch(one.rows[0]!.doing, /two places/)
+})
+
 test("the Qwen4 app's Web Shell session is shown, says where it is, and its screen is never read", () => {
 	resetQwenTranscripts()
 	const at = home()

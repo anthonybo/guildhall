@@ -74,7 +74,7 @@ test('a start time not known yet keeps the session, and a pid the process table 
 	assert.equal(isLive(e, { alive: () => true, started: () => null }), false)
 })
 
-test('one session in two files is listed once, from the newer process', () => {
+test('one session in two files is listed once, from the newer process, and says it has two holders', () => {
 	const at = home({
 		'21.json': entry(21, 'same', { startedAt: T0 - 5000 }),
 		'22-ff.json': entry(22, 'same', { startedAt: T0 }),
@@ -82,6 +82,18 @@ test('one session in two files is listed once, from the newer process', () => {
 	const live = liveQwen(at, all)
 	assert.equal(live.length, 1)
 	assert.equal(live[0]!.pid, 22)
+	assert.equal(live[0]!.holders, 2)
+})
+
+test('open in a terminal and the Web Shell at once, the row is the terminal one', () => {
+	// The terminal has the pane to read and type into; the Web Shell has none.
+	const at = home({
+		'21.json': entry(21, 'same', { startedAt: T0 - 5000, kind: 'tui' }),
+		'22-ff.json': entry(22, 'same', { startedAt: T0, kind: 'serve' }),
+	})
+	const [e] = liveQwen(at, all)
+	assert.deepEqual([e!.pid, e!.kind, e!.holders], [21, 'tui', 2])
+	assert.equal(liveQwen(home({ '31.json': entry(31, 'one') }), all)[0]!.holders, 1)
 })
 
 test('files that are not registry entries are ignored, and a missing directory is no sessions', () => {

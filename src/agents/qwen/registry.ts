@@ -35,6 +35,9 @@ export type QwenEntry = {
 	startedAt: number
 	kind: 'tui' | 'serve' | string
 	qwenVersion?: string
+	/** How many live processes have this conversation open; set by `liveQwen`. More than one
+	 *  means it is forking (see there). */
+	holders?: number
 }
 
 /** Where Qwen Code keeps its state. A parameter everywhere below, so tests never read it. */
@@ -111,8 +114,11 @@ export function isLive(e: QwenEntry, deps: Deps = {}): boolean {
 /**
  * Every live session, one per session id.
  *
- * One id can appear in two files — a session resumed in a new process leaves the old
- * file behind — so the newest live one wins.
+ * One id in two LIVE files means one conversation open in two processes at once — a
+ * terminal and the Qwen4 app's Web Shell, say. Measured: neither locks the conversation or
+ * re-reads it while open, so each carries on from its own copy and the transcript forks.
+ * The row is the terminal's when there is one (that is the one with a pane to read and type
+ * into), and `holders` says how many processes have it, so the row can warn.
  */
 export function liveQwen(home = qwenHome(), deps: Deps = {}): QwenEntry[] {
 	const dir = path.join(home, 'sessions')
@@ -134,7 +140,11 @@ export function liveQwen(home = qwenHome(), deps: Deps = {}): QwenEntry[] {
 		const e = parseEntry(text)
 		if (!e || !isLive(e, deps)) continue
 		const had = byId.get(e.sessionId)
-		if (!had || e.startedAt > had.startedAt) byId.set(e.sessionId, e)
+		const holders = (had?.holders ?? 0) + 1
+		// A terminal over a Web Shell; between two of a kind, the newer.
+		const rank = (x: QwenEntry) => (x.kind === 'tui' ? 1 : 0)
+		const better = !had || rank(e) > rank(had) || (rank(e) === rank(had) && e.startedAt > had.startedAt)
+		byId.set(e.sessionId, { ...(better ? e : had!), holders })
 	}
 	return [...byId.values()]
 }
