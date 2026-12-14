@@ -623,13 +623,51 @@ The local half is git only and takes about two seconds. Workflow runs and
 Cloudflare deploys take about seventeen, because every Worker repo spawns its own
 wrangler, so they are fetched only when you ask — the toggle is remembered.
 
+## Terminals: cmux and herdr
+
+Reading a session's screen, typing into it from the phone, and opening tabs all go
+through the terminal the session runs in. guildhall speaks to two:
+
+- **[cmux](https://cmux.dev)**, a Mac app. Everything works, including taps in a
+  pane beside the chat and holding a pane at the phone's size.
+- **[herdr](https://herdr.ink)**, a terminal multiplexer that runs inside the terminal
+  you already use, on macOS, Linux and Windows. Everything works except taps inside a
+  pane (herdr has no way to send a click) — a backlog beside the chat is driven with
+  its keys instead.
+
+On the Mac both are on, cmux first: new tabs open in cmux, and sessions running in
+herdr are found too. Elsewhere herdr is the only one. `GUILDHALL_TERMINALS=herdr,cmux`
+picks them and their order. Each lives in its own folder under `src/terminal/`, behind
+the interface in `src/terminal/host.ts`; adding another terminal is another folder.
+
+### Running on Windows
+
+Not yet tried on a real Windows machine — the code paths are covered by tests that
+fake Windows' tools, and CI runs the checks on Windows. Please report what breaks.
+
+1. Install [Node](https://nodejs.org) 20 or newer, Git, and Claude Code.
+2. Install herdr from PowerShell, then open a new window so it is on PATH:
+   `powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"`
+3. In Windows Terminal, run `herdr`, and start your Claude sessions in its panes
+   (`claude` at a pane's prompt). Sessions started outside herdr are shown, but
+   cannot be typed into.
+4. Get guildhall: `git clone`, then `npm install` (which builds it).
+5. Run `node dist/main.mjs` for the room in the terminal, or
+   `node dist/main.mjs --headless` to serve the browser and the phone. The `guildhall`
+   command from `npm link` is a shell script, so on Windows call node directly.
+6. To serve at login: `node dist/main.mjs --set-serve on`. It adds a hidden launcher to
+   your Startup folder (no admin needed) and logs to `%LOCALAPPDATA%\guildhall\logs`.
+
+Mac-only pieces stay Mac-only: the menu bar app, the iPhone app's build (the phone
+itself talks to a Windows server like any other), and `npm run release`.
+
 ## Requirements
 
 - Node 20+
-- macOS for the two optional integrations. Both degrade rather than fail: without
-  cmux you lose tab-jumping and unread marks, and the sleep hold is a no-op off
-  macOS. The room, the table and the scoring work anywhere Claude Code does.
-  Set `GUILDHALL_CMUX` if your cmux binary is not in the usual place.
+- cmux (macOS) or herdr (macOS, Linux, Windows) to see a session's screen and type
+  into it; see above. Without either, the room, the table and the scoring still work
+  anywhere Claude Code does. Set `GUILDHALL_CMUX` or `GUILDHALL_HERDR` if the binary
+  is not in the usual place. The sleep hold works on macOS and Windows.
 - A terminal implementing the kitty graphics protocol — Ghostty, kitty, or
   WezTerm — for the sprites. Anything else falls back to half-block rendering.
 - The `codex` CLI, only if you switch Codex sessions on. Reading them needs
