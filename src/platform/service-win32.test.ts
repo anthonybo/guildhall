@@ -83,9 +83,18 @@ test('the launcher is written as UTF-16 with a BOM, so a non-ASCII profile path 
 	// Windows Script Host reads any other .vbs in the ANSI code page: as UTF-8, C:\Users\Zoë
 	// reached cmd garbled and node never started (review).
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-winsvc-'))
-	const svc = windowsService({ table: () => new Map(), kill: () => {}, launch: () => {}, startup: () => dir, logs: () => dir, node: 'C:\\Users\\Zoë\\node\\node.exe' })
-	assert.equal(svc.install('C:\\Users\\Zoë\\guildhall').ok, true)
-	const bytes = fs.readFileSync(svc.file())
+	// The service joins Windows paths, so on a Mac its file is one long relative name with
+	// backslashes in it: written from the temp folder, or it lands in the checkout.
+	const back = process.cwd()
+	process.chdir(dir)
+	let bytes: Buffer
+	try {
+		const svc = windowsService({ table: () => new Map(), kill: () => {}, launch: () => {}, startup: () => 'C:\\S', logs: () => 'C:\\L', node: 'C:\\Users\\Zoë\\node\\node.exe' })
+		assert.equal(svc.install('C:\\Users\\Zoë\\guildhall').ok, true)
+		bytes = fs.readFileSync(svc.file())
+	} finally {
+		process.chdir(back)
+	}
 	assert.deepEqual([...bytes.subarray(0, 2)], [0xff, 0xfe])
 	assert.match(bytes.subarray(2).toString('utf16le'), /C:\\Users\\Zoë\\guildhall\\dist\\main\.mjs/)
 })
