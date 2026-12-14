@@ -46,9 +46,14 @@ final class GrantsModel {
 
 	/// The browser's tick for this list (API.md §9.3).
 	static let interval: Duration = .seconds(5)
+	/// This model's tick: `interval` on the Control requests screen, slower for the home
+	/// screen's banner (`GrantsWatcher.interval`).
+	let interval: Duration
 
-	init(api: GrantsAPI, sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+	init(api: GrantsAPI, interval: Duration = GrantsModel.interval,
+	     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
 		self.api = api
+		self.interval = interval
 		self.sleep = sleep
 	}
 
@@ -105,7 +110,7 @@ final class GrantsModel {
 		guard !halted else { return nil }
 		await refresh()
 		if halted { return nil }
-		return failures > 0 ? failureBackoff(failures) : Self.interval
+		return failures > 0 ? failureBackoff(failures) : interval
 	}
 
 	func stop() {
@@ -120,6 +125,21 @@ final class GrantsModel {
 		failures = 0
 		actionError = nil
 		if visible && active { start(clearingRefusal: true) }
+	}
+
+	/// Polls again after a refusal that someone has since dealt with elsewhere: Try again
+	/// on Control requests (which sent the one request itself), or the terminal's. Clears
+	/// nothing, so a wrong password is never retried from here — `resume()` is the only
+	/// thing that does that. The shared API's latch alone already keeps a call off the
+	/// network (mutation-checked: without the check below no request leaves either); the
+	/// check spares the screen a "loading" flash that would end in the same refusal.
+	func rearm() async {
+		guard halted else { return }
+		let api = self.api.api
+		guard await api.controlRefusal == nil, await api.signInRefusal == nil, halted else { return }
+		status = .loading
+		failures = 0
+		follow()
 	}
 
 	/// Reads the list once.
