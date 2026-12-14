@@ -63,6 +63,21 @@ numbered question, folder trust. Only while a call is pending, since only then c
 a dialog be up, at most once every two seconds per session, and in the background so
 the poll never waits.
 
+## One conversation in two front ends
+
+A conversation can move between the Qwen4 app and Qwen Code in a herdr pane, but must be
+open in one of them at a time. Measured on 0.30.0 against a copy of a real session:
+neither locks a conversation (Qwen Code has writer-lease code, unused for local sessions)
+and neither re-reads it while open. With both open, each continued from its own copy and
+the transcript forked; the next resume follows one branch and the other side's turns drop
+out of the model's context. A fresh open reads the file.
+
+guildhall cannot prevent that, but it shows it: when Qwen Code's registry has the same
+conversation open in two live processes, the row says *open in two places at once*, and is
+the terminal's, since that is the one with a pane. The Qwen4 app does the preventing: its
+**Terminal ↗** button closes the conversation on its side before opening it in herdr, and
+it refuses to resume one that a terminal has open.
+
 ## Typing into a session
 
 The same route, guards and announcement as Claude Code: control on, the control

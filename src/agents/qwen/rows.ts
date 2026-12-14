@@ -172,7 +172,9 @@ export function qwenRows({ now, tabs }: Poll, deps: Deps = {}): Rows {
 			...(state === 'needs' ? { waitingFor: 'allow a tool, or answer a question' } : {}),
 			stale,
 			title: firstSentence(title) || proj,
-			...doing(d, state, e.kind),
+			// Open in two processes is the one thing worth more than what it is doing: each side
+			// carries on from its own copy and the conversation forks (registry.ts, liveQwen).
+			...((e.holders ?? 1) > 1 ? { doing: 'open in two places at once — close one before replying, or the conversation forks', short: 'open twice' } : doing(d, state, e.kind)),
 			last: firstSentence(d.text),
 			ctxUsed: d.ctxUsed,
 			ctxLimit: Math.max(windowOf(home, now), d.ctxUsed),
