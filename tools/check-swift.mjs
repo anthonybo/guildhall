@@ -28,7 +28,9 @@ if (spawnSync('swift', ['--version'], { stdio: 'ignore' }).error) {
 // mistake this project has written down twice — so anything that failed without printing
 // the literal "error" (a linker failure, a missing SDK, the compiler crashing) went
 // through announcing "builds clean".
-const r = spawnSync('swift', ['build', '--package-path', 'swift', '-Xswiftc', '-warnings-as-errors'], { encoding: 'utf8' })
+// A clean first build prints every compile step; the default 1 MB cap would kill it and
+// report "build FAILED (exit null)", which the shell version never did (review).
+const r = spawnSync('swift', ['build', '--package-path', 'swift', '-Xswiftc', '-warnings-as-errors'], { encoding: 'utf8', maxBuffer: 64 << 20 })
 const out = `${r.stdout ?? ''}${r.stderr ?? ''}`
 if (r.status !== 0) {
 	console.log(out)
