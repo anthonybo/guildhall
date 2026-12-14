@@ -18,6 +18,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-06 | pending@e40bc16 | Open a chat on the phone whose screen shows a picture Claude opened: the picture itself appears under its file name (tap opens it full screen), not just the name | B-13 |
 | V-05 | pending@90f43a4 | Clear the doubled path out of the narrow-paned session's prompt at the Mac, then send it a picture from the phone: it submits, with no 'did not arrive' warning | B-10 |
 | V-04 | pending@2848c13 | Open the Backlog chip on the phone: it shows the top of the backlog (its header and P1 group) straight away, no scrolling up | B-09 |
 | V-03 | pending@2848c13 | Next time a backlog opens from the phone while you are away from the Mac, it fits the phone's width on the first or second look, no sideways scrolling | B-08 |
@@ -36,6 +37,9 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-14 | P2 | feature | needs design | Run guildhall on the owner's Windows machine (never built or tested there; control needs cmux, which is macOS only) |
+| B-13 | P2 | feature | verify | Draw the pictures a session's screen shows on the iPhone, not only their file names |
+| B-12 | P2 | feature | needs design | A session started from the phone opens a new cmux tab even when a tab named for its project exists |
 | B-11 | P1 | bug | open | History view on the iPhone is broken (details pending from the owner) |
 | B-10 | P1 | bug | verify | A picture sent from the phone to a session in a narrow pane sits unsent in its prompt ("did not arrive") |
 
