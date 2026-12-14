@@ -18,6 +18,7 @@ import { closeTranscript, transcriptOpen } from './transcript.ts'
 import { mountSettings, settings } from './settings.ts'
 import { close as closePress, isOpen as pressOpen, mountPress, show as showPress } from './press.ts'
 import { isOpen as newOpen, mountNewSession, show as showNewSession } from './newsession.ts'
+import { mountGrants } from './grants.ts'
 
 const bar = { counts: $<HTMLElement>('#counts'), link: $<HTMLElement>('#link'), ver: $<HTMLElement>('#ver') }
 const roomEl = $<HTMLElement>('#room')
@@ -358,6 +359,7 @@ pressBtn.addEventListener('click', () => {
 	opening ? showPress() : closePress()
 	pressBtn.setAttribute('aria-expanded', String(opening))
 })
+mountGrants($<HTMLElement>('#grants'))
 mountList($<HTMLElement>('#list'), $<HTMLElement>('#empty'), showTerminal)
 mountRoom(roomEl, $<HTMLCanvasElement>('#canvas'))
 mountSettings($<HTMLButtonElement>('#gear'), $<HTMLElement>('#settings'), () => {
