@@ -33,6 +33,7 @@ export type Act =
 	| { kind: 'awake' }
 	| { kind: 'labels' }
 	| { kind: 'codex' }
+	| { kind: 'qwen' }
 	/** open or close one of the explanatory sections */
 	| { kind: 'section'; id: string }
 
@@ -61,7 +62,7 @@ export type Hit = { row: number; act: Act }
 type Line = { text: string; kind?: 'title' | 'head' | 'dim'; act?: Act }
 
 /** Live values the settings block shows that are not about sharing. */
-export type Env = { awakeArmed: boolean; awakeHolding: boolean; labels: string; codex: boolean }
+export type Env = { awakeArmed: boolean; awakeHolding: boolean; labels: string; codex: boolean; qwen?: boolean }
 
 /**
  * Hide the prose under any closed heading.
@@ -190,6 +191,9 @@ function settingsBlock(share?: ShareInfo, control?: ControlInfo, env?: Env): (st
 				{ kind: 'codex' },
 			),
 		)
+		// Named for the harness for the same reason. Clicked rather than given a key: the
+		// free letters are few, and this switch is set once, not flipped while watching.
+		rows.push(setting('qwen', env.qwen ? `${fg(harnessColor('qwen'))}${hot('shown')}${R}` : `${fg(C.muted)}${hot('hidden')}${R}`, env.qwen ? 'click' : 'click to show Qwen Code', { kind: 'qwen' }))
 	}
 	return rows
 }

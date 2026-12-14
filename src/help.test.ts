@@ -136,7 +136,7 @@ test('the panel opens as settings plus headings, not ninety lines of prose', () 
 	const env = { awakeArmed: true, awakeHolding: false, labels: 'vertical', codex: true }
 	const shut = strip(panel(96, 44, share, control, 0, env, new Set()).join('\n'))
 	// every changeable thing is in one block, with its key beside it
-	for (const label of ['sharing', 'port', 'address', 'passcode', 'control', 'awake', 'labels', 'codex']) {
+	for (const label of ['sharing', 'port', 'address', 'passcode', 'control', 'awake', 'labels', 'codex', 'qwen']) {
 		assert.ok(new RegExp(`^\\s*${label}\\s`, 'm').test(shut), `${label} is not a settings row`)
 	}
 	// and the explanations are behind headings rather than on screen
@@ -148,6 +148,22 @@ test('the panel opens as settings plus headings, not ninety lines of prose', () 
 	const open = strip(panel(96, 44, share, control, 0, env, new Set(['status'])).join('\n'))
 	assert.match(open, /generating right now/)
 	assert.doesNotMatch(open, /25 x commits/, 'opening one section revealed another')
+})
+
+test('the qwen row says whether Qwen Code is shown, and clicking it is the qwen switch', () => {
+	const share = { on: true, port: 4318, token: '8421', lan: ['192.168.1.24'], vpn: [], pin: null, pinNote: '' }
+	const control = { on: true, isSet: true, typing: null, note: '' }
+	for (const qwen of [false, true]) {
+		const env = { awakeArmed: true, awakeHolding: false, labels: 'vertical', codex: false, qwen }
+		const v = H.view(96, 44, share, control, 0, env, new Set())
+		const at = v.rows.findIndex((r) => /^\s*qwen\s/.test(strip(r)))
+		assert.ok(at >= 0, 'no qwen row')
+		assert.match(strip(v.rows[at]!), qwen ? /shown/ : /hidden/)
+		assert.ok(
+			v.hits.some((h) => h.row === at && h.act.kind === 'qwen'),
+			'the row is not wired to the switch',
+		)
+	}
 })
 
 test('every changeable value is underlined, and nothing else is', () => {

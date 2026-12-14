@@ -459,7 +459,8 @@ export class Office extends SimBase {
 			// session has no pane to jump to, so the same slot names the harness instead
 			// of sitting empty. Only sessions carrying `agent` are affected, and nothing
 			// carries it today — so no existing label moves by a single column.
-			const prefix = s.tab ? `⌘${s.tab} ` : s.agent === 'codex' ? 'cx ' : ''
+			// Qwen Code's Web Shell sessions have no pane either, and get `qw` the same way.
+			const prefix = s.tab ? `⌘${s.tab} ` : s.agent === 'codex' ? 'cx ' : s.agent === 'qwen' ? 'qw ' : ''
 			const want = prefix.length + 27 // 26 characters of body, plus a trailing space
 			// below this the body is an ellipsis and one word, which the badge already
 			// outperforms — so it is the line between "shorten it" and "drop it"

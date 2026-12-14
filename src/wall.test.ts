@@ -106,3 +106,12 @@ test('the pane header names the tab you would press to get there', () => {
 	const out = plain(wall([session({ tab: 3 })], 40, 8, screens({}), true))
 	assert.ok(out.some((l) => l.includes('⌘3')), `no tab hint in the header: ${JSON.stringify(out[0])}`)
 })
+
+test('a Qwen Code pane with no tab number names its harness in the header, as a Codex one does', () => {
+	const s = session({ agent: 'qwen', tab: undefined })
+	const out = plain(wall([s], 60, 12, screens({ s1: ['hello'] }), true))
+	assert.ok(
+		out.some((l) => /qw orchard/.test(l)),
+		out.join('\n'),
+	)
+})

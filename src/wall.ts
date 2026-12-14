@@ -102,7 +102,7 @@ export function wall(list: Session[], cols: number, rows: number, screenOf: Scre
 /** Whose terminal this is, and how it is doing. */
 function head(s: Session, cols: number): string {
 	const look = LOOK[s.state]
-	const tab = s.tab ? `⌘${s.tab}` : s.agent === 'codex' ? 'cx' : '  '
+	const tab = s.tab ? `⌘${s.tab}` : s.agent === 'codex' ? 'cx' : s.agent === 'qwen' ? 'qw' : '  '
 	const left = `${tab} ${s.proj}`
 	const right = `${look.glyph} ${look.label}`
 	const gap = Math.max(1, cols - left.length - right.length)

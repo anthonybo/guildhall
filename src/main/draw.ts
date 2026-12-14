@@ -50,7 +50,7 @@ export const shareInfo = () => {
 	return { on: !!server, port: cfg.port, token: passcode(), lan, vpn, who: SHARE_WORDS[who], pin, pinNote, portEntry, portNote, others: othersNote() }
 }
 export const controlInfo = () => ({ on: cfg.control, isSet: hasControlPass(), typing: ctlPass, note: ctlNote })
-export const envInfo = () => ({ awakeArmed: awake.isArmed(), awakeHolding: awake.isHolding(), awakeAlways: awake.isAlways(), labels: cfg.labels, codex: cfg.codex })
+export const envInfo = () => ({ awakeArmed: awake.isArmed(), awakeHolding: awake.isHolding(), awakeAlways: awake.isAlways(), labels: cfg.labels, codex: cfg.codex, qwen: cfg.qwen })
 
 /** Render the current state. Draws only — advancing the animation is separate. */
 export function draw() {

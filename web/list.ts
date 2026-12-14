@@ -397,7 +397,10 @@ export function paintList(list: Session[]) {
 			// Somewhere to type, for a session the terminal panel cannot open. Only when
 			// there is genuinely no other route: a cmux session gets the panel, which can
 			// read the screen and press keys as well as send.
-			if (s.agent && !s.workspace) below.append(sendBox(s))
+			// Codex only: `codex queue` is what carries a message with no pane. Qwen Code has no
+			// queue, so a Qwen session outside a terminal (the Qwen4 app's Web Shell) is read-only
+			// rather than offered a box whose every send would fail.
+			if (s.agent === 'codex' && !s.workspace) below.append(sendBox(s))
 			// Every live session wears a character; a row still waiting to start does not
 			// yet (src/serve/control.ts lookRoute refuses those), so it gets no button.
 			if (!s.id.startsWith('starting-')) below.append(lookBox(s))

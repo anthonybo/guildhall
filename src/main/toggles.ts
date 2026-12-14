@@ -69,3 +69,13 @@ export function toggleCodex() {
 	layout()
 	resetPrev()
 }
+
+/** The same switch for Qwen Code, with the same re-collect for the same reason. */
+export function toggleQwen() {
+	cfg.qwen = !cfg.qwen
+	cfgStore.save(cfg)
+	setSessions(collect())
+	awake.sync(sessions)
+	layout()
+	resetPrev()
+}

@@ -13,7 +13,7 @@ import test from 'node:test'
 import { hasLogo, logo, logoArt, logoKey, logoRuns, logoSize } from './logos.ts'
 import { HARNESS } from './screens.ts'
 
-const HARNESSES = ['claude', 'codex'] as const
+const HARNESSES = ['claude', 'codex', 'qwen'] as const
 
 test('both harnesses have art, and it is well formed', () => {
 	for (const a of HARNESSES) {
@@ -31,6 +31,8 @@ test('both harnesses have art, and it is well formed', () => {
 	}
 	// and they are actually different marks, which is the entire point
 	assert.notDeepEqual(logoArt('claude'), logoArt('codex'), 'both harnesses draw the same mark')
+	assert.notDeepEqual(logoArt('qwen'), logoArt('codex'), 'Qwen and Codex draw the same mark')
+	assert.notDeepEqual(logoArt('qwen'), logoArt('claude'), 'Qwen and Claude draw the same mark')
 })
 
 test('a harness with no art is refused rather than drawn as something else', () => {

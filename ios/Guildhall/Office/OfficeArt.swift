@@ -110,7 +110,8 @@ enum OfficeArt {
 		}
 		p.box(3, 18, 9, 3, rgb(58, 62, 78))
 		p.box(4, 19, 7, 1, rgb(92, 98, 118))
-		let mug = agent == "codex" ? rgb(110, 186, 196) : rgb(226, 118, 96)
+		// The harness colors from src/screens.ts HARNESS, so the phone and the room agree.
+		let mug = agent == "codex" ? rgb(110, 186, 196) : agent == "qwen" ? rgb(140, 132, 250) : rgb(226, 118, 96)
 		p.box(13, 18, 3, 3, mug)
 		p.put(12, 19, mug)
 		p.box(0, 19, 3, 2, rgb(236, 234, 226))

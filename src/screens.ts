@@ -84,6 +84,8 @@ export const TINT: Record<Kind, RGB> = {
 export const HARNESS: Record<string, RGB> = {
 	claude: [226, 118, 96],
 	codex: [110, 186, 196],
+	// Qwen's own violet, lifted a little so it reads on the dark plate and carpets.
+	qwen: [140, 132, 250],
 }
 export const harnessColor = (agent?: string): RGB => HARNESS[agent ?? 'claude'] ?? HARNESS.claude!
 
@@ -109,6 +111,7 @@ export type Harness = { glyph: string; color: RGB; name: string }
 const MARK: Record<string, Harness> = {
 	claude: { glyph: '✳', color: HARNESS.claude!, name: 'Claude Code' },
 	codex: { glyph: '◆', color: HARNESS.codex!, name: 'Codex — queued messages, no terminal tab' },
+	qwen: { glyph: '✡', color: HARNESS.qwen!, name: 'Qwen Code' },
 }
 /** An unknown harness gets a neutral dot rather than being drawn as Claude Code:
  *  guessing wrong here is worse than admitting the mark is not known. */

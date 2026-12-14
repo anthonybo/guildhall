@@ -22,10 +22,10 @@
  * terminal's cell this tile is roughly 44x44 screen pixels, which is the first surface
  * in this room big enough for a mark to be recognisable rather than merely different.
  *
- * ON THE MARKS THEMSELVES. These are pixel-art reductions of the Anthropic and OpenAI
- * logos, drawn here rather than copied: no vendor artwork is redistributed by this
+ * ON THE MARKS THEMSELVES. These are pixel-art reductions of the Anthropic, OpenAI and
+ * Qwen logos, drawn here rather than copied: no vendor artwork is redistributed by this
  * repository. They are used to identify those vendors' own products, which is what the
- * marks are for, and guildhall claims no affiliation with or endorsement by either.
+ * marks are for, and guildhall claims no affiliation with or endorsement by any of them.
  * They are necessarily approximations — a mark redrawn at eleven pixels across cannot
  * be faithful, and brand guidelines generally ask that logos not be modified, so
  * anyone repackaging this should treat these two sprites as the part to check.
@@ -79,7 +79,29 @@ const CODEX = [
 	'...#####...',
 ]
 
-const ART: Record<string, string[]> = { claude: CLAUDE, codex: CODEX }
+/**
+ * Qwen's mark: a six-pointed hexagonal star around a hollow centre.
+ *
+ * The real mark is three interlocking strokes with three-fold symmetry inside a hexagonal
+ * outline. What survives eleven pixels is the outline's six points and the hollow at the
+ * centre — and pointed rather than looped, so it does not read as Codex's hexagon of
+ * loops beside it. Drawn here, like the other two, not copied.
+ */
+const QWEN = [
+	'.....#.....',
+	'....###....',
+	'...##.##...',
+	'#####.#####',
+	'.###...###.',
+	'..##...##..',
+	'.###...###.',
+	'#####.#####',
+	'...##.##...',
+	'....###....',
+	'.....#.....',
+]
+
+const ART: Record<string, string[]> = { claude: CLAUDE, codex: CODEX, qwen: QWEN }
 
 /**
  * The mark as rows of pixels, for a surface that is not this room.

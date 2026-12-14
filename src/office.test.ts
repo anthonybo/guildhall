@@ -378,6 +378,12 @@ test('a Codex worker is named in its room label, where a tab number would go', (
 	assert.doesNotMatch(labelFor(codex), /⌘/, 'offered a terminal tab for something with no pane')
 })
 
+test("a Qwen Code session with no pane (the Qwen4 app's Web Shell) is labelled qw, not offered a tab", () => {
+	const qwen = { ...session('qw1', 'orchard', 'needs'), tab: undefined, agent: 'qwen' as const }
+	assert.match(labelFor(qwen), /qw /)
+	assert.doesNotMatch(labelFor(qwen), /⌘|cx /)
+})
+
 test('a tab number is still what a cmux session gets', () => {
 	const tabbed = { ...session('cl1', 'willow', 'needs'), tab: 4 }
 	assert.match(labelFor(tabbed), /⌘4/, 'the cmux tab stopped being offered')

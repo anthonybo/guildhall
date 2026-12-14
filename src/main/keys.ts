@@ -21,7 +21,7 @@ import { cfg } from './run.ts'
 import { OUT, alt, eraseDisplay, resetPrev } from './screen.ts'
 import { cell, imageIds, sent, setCell } from './images.ts'
 import { approveWaiting, copyAddress, cycleReach, movePort, server } from './serving.ts'
-import { toggleAwake, toggleCodex, toggleLabels, toggleShare } from './toggles.ts'
+import { toggleAwake, toggleCodex, toggleLabels, toggleQwen, toggleShare } from './toggles.ts'
 import {
 	deskScreens,
 	expanded,
@@ -254,6 +254,7 @@ export function onKey(b: Buffer) {
 				else if (hit?.act.kind === 'awake') toggleAwake()
 				else if (hit?.act.kind === 'labels') toggleLabels()
 				else if (hit?.act.kind === 'codex') toggleCodex()
+				else if (hit?.act.kind === 'qwen') toggleQwen()
 				else if (hit?.act.kind === 'section') {
 					const id = hit.act.id
 					// Opening a section moves everything below it, so the scroll position
