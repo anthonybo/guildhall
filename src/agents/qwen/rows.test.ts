@@ -99,7 +99,9 @@ test("the context window is the configured model's, from Qwen Code's settings", 
 	assert.equal(windowOf(home(), 0), DEFAULT_WINDOW)
 })
 
-const entry = (id: string, extra: Partial<QwenEntry> = {}): QwenEntry => ({ pid: 1, sessionId: id, cwd: 'C:\\work\\example', startedAt: NOW - 5000, kind: 'tui', ...extra })
+// The platform's own path, because the project name is its last component by the platform's
+// rules: a Windows path on a Mac is one long name and the row read 'C:\work\example'.
+const entry = (id: string, extra: Partial<QwenEntry> = {}): QwenEntry => ({ pid: 1, sessionId: id, cwd: path.join(path.sep, 'work', 'example'), startedAt: NOW - 5000, kind: 'tui', ...extra })
 
 test('a row per live session, marked as Qwen and titled from its transcript', () => {
 	resetQwenTranscripts()
