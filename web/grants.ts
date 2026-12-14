@@ -49,7 +49,9 @@ async function call(path: string, body?: object) {
 	return res
 }
 
-const who = (g: { from: string; label: string }) => (g.label ? `${g.from}, which says it is “${g.label}”,` : g.from)
+/** The address is the fact and comes first; the label is the asker's claim and comes last,
+ *  so nothing it calls itself sits where the code is read. */
+const who = (g: { from: string; label: string }) => (g.label ? `${g.from} (says it is “${g.label}”)` : g.from)
 
 function render(pending: Pending[], active: Active[]) {
 	el.replaceChildren()
@@ -57,19 +59,23 @@ function render(pending: Pending[], active: Active[]) {
 	for (const p of pending) {
 		const row = document.createElement('div')
 		row.className = 'flex flex-wrap items-center gap-2 py-1.5'
-		const text = document.createElement('p')
-		text.className = 'm-0 basis-full text-label'
-		text.textContent = `${who(p)} asks to control this computer. Approve only if it shows this code:`
+		// The code first: it is what gets compared with the asking computer's screen.
 		const code = document.createElement('span')
 		code.className = 'font-bold text-3xl tracking-[0.2em] text-gold'
 		code.textContent = p.code
+		const text = document.createElement('p')
+		text.className = 'm-0 min-w-0 flex-1 text-label'
+		text.textContent = `Approve only if the asking computer shows this code. Asked by ${who(p)}.`
 		const pick = document.createElement('select')
 		pick.className = 'min-h-9 rounded border border-line bg-bg px-2 text-label'
 		pick.setAttribute('aria-label', 'for how long')
-		for (const [m, label] of CHOICES) pick.add(new Option(label, String(m), false, m === p.minutes))
+		// Preselected at most an hour: how long it is trusted is the owner's choice, and the
+		// asking side must not get eight hours by asking for them and a quick tap.
+		const preset = Math.min(p.minutes, 60)
+		for (const [m, label] of CHOICES) pick.add(new Option(label, String(m), false, m === preset))
 		const yes = button('Approve', 'border-gold bg-gold font-bold text-bg', () => void act('/api/grant/approve', { id: p.id, minutes: Number(pick.value) }))
 		const no = button('Deny', 'border-line bg-transparent text-muted', () => void act('/api/grant/deny', { id: p.id }))
-		row.append(text, code, pick, yes, no)
+		row.append(code, text, pick, yes, no)
 		el.append(row)
 	}
 	for (const g of active) {
@@ -77,7 +83,10 @@ function render(pending: Pending[], active: Active[]) {
 		row.className = 'flex flex-wrap items-center gap-2 py-1 text-muted'
 		const text = document.createElement('span')
 		text.textContent = `${who(g)} may control this computer until ${hhmm(g.expires)}`
-		row.append(text, button('Revoke', 'border-line bg-transparent text-hot', () => void act('/api/grant/revoke', { id: g.id })))
+		row.append(
+			text,
+			button('Revoke', 'border-line bg-transparent text-hot', () => void act('/api/grant/revoke', { id: g.id })),
+		)
 		el.append(row)
 	}
 }
