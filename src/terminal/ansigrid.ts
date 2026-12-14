@@ -98,15 +98,33 @@ export function cellWidth(cp: number): 0 | 1 | 2 {
 	return EMOJI.test(ch) ? 2 : 1
 }
 
+/** Could be drawn as an emoji, though text by default (❤ ☺ ‼ digits): what VS16 widens. */
+const EMOJI_ANY = /\p{Emoji}/u
+
 /** A whole string's width in cells. ASCII, nearly all of a screen, skips the table. */
 export function textWidth(s: string): number {
 	if (/^[\x20-\x7e]*$/.test(s)) return s.length
 	let w = 0
 	let joined = false
+	// The width the previous character was counted at, and whether it can be an emoji.
+	let last = 0
+	let emojiBase = false
 	for (const ch of s) {
 		const cp = ch.codePointAt(0)!
+		// VS16 asks for emoji presentation, and herdr then draws a one-cell base two wide.
+		// Measured in a herdr pane: `printf 'A❤️\033[6GY'` read back as A, ❤️, two spaces, Y —
+		// ❤️ took columns 2-3 — and `1️` `☺️` `‼️` the same, while `a` + VS16 (not an emoji
+		// character) stayed one cell. Counted as one, every span after it sat a cell left.
+		if (cp === 0xfe0f && last === 1 && emojiBase) {
+			w += 1
+			last = 2
+			continue
+		}
 		// After a zero-width joiner the next emoji is drawn into the same glyph (👩‍💻).
-		w += joined ? 0 : cellWidth(cp)
+		const c = joined ? 0 : cellWidth(cp)
+		w += c
+		last = c
+		emojiBase = c === 1 && EMOJI_ANY.test(ch)
 		joined = cp === 0x200d
 	}
 	return w
@@ -252,16 +270,13 @@ export function ansiGrid(text: string, opts: GridOptions = {}): { render_grid: R
 function plain(s: string, col: number): string {
 	if (!/[\x00-\x1f\x7f]/.test(s)) return s
 	let out = ''
-	let c = col
 	for (const ch of s) {
 		if (ch === '\t') {
-			const n = 8 - (c % 8)
+			// Measured from the text so far rather than char by char, so a VS16 widening the
+			// character before it (see textWidth) still moves the tab stop.
+			const n = 8 - ((col + textWidth(out)) % 8)
 			out += ' '.repeat(n)
-			c += n
-		} else if (!/[\x00-\x1f\x7f]/.test(ch)) {
-			out += ch
-			c += textWidth(ch)
-		}
+		} else if (!/[\x00-\x1f\x7f]/.test(ch)) out += ch
 	}
 	return out
 }

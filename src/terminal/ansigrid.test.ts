@@ -141,6 +141,19 @@ test('combining marks and emoji joiners take no cell of their own', () => {
 	assert.equal(g.row_spans[1].column, 1)
 })
 
+test('an emoji-capable character asked for as an emoji (VS16) takes two cells, as herdr draws it', () => {
+	// Each case as a herdr pane read it back: `printf 'A❤️\033[6GY'` → A, ❤️, two spaces, Y.
+	assert.equal(textWidth('❤\u{fe0f}'), 2)
+	assert.equal(textWidth('1\u{fe0f}'), 2)
+	assert.equal(textWidth('‼\u{fe0f}'), 2)
+	assert.equal(textWidth('a\u{fe0f}'), 1, 'not an emoji character: herdr keeps it one cell')
+	assert.equal(textWidth('❤'), 1, 'without VS16 it is text, one cell')
+	assert.equal(textWidth('👩‍❤\u{fe0f}‍👨'), 2, 'inside a joined sequence it widens nothing')
+	const g = grid(`A❤\u{fe0f}  Y${E}[1mZ`)
+	assert.equal(g.row_spans[1].column, 6, 'the span after it starts where herdr drew it')
+	assert.equal(grid('❤\u{fe0f}\tX').row_spans[0].text, '❤\u{fe0f}      X', 'a tab stop counts it as two')
+})
+
 test('empty rows are blank rows with no spans, and the row count holds', () => {
 	const g = grid('top\r\n\r\n\r\nbottom')
 	assert.equal(g.rows, 4)
