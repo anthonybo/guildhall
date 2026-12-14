@@ -6,6 +6,7 @@
  * importing it and putting it in `ENABLED`; nothing else in the app changes.
  */
 import { cmux } from './cmux/index.ts'
+import { herdrHost } from './herdr/index.ts'
 import type { Host, HostName, PaneRef, Seat, Shell, Snapshot } from './host.ts'
 
 export type { Host, HostName, KeyName, PaneInfo, PaneRef, Result, Seat, Shell, Snapshot } from './host.ts'
@@ -14,7 +15,28 @@ export type { Host, HostName, KeyName, PaneInfo, PaneRef, Result, Seat, Shell, S
  * The enabled hosts, in order of preference. The first is where a new tab opens and the
  * one asked when nothing says which; when two hosts both claim a session, the earlier wins.
  */
-const ENABLED: Host[] = [cmux]
+const ENABLED: Host[] = enabled(process.env.GUILDHALL_TERMINALS, process.platform)
+
+/**
+ * `GUILDHALL_TERMINALS` (e.g. `herdr,cmux`) picks them and their order. Without it: cmux
+ * then herdr on the Mac, so a Mac that has always used cmux keeps opening tabs there while
+ * sessions in herdr are found too; herdr alone elsewhere, since cmux is a Mac app. herdr
+ * costs nothing when it is not installed (its host caches that verdict for a minute).
+ *
+ * The test runner pins this to `cmux` (tools/test-env.mjs): herdr may well be installed
+ * and running on the machine the tests run on, and a test must never see its real panes.
+ */
+export function enabled(list: string | undefined, platform: string): Host[] {
+	const names = (list ?? (platform === 'darwin' ? 'cmux,herdr' : 'herdr')).split(',').map((s) => s.trim())
+	const out: Host[] = []
+	for (const n of names) {
+		if (n === 'cmux' && !out.includes(cmux)) out.push(cmux)
+		else if (n === 'herdr' && !out.some((h) => h.name === 'herdr')) out.push(herdrHost())
+	}
+	// An empty or misspelled list would leave nothing to type into, and `firstHost()` has to
+	// answer: fall back to the default rather than fail on every request.
+	return out.length ? out : enabled(undefined, platform)
+}
 
 export const hosts = (): readonly Host[] => ENABLED
 export const hostOf = (name: HostName | undefined): Host | undefined => ENABLED.find((h) => h.name === name)

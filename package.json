@@ -21,7 +21,7 @@
 		"bench": "tsx src/main.ts --bench",
 		"check": "npm run check:types && npm test && npm run check:docs && npm run check:web && npm run check:insecure && npm run check:perf && npm run check:swift && npm run check:personal && npm run check:secrets && npm run check:spelling",
 		"check:types": "tsc --noEmit",
-		"test": "node --import tsx --test \"src/**/*.test.ts\"",
+		"test": "node --import tsx --import ./tools/test-env.mjs --test \"src/**/*.test.ts\"",
 		"format": "prettier --write .",
 		"docs": "sh tools/make-docs-images.sh",
 		"docs:gif": "npx tsx tools/make-docs-gif.ts",
