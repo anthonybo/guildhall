@@ -69,18 +69,29 @@ project, because this repository is public.
 
 ## Settings, and where they live
 
-Open the gear on the home screen.
+Open the gear on the home screen. The app keeps a list of computers (the Mac, the
+Windows PC, …), each with its own address and codes. One is in use: the sessions list,
+terminals and history show it. Switch from the desktop-computer menu on the home screen
+(it also has Add computer… and Manage…), or in Settings. Control requests come from every
+computer that has a control password, whichever is in use.
 
 | Setting | Stored in | Notes |
 |---|---|---|
-| Server address | UserDefaults (`serverAddress`) | `mymac.tailnet-name.ts.net`, `mymac`, or a full `http://…` URL. Port 4319 is assumed for http when none is given. |
-| Passcode | Keychain, service `dev.guildhall.app` | opens the view |
-| Control password | Keychain, service `dev.guildhall.app` | allows actions |
+| Computers: id, name, address | UserDefaults (`computers`, `currentComputer`) | address as `mymac.tailnet-name.ts.net`, `mymac`, or a full `http://…` URL. Port 4319 is assumed for http when none is given. An empty name shows the host's first label |
+| Passcode | Keychain, service `dev.guildhall.app`, account `passcode <computer id>` | opens the view |
+| Control password | Keychain, service `dev.guildhall.app`, account `controlPassword <computer id>` | allows actions |
+
+Builds before computers kept one address (`serverAddress`) and the accounts `passcode` and
+`controlPassword`. The first launch of a newer build copies them into the first computer,
+saves the list only once the copies read back, and leaves the old items in place so an
+older build reinstalled over it still works.
 
 The passcode is sent once, to `POST /auth`, and exchanged for a session id that is
-kept in the Keychain (one per server address) and sent as `Authorization: Bearer`.
-The control password goes only on control routes, and the first refusal from the
-control gate stops all control traffic until the password is changed (API.md §0.3).
+kept in the Keychain (one per computer and address) and sent as `Authorization: Bearer`.
+The control password goes only on control routes, and the first refusal from a
+computer's control gate stops that computer's control traffic until the password is
+changed (API.md §0.3). Each computer has its own latch: a refusal on the PC does not stop
+the Mac.
 
 Keychain items are this-device-only (not synced to iCloud) and readable after the
 first unlock.
@@ -96,7 +107,13 @@ the unit tests check it.
 `starting-<pid>`. `guildhall://grants` opens Control requests (also in Settings, under
 Control): other computers asking to control this Mac, each with the code it printed, to
 approve for 15 minutes, an hour or 8 hours, or deny; and the ones that have control, to
-revoke. Anything else is refused and the home screen says so.
+revoke. Requests are grouped by computer, and the confirmation names the computer being
+given away. `guildhall://grants?computer=<host>[:<port>]` (port 4319 when omitted) shows
+only that computer, matched against the saved ones by host (any case) and port; a bare name
+such as `desktop-a1b2c3d` also matches one saved full MagicDNS name if exactly one fits.
+An unknown computer gets an "Add <host>:<port>" button. The link only chooses the
+computer: the code shown always comes from that computer's own list. Anything else is
+refused and the home screen says so.
 
 ## Not done yet
 
