@@ -29,6 +29,9 @@ export type QwenDigest = {
 	pending: Map<string, string>
 	/** Requests to the model started and not ended, by execution id. */
 	open: Set<string>
+	/** When each pending call or open request was made, by id: one made before the current
+	 *  Qwen Code process started belongs to a process that is gone, so it is not running. */
+	at: Map<string, number>
 	/** Housekeeping requests (a `subagentId`) whose response has not arrived: kept only to
 	 *  tell their token counts apart from the session's, and dropped when it does. */
 	background: Set<string>
@@ -43,7 +46,19 @@ export type QwenDigest = {
 	work: Map<string, number>
 }
 
-export const emptyDigest = (): QwenDigest => ({ turns: 0, text: '', pending: new Map(), open: new Set(), background: new Set(), ctxUsed: 0, lastTs: 0, failed: false, work: new Map() })
+export const emptyDigest = (): QwenDigest => ({ turns: 0, text: '', pending: new Map(), open: new Set(), at: new Map(), background: new Set(), ctxUsed: 0, lastTs: 0, failed: false, work: new Map() })
+
+/**
+ * The digest with only what the current process can still be doing: calls and requests made
+ * since `since` (its start). Measured on the PC: a Qwen Code killed mid-command and resumed
+ * left that call with no result for good — the resumed session showed it as interrupted and
+ * sat idle, while the row said "running run_shell_command" from the dead process's call.
+ * An entry with no recorded time is kept: not knowing is not evidence that it ended.
+ */
+export function since(d: QwenDigest, t: number): QwenDigest {
+	const live = (id: string) => (d.at.get(id) ?? Infinity) >= t
+	return { ...d, pending: new Map([...d.pending].filter(([id]) => live(id))), open: new Set([...d.open].filter(live)) }
+}
 
 /** Qwen Code's tools that write a file, by the names its transcripts record (0.29–0.30). */
 const WRITES = new Set(['write_file', 'edit', 'replace'])
@@ -100,13 +115,16 @@ export function fold(d: QwenDigest, r: Rec): void {
 				const sub = subfolder(r.cwd, fc.args.file_path)
 				if (sub) d.work.set(sub, (d.work.get(sub) ?? 0) + 1)
 			}
-			if (p.functionCall?.id) d.pending.set(p.functionCall.id, String(p.functionCall.name ?? 'tool'))
-			else if (typeof p.text === 'string' && !p.thought && p.text.trim()) d.text = p.text.trim()
+			if (p.functionCall?.id) {
+				d.pending.set(p.functionCall.id, String(p.functionCall.name ?? 'tool'))
+				if (!Number.isNaN(ts)) d.at.set(p.functionCall.id, ts)
+			} else if (typeof p.text === 'string' && !p.thought && p.text.trim()) d.text = p.text.trim()
 		}
 		if (typeof r.usageMetadata?.promptTokenCount === 'number') d.ctxUsed = r.usageMetadata.promptTokenCount
 	} else if (r.type === 'tool_result') {
-		for (const p of partsOf(r)) if (p.functionResponse?.id) d.pending.delete(p.functionResponse.id)
-		if (r.toolCallResult?.callId) d.pending.delete(r.toolCallResult.callId)
+		const done = (id: string) => (d.pending.delete(id), d.at.delete(id))
+		for (const p of partsOf(r)) if (p.functionResponse?.id) done(p.functionResponse.id)
+		if (r.toolCallResult?.callId) done(r.toolCallResult.callId)
 	} else if (r.type === 'system' && r.subtype === 'ui_telemetry') {
 		const e = r.systemPayload?.uiEvent ?? {}
 		// A request with a `subagentId` is Qwen Code's own housekeeping, not the session's
@@ -117,8 +135,13 @@ export function fold(d: QwenDigest, r: Rec): void {
 		if (e.kind === 'request' && typeof e.executionId === 'string') {
 			if (e.subagentId) {
 				if (e.phase === 'started') d.background.add(e.executionId)
-			} else if (e.phase === 'started') d.open.add(e.executionId)
-			else if (e.phase === 'ended') d.open.delete(e.executionId)
+			} else if (e.phase === 'started') {
+				d.open.add(e.executionId)
+				if (!Number.isNaN(ts)) d.at.set(e.executionId, ts)
+			} else if (e.phase === 'ended') {
+				d.open.delete(e.executionId)
+				d.at.delete(e.executionId)
+			}
 		}
 		if (e['event.name'] === 'qwen-code.api_response' && typeof e.input_token_count === 'number') {
 			const ex = typeof e.execution_id === 'string' ? e.execution_id : ''
@@ -128,6 +151,7 @@ export function fold(d: QwenDigest, r: Rec): void {
 	} else if (r.type === 'system' && r.subtype === 'turn_result') {
 		d.failed = r.systemPayload?.state === 'error'
 		// A turn that ended is not still asking the model anything, whatever was left open.
+		for (const id of d.open) d.at.delete(id)
 		d.open.clear()
 	}
 }

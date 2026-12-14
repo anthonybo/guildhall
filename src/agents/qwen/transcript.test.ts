@@ -3,7 +3,7 @@ import test from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { chosenTitle, digestOf, emptyDigest, entriesOf, fold, resetQwenTranscripts, subfolder, titleInfo, titleOf, transcriptOf, WALK_GAP_MS, workOf } from './transcript.ts'
+import { chosenTitle, digestOf, emptyDigest, entriesOf, fold, resetQwenTranscripts, since, subfolder, titleInfo, titleOf, transcriptOf, WALK_GAP_MS, workOf } from './transcript.ts'
 
 /**
  * Every record here is invented. The shapes are what Qwen Code 0.29–0.30 writes; the words
@@ -240,4 +240,29 @@ test('an unchanged title file is not read again', () => {
 	fs.writeFileSync(side, JSON.stringify({ displayName: 'Second', source: 'user' }))
 	fs.utimesSync(side, when, when)
 	assert.equal(titleInfo(file).text, 'First')
+})
+
+test('a call or request made before the current process started is not counted as running', () => {
+	// Measured: a Qwen Code killed mid-command and resumed left that call with no result for good.
+	const d = emptyDigest()
+	fold(d, said([call('old', 'run_shell_command', { command: 'app.exe &' })], { timestamp: '2026-08-20T10:00:00.000Z' }))
+	fold(d, { ...request('old-req', 'started'), timestamp: '2026-08-20T10:00:00.000Z' })
+	fold(d, said([call('new', 'read_file', { file_path: 'a' })], { timestamp: '2026-08-20T10:05:00.000Z' }))
+	const restart = Date.parse('2026-08-20T10:04:00.000Z')
+	const live = since(d, restart)
+	assert.deepEqual([...live.pending.keys()], ['new'])
+	assert.equal(live.open.size, 0)
+	assert.deepEqual([...d.pending.keys()], ['old', 'new'], 'the digest itself is left whole')
+})
+
+test("a call's time is forgotten once its result arrives, and an untimed call is kept", () => {
+	const d = emptyDigest()
+	fold(d, said([call('c1', 'edit', { file_path: 'a' })], { timestamp: '2026-08-20T10:00:00.000Z' }))
+	fold(d, result('c1', 'success', 'ok'))
+	assert.equal(d.at.size, 0)
+	fold(d, { ...said([call('c2', 'edit', { file_path: 'b' })]), timestamp: undefined })
+	assert.deepEqual([...since(d, Date.now()).pending.keys()], ['c2'], 'not knowing when is not evidence it ended')
+	fold(d, request('e9', 'started'))
+	fold(d, { type: 'system', subtype: 'turn_result', systemPayload: { state: 'completed' } })
+	assert.equal(d.at.has('e9'), false)
 })
