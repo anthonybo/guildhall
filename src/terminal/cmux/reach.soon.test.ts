@@ -27,7 +27,10 @@ const { reachSoon } = await import('./reach.ts')
 
 const says = (mode: string | null) => fs.writeFileSync(answer, mode === null ? '' : JSON.stringify({ access_mode: mode }))
 
-test('a re-check that fails keeps the last answer cmux gave, and a real answer replaces it', async () => {
+/** The stand-in is a sh script, and cmux is Mac-only: there is no cmux to stand in for on Windows. */
+const MAC_ONLY = { skip: process.platform === 'win32' && 'cmux does not exist on Windows; the stand-in is a sh script' }
+
+test('a re-check that fails keeps the last answer cmux gave, and a real answer replaces it', MAC_ONLY, async () => {
 	mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
 	try {
 		says(null)

@@ -27,7 +27,8 @@ const { press } = await import('./control.ts')
 const WS = '00000000-0000-4000-8000-000000000000'
 const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [])
 
-test('the shortcuts are sent as named keys, the arrows as the bytes they always were', async () => {
+// The fake cmux is a sh script, and cmux is Mac-only; the refusal test below still runs.
+test('the shortcuts are sent as named keys, the arrows as the bytes they always were', { skip: process.platform === 'win32' && 'cmux does not exist on Windows; the stand-in is a sh script' }, async () => {
 	fs.rmSync(log, { force: true })
 	for (const k of ['ctrl+enter', 'shift+tab', 'ctrl+b', 'ctrl+o']) assert.equal((await press(WS, k)).ok, true, `${k} was refused`)
 	assert.equal((await press(WS, 'up')).ok, true)

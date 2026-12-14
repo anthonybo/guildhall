@@ -96,6 +96,9 @@ test('when it cannot work, the refusal says why AND what to do', () => {
 		// gained by checking.
 		assert.doesNotMatch(r.why, /only processes started inside cmux/, 'the refusal just repeats cmux')
 		// The remedy has to name something actionable, not describe the rule again.
-		assert.match(r.fix, /cmux pane|cmux-password|cmux is running/, `the remedy is not actionable: ${r.fix}`)
+		// "Is cmux running, …" is the remedy when cmux cannot be asked at all, which is every
+		// machine without cmux (Windows CI first exposed it); the old pattern only knew
+		// "cmux is running" and failed that real, actionable remedy.
+		assert.match(r.fix, /cmux pane|cmux-password|cmux (is )?running/, `the remedy is not actionable: ${r.fix}`)
 	})
 })

@@ -38,13 +38,16 @@ const PANE = '11111111-0000-4000-8000-000000000000'
 const ID = '22222222-0000-4000-8000-000000000000'
 const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [])
 
+/** The fake cmux is a sh script, and cmux is Mac-only: the tests that need it to answer. */
+const MAC_ONLY = { skip: process.platform === 'win32' && 'cmux does not exist on Windows; the stand-in is a sh script' }
+
 beforeEach(() => {
 	fs.rmSync(log, { force: true })
 	idle = true
 	asked.length = 0
 })
 
-test('a pane that was idle in the snapshot but is busy now gets nothing typed, so a new tab opens', async () => {
+test('a pane that was idle in the snapshot but is busy now gets nothing typed, so a new tab opens', MAC_ONLY, async () => {
 	// The snapshot that chose this pane may be seconds old; vim opened since must not get
 	// `cd … && claude …` as keystrokes. typed:false is what makes the caller spawn instead.
 	fs.writeFileSync(answers, PANE)
@@ -55,7 +58,8 @@ test('a pane that was idle in the snapshot but is busy now gets nothing typed, s
 	assert.ok(!calls().some((c) => c.includes('terminal.input')), `typed into a busy pane: ${calls().join(' | ')}`)
 })
 
-test('a pane that is not the one answering gets nothing typed, and says so', async () => {
+// Skipped on Windows too: there it passed only because the stand-in could not start at all.
+test('a pane that is not the one answering gets nothing typed, and says so', MAC_ONLY, async () => {
 	// What a stale pane id looks like: cmux falls back to the focused pane, which answers.
 	fs.writeFileSync(answers, '99999999-0000-4000-8000-000000000000')
 	const r = await startIn({ workspace: WS, surface: PANE }, project, ID, true)
@@ -64,7 +68,7 @@ test('a pane that is not the one answering gets nothing typed, and says so', asy
 	assert.ok(!calls().some((c) => c.includes('terminal.input')), `typed into the wrong pane: ${calls().join(' | ')}`)
 })
 
-test('the right pane gets one line, cleared first, naming the conversation', async () => {
+test('the right pane gets one line, cleared first, naming the conversation', MAC_ONLY, async () => {
 	fs.writeFileSync(answers, PANE)
 	const r = await startIn({ workspace: WS, surface: PANE }, project, ID, true)
 	assert.equal(r.ok, true)
