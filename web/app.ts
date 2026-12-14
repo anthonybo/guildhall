@@ -18,7 +18,7 @@ import { closeTranscript, transcriptOpen } from './transcript.ts'
 import { mountSettings, settings } from './settings.ts'
 import { close as closePress, isOpen as pressOpen, mountPress, show as showPress } from './press.ts'
 import { isOpen as newOpen, mountNewSession, show as showNewSession } from './newsession.ts'
-import { mountGrants } from './grants.ts'
+import { grantsWaiting, mountGrants } from './grants.ts'
 
 const bar = { counts: $<HTMLElement>('#counts'), link: $<HTMLElement>('#link'), ver: $<HTMLElement>('#ver') }
 const roomEl = $<HTMLElement>('#room')
@@ -112,7 +112,7 @@ let clientStamp: string | null = null
 /** Whether the terminal open before this page loaded has been put back yet. */
 let reopened = false
 
-function apply(data: { sessions: Session[]; at: number; version?: string; update?: string | null; client?: string }) {
+function apply(data: { sessions: Session[]; at: number; version?: string; update?: string | null; client?: string; grantsWaiting?: number }) {
 	// Reload when the browser client on disk has been rebuilt.
 	//
 	// `web/` is served from disk with no-store, so a rebuild is live immediately —
@@ -133,6 +133,7 @@ function apply(data: { sessions: Session[]; at: number; version?: string; update
 		else if (data.client !== clientStamp && !terminalBusy() && !pressOpen() && !newOpen() && !transcriptOpen()) return void location.reload()
 	}
 	sessions = data.sessions
+	grantsWaiting(data.grantsWaiting)
 	// First data after a load: put back the terminal that was open before it, so a
 	// reload for a new build does not throw you out of the session you were in. Only
 	// if it is still there; a stale id would open a panel onto "no such session".

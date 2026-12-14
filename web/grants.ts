@@ -1,7 +1,8 @@
 /**
  * Approving another computer's request for control, and ending grants early — see
- * src/grants.ts. Shown only in a browser that holds the control password, since every
- * call here needs it, and the panel stays empty and hidden while there is nothing to say.
+ * src/grants.ts. The requests themselves only in a browser that holds the control password,
+ * since every call here needs it; one without it is shown how many are waiting and asked for
+ * the password (see `grantsWaiting`). Empty and hidden while there is nothing to say.
  *
  * Polled every five seconds while the page is visible. A refused password STOPS the poll
  * until the password changes: the server counts each refusal toward the lockout, and a
@@ -101,12 +102,64 @@ async function act(path: string, body: object) {
 	void poll()
 }
 
+/** How many computers the feed says are asking; see `grantsWaiting`. */
+let waiting = 0
+/** The password prompt's sentence while the prompt is up, so a new count updates the words
+ *  without rebuilding the field somebody may be typing into. */
+let prompt: HTMLElement | null = null
+
+/**
+ * The live feed's count of computers asking for control (src/serve.ts). It is all a browser
+ * with only the view passcode is told — no code, id or address — and it is what makes the
+ * panel appear there at all: before it, a browser without the control password showed
+ * nothing, so a request could wait out its five minutes in front of the owner unseen.
+ */
+export function grantsWaiting(n: number | undefined) {
+	const was = waiting
+	waiting = n ?? 0
+	// A new request: show it now, not at the next five-second poll.
+	if (waiting !== was) void poll()
+}
+
+/** No password that works: say that someone is waiting, and ask for it. */
+function ask(why: string) {
+	shown = ''
+	if (!waiting) {
+		prompt = null
+		el.replaceChildren()
+		return void (el.hidden = true)
+	}
+	el.hidden = false
+	const text = `${waiting} computer${waiting === 1 ? '' : 's'} asking for control — enter the control password to review${why}`
+	if (prompt) return void (prompt.textContent = text)
+	prompt = document.createElement('p')
+	prompt.className = 'mt-0 mb-2 text-label'
+	prompt.textContent = text
+	const input = document.createElement('input')
+	input.type = 'password'
+	input.autocomplete = 'off'
+	input.placeholder = 'control password'
+	// 16px, as in termpass.ts: anything smaller makes a phone zoom the page on focus.
+	input.className = 'min-h-11 w-full rounded border border-line bg-bg px-2.5 py-2 font-mono text-[16px] text-label'
+	// The same sessionStorage KEY as the terminal's form, so one entry unlocks both.
+	const submit = () => {
+		sessionStorage.setItem(KEY, input.value.trim())
+		prompt = null
+		void poll()
+	}
+	input.addEventListener('keydown', (e) => e.key === 'Enter' && submit())
+	el.replaceChildren(prompt, input, button('Review', 'mt-2 border-gold bg-gold font-bold text-bg', submit))
+}
+
 async function poll() {
 	const p = pass()
-	if (!p || p === refused || document.visibilityState !== 'visible') return
+	if (document.visibilityState !== 'visible') return
+	if (!p || p === refused) return ask(p ? ' (that password was refused).' : '.')
 	try {
 		const res = await call('/api/grants')
+		if (res.status === 401) return ask(' (that password was refused).')
 		if (!res.ok) return void (el.hidden = true)
+		prompt = null
 		const data = (await res.json()) as { pending: Pending[]; active: Active[] }
 		// ageMs changes every poll and nothing shows it, so it does not count as a change
 		const key = JSON.stringify([data.pending.map((x) => [x.id, x.code, x.minutes]), data.active])
