@@ -40,7 +40,7 @@ import { rerollLook } from '../data/looks.ts'
 import { liveSessions } from '../data/registry.ts'
 import { startingSessions } from '../data/starting.ts'
 import { createProject } from '../data/projects.ts'
-import { type PaneRef, hostOf, paneOf } from '../terminal/index.ts'
+import { type PaneRef, firstHost, hostOf, paneOf } from '../terminal/index.ts'
 import { type Call, MIME, hostRefusal, readBody, send } from './http.ts'
 
 /**
@@ -178,7 +178,10 @@ export async function spawnRoute(c: Call) {
 	const { req, res, addr, opts } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await hostRefusal(res)) return
+	// The host a new tab opens in (`spawn` uses the first), not "any host": unnamed, this
+	// passed whenever ANY host answered — first host down, another up, was a pass and then a
+	// failed spawn — and it asked every host's reach, a `herdr api snapshot` each request.
+	if (await hostRefusal(res, firstHost().name)) return
 	const waitCtl = controlLockedFor(addr)
 	if (waitCtl > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitCtl / 1000)}s"}`)
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
