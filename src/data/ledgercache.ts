@@ -31,6 +31,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writePrivate } from '../privatefile.ts'
+import { cacheDir } from '../platform/paths.ts'
 
 export type Stored = { ino: number; off: number; commits: number; edits: number; activeMs: number }
 
@@ -47,9 +48,7 @@ const VERSION = 1
  */
 export function cacheFile(): string {
 	if (process.env.GUILDHALL_CACHE_DIR) return path.join(process.env.GUILDHALL_CACHE_DIR, 'ledgers.json')
-	const home = process.env.GUILDHALL_HOME || os.homedir()
-	const dir = process.platform === 'darwin' ? path.join(home, 'Library', 'Caches', 'guildhall') : path.join(home, '.cache', 'guildhall')
-	return path.join(dir, 'ledgers.json')
+	return path.join(cacheDir(process.env.GUILDHALL_HOME || os.homedir()), 'ledgers.json')
 }
 
 /** Read the cache. Anything unreadable is treated as empty: correct, just slow once. */

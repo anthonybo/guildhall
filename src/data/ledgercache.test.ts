@@ -128,7 +128,9 @@ test('a corrupt cache is ignored rather than trusted', () => {
 	}
 })
 
-test('the cache is private to this user', () => {
+// Windows has no POSIX mode bits (stat reports 0o666 for any writable file); there the
+// per-user %LOCALAPPDATA% folder's ACL is what keeps it private.
+test('the cache is private to this user', { skip: process.platform === 'win32' && 'no POSIX modes on Windows' }, () => {
 	// It lists the paths of every transcript, which name every project.
 	fs.writeFileSync(FILE, `${edit}\n`)
 	advance(FILE)

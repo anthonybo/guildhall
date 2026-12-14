@@ -15,8 +15,8 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
+import { cacheDir } from './platform/paths.ts'
 
 /** The browser shrinks a photo before sending it (see web/terminal.ts), so a real
  *  upload is a few hundred KB. This only has to stop someone filling the disk. */
@@ -26,8 +26,8 @@ export const MAX_UPLOAD = 10 * 1024 * 1024
  *  folder never becomes somewhere photos accumulate. */
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
 
-export const uploadDir = () =>
-	process.env.GUILDHALL_UPLOAD_DIR || path.join(os.homedir(), 'Library', 'Caches', 'guildhall', 'uploads')
+/** In the platform's cache folder — `%LOCALAPPDATA%\guildhall` on Windows. */
+export const uploadDir = () => process.env.GUILDHALL_UPLOAD_DIR || path.join(cacheDir(), 'uploads')
 
 /**
  * What the bytes ARE, from their first few — never from the content-type header,

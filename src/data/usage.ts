@@ -20,11 +20,12 @@
  * menu bar are three processes that each want this, and the whole point is one
  * fetch between them.
  */
-import { execFileSync, execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { writePrivate } from '../privatefile.ts'
+import { claudeToken } from '../platform/credentials.ts'
+import { execTool } from '../platform/run.ts'
 
 /** One of the plan's limits: a five-hour window, a weekly one, and so on. */
 export type Limit = {
@@ -138,28 +139,11 @@ function withTotal(u: Usage): Usage {
 /**
  * The OAuth token Claude Code already holds.
  *
- * Keychain first, since that is where Claude Code puts it on macOS, falling back
- * to the credentials file for machines without one. Read at the moment it is
- * needed and never stored anywhere by guildhall — it is somebody else's
+ * Where it lives depends on the platform — see platform/credentials.ts. Read at the
+ * moment it is needed and never stored anywhere by guildhall — it is somebody else's
  * credential and this only borrows it to ask about its own account.
  */
-function token(): string | null {
-	try {
-		const out = execFileSync('security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w'], {
-			encoding: 'utf8',
-			stdio: ['ignore', 'pipe', 'ignore'],
-			timeout: 4000,
-		})
-		const t = JSON.parse(out)?.claudeAiOauth?.accessToken
-		if (typeof t === 'string' && t) return t
-	} catch {}
-	try {
-		const body = fs.readFileSync(path.join(os.homedir(), '.claude', '.credentials.json'), 'utf8')
-		const t = JSON.parse(body)?.claudeAiOauth?.accessToken
-		if (typeof t === 'string' && t) return t
-	} catch {}
-	return null
-}
+const token = (): string | null => claudeToken()
 
 /**
  * Every write must carry `costAt` forward.
@@ -316,7 +300,7 @@ function codexSpend(): Promise<void> {
 	const today = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
 	const tryNext = (i: number) => {
 		if (i >= runners.length) return settle()
-		execFile(runners[i]!, ['-y', 'ccusage', 'codex', 'daily', '--json', '--since', today], { timeout: 60_000, maxBuffer: 8 << 20 }, (err, stdout) => {
+		execTool(runners[i]!, ['-y', 'ccusage', 'codex', 'daily', '--json', '--since', today], { timeout: 60_000, maxBuffer: 8 << 20 }, (err, stdout) => {
 			if (err || !stdout) return tryNext(i + 1)
 			try {
 				const totals = JSON.parse(stdout)?.totals
@@ -379,7 +363,7 @@ function spend(): Promise<void> {
 	const today = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
 	const tryNext = (i: number) => {
 		if (i >= runners.length) return settle()
-		execFile(runners[i]!, ['-y', 'ccusage', 'daily', '--json', '--since', today], { timeout: 60_000, maxBuffer: 8 << 20 }, (err, stdout) => {
+		execTool(runners[i]!, ['-y', 'ccusage', 'daily', '--json', '--since', today], { timeout: 60_000, maxBuffer: 8 << 20 }, (err, stdout) => {
 			if (err || !stdout) return tryNext(i + 1)
 			try {
 				const total = JSON.parse(stdout)?.totals?.totalCost

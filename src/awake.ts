@@ -25,8 +25,9 @@
  * `-w <pid>` makes caffeinate exit on its own if this process dies without
  * running any cleanup, so an assertion can never outlive the app.
  */
-import { type ChildProcess, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import type { Session } from './data.ts'
+import { holdAwake } from './platform/idle.ts'
 
 /** States that count as work in progress. `shell` is a command still running. */
 const BUSY = new Set(['working', 'shell'])
@@ -93,7 +94,7 @@ function release() {
 /**
  * The decision, separated from the act of making it.
  *
- * `sync()` spawns a process and returns early off darwin, so a test of it asserts either a
+ * `sync()` spawns a process and returns early where the platform has no hold, so a test of it asserts either a
  * real `caffeinate` or nothing at all — and a test written against the flags instead
  * passed with the force removed from the condition entirely. This is the line the feature
  * changed, so this is the line that gets asserted.
@@ -107,9 +108,11 @@ export function sync(sessions: Session[]) {
 		release()
 		return true
 	}
-	if (process.platform !== 'darwin') return false
 	try {
-		assertion = spawn('caffeinate', [holdDisplay ? '-dims' : '-ims', '-w', String(process.pid)], { stdio: 'ignore' })
+		// caffeinate on macOS, SetThreadExecutionState on Windows, nothing on Linux — see
+		// platform/idle.ts. `null` is a platform with no way to hold it.
+		assertion = holdAwake(holdDisplay)
+		if (!assertion) return false
 		assertion.on('error', () => (assertion = null))
 		assertion.on('exit', () => (assertion = null))
 	} catch {
