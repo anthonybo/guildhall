@@ -42,6 +42,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-21 | P3 | feature | needs design | Type into a Qwen Code session running in the Qwen4 app's Web Shell (`qwen serve`), which has no terminal: over the Web Shell's own HTTP API on its port, with every control guard |
 | B-20 | P1 | feature | partly | Time-limited control grants: another computer requests access, the owner approves it on the target (browser, screen, or the iPhone app from the notification) with a matching code and a duration, and gets a key bound to that machine that expires |
 | B-19 | P1 | feature | verify | Multi-computer support: the iPhone app (and the browser view) keep a list of computers, each with its own address and codes, and switch between them or show every computer's sessions together |
 | B-18 | P1 | bug | verify | On Windows a switch in the room (after setting the control password) takes a long time to go from off to on, and closing the room before it does loses the change |
@@ -85,6 +86,11 @@ indented. Items without a note need no bullet.
   Wanted: a list of computers with their own codes, a switcher (or one combined session list), and
   notifications from each. Mostly iPhone app work, plus a computer switcher in the browser view. Owner uses
   the browser for the PC meanwhile.
+- **B-21 Typing into the Qwen4 app's sessions.** They are shown read-only (B-15). The Web Shell is a daemon
+  that writes `~/.qwen/daemon/daemon-<port>.json` (url, workspaces, `auth`) and runs prompts through its own
+  API — the transcripts carry its `turn_attempt` and `turn_result` records — so a message could be posted
+  there rather than typed. Needs: the API read from Qwen Code's source rather than guessed, the same
+  password, throttle and tailnet rule as every send, and the send announced on the machine's screen.
 
 ## Done
 

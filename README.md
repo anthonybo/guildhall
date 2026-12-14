@@ -212,10 +212,10 @@ minute, which is off the poll path because it costs about 50 cpu-ms against a
 3 cpu-ms budget for the whole Codex read.
 
 **Which harness a desk belongs to** is drawn on it: a coral burst for Claude
-Code, a teal knot for Codex, in the gap column beside each desk. The table and
-the browser list show the same two marks in the same two colors. They are drawn
-here rather than copied, they identify those vendors' own products, and guildhall
-claims no affiliation with either — see `NOTICE`.
+Code, a teal knot for Codex and a violet star for Qwen Code, in the gap column
+beside each desk. The table and the browser list show the same marks in the same
+colors. They are drawn here rather than copied, they identify those vendors' own
+products, and guildhall claims no affiliation with any of them — see `NOTICE`.
 
 ### What works, and what does not
 
@@ -233,6 +233,29 @@ the *cmux workspace* it just created, which is what stops it opening an unrelate
 session's terminal — and a Codex session has no workspace, so that correlation
 does not exist. The alternatives are inference, and inference is what once opened
 someone else's terminal mid-conversation.
+
+## Qwen Code
+
+Sessions of Qwen Code — the coding agent a local Qwen model runs under — appear in
+the same room, table and browser list, marked with a violet star. **Off by
+default**, like Codex: click the `qwen` row in the `?` panel, or set `"qwen": true`
+in the config. `--qwen` and `--no-qwen` override it for one run.
+
+Nothing is installed on the Qwen side. It reads what Qwen Code already writes: a
+registry file per running process in `~/.qwen/sessions/`, and each session's
+transcript under `~/.qwen/projects/`. Which herdr pane a session is in comes from
+herdr's own Qwen integration.
+
+| | |
+| --- | --- |
+| Reading sessions, state, context, history | yes |
+| Typing into one, and its keys, from the browser or the phone | yes, when it runs in a herdr pane |
+| Seeing that it is waiting to be allowed a tool | yes, read off its screen while a tool call is pending |
+| Answering that from away | yes, with the arrows, Enter and Escape, as for Claude Code |
+| Sessions in the Qwen4 app's Web Shell (`qwen serve`) | shown, read-only: there is no terminal to type into |
+| Starting a Qwen session from the browser | **no.** `+ session` always runs Claude Code |
+
+`docs/qwen.md` has what each part reads and what was measured.
 
 ## Keeping the machine awake
 
