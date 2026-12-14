@@ -32,6 +32,7 @@ import { teamsByLead } from '../../data/teams.ts'
 import type { Digest, Registry, Session } from '../../data/types.ts'
 import type { Poll, Rows } from '../types.ts'
 import { homeName, isHome } from '../name.ts'
+import { openingTitle } from '../../data/closed.ts'
 
 /** Directories that hold projects rather than being one. */
 const CONTAINER = /^(projects|repos|workspace)$/
@@ -41,10 +42,12 @@ const CONTAINER = /^(projects|repos|workspace)$/
  * name, which tells you nothing when eight of nine share it. Fall back to the
  * directory its own tool calls keep touching.
  */
-function projectName(cwd: string, d: Digest, given?: string) {
+function projectName(cwd: string, d: Digest, given?: string, file?: string) {
 	const base = path.basename(cwd)
 	// The home folder holds projects too, and on the PC every session ran there (name.ts).
-	if (isHome(cwd)) return homeName(cwd, { work: d.writeProj || d.subProj, title: d.title, given }, base)
+	// Claude's own title, else the opening prompt: its registry name there is only the folder
+	// code ("c--users-<user>"), the same for every session in the home folder.
+	if (isHome(cwd)) return homeName(cwd, { work: d.writeProj || d.subProj, title: d.title || (file ? openingTitle(file) : ''), given }, base)
 	if (!CONTAINER.test(base)) return base
 	// Where it WRITES beats where it looks.
 	//
@@ -119,7 +122,7 @@ export function claudeRows({ now, snaps, tabs }: Poll): Rows {
 		})
 		// The name a session answers to must not move because it read a sibling's
 		// source for ten minutes — see settle.ts.
-		const { name: proj, away } = settle(s.sessionId, projectName(s.cwd, d, s.name))
+		const { name: proj, away } = settle(s.sessionId, projectName(s.cwd, d, s.nameSource === 'derived' ? undefined : s.name, file))
 		const used = contextUsed(d)
 		const xp = xpOf(d)
 

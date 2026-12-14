@@ -54,6 +54,25 @@ const MAX_AGE = 30 * 24 * 3600 * 1000
 type Cached = { size: number; at: number; head: { cwd: string; title: string } | null }
 const cache = new Map<string, Cached>()
 
+/**
+ * A transcript's title as a closed-session list would show it: Claude's own, else the opening
+ * prompt. For a live session in the home folder that Claude has not titled yet, whose only
+ * other name is the folder code ("c--users-<user>"), identical for every session there.
+ * Cached on the file's size and time, as the closed list is.
+ */
+export function openingTitle(file: string): string {
+	let st: fs.Stats
+	try {
+		st = fs.statSync(file)
+	} catch {
+		return ''
+	}
+	const was = cache.get(file)
+	const head = was && was.size === st.size && was.at === st.mtimeMs ? was.head : describe(file)
+	cache.set(file, { size: st.size, at: st.mtimeMs, head })
+	return head?.title ?? ''
+}
+
 /** `HEAD` bytes from the start of a file, or from its end, without reading the rest. */
 function sliceOf(file: string, fromEnd = false): string {
 	let fd: number | undefined
