@@ -91,12 +91,15 @@ test('a reported session id seats the session directly, and is remembered after 
 	const sid = 'ee8affa6-c228-4995-90ac-108c53bc7666'
 	const live = session()
 	live.panes![0].agent_session = { agent: 'claude', kind: 'id', value: sid, source: 'hook' } as never
-	assert.equal(buildSnapshot(live, new Map(), mem).snapshot.seats.get(sid)?.surface, 'w1:p1')
+	const now = buildSnapshot(live, new Map(), mem).snapshot.seats.get(sid)
+	assert.equal(now?.surface, 'w1:p1')
+	assert.equal(now?.live, true, 'attached now, so it beats a seat another host only remembers')
 	// the agent exits: herdr drops agent and agent_session, the pane stays
 	const after = session()
 	delete after.panes![0].agent
 	const { snapshot } = buildSnapshot(after, new Map(), mem)
 	assert.equal(snapshot.seats.get(sid)?.surface, 'w1:p1', 'the closed session can still be resumed where it was')
+	assert.equal(snapshot.seats.get(sid)?.live, undefined, 'but only remembered')
 	const shell = snapshot.shells.find((s) => s.at.surface === 'w1:p1')
 	assert.equal(shell?.lastSession, sid)
 	assert.equal(shell?.hadClaude, true, 'remembered, though herdr no longer says claude')

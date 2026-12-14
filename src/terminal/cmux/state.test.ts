@@ -21,9 +21,9 @@ const attached = (id: string) => panel({ agent: { kind: 'claude', sessionId: id 
 /** The same panel after cmux stopped hearing from the agent: `agent` is gone. */
 const detached = (id: string) => panel({ resumeBinding: { kind: 'claude', checkpointId: id }, wasAgentRunning: false })
 
-test('a panel cmux still calls attached maps to its workspace', () => {
+test('a panel cmux still calls attached maps to its workspace, as live', () => {
 	write([{ workspaceId: 'W1', panels: [attached('s1')] }])
-	assert.deepEqual(cmuxMap().get('s1'), { host: 'cmux', tab: 1, workspace: 'W1', unread: false, panes: [] })
+	assert.deepEqual(cmuxMap().get('s1'), { host: 'cmux', tab: 1, workspace: 'W1', unread: false, panes: [], live: true })
 })
 
 test('a detached panel still maps — the tab is there and the session is alive', () => {

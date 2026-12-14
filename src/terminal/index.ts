@@ -63,11 +63,24 @@ export function snapshots(): Snapshots {
 	return out
 }
 
-/** Session id -> seat, across every host; the earlier host wins a session both claim. */
+/**
+ * Session id -> seat, across every host. A seat where the session is attached now beats one
+ * where it only last ran; among equals the earlier host wins.
+ *
+ * Earlier-host-wins alone was wrong: a session that ran in a cmux tab, exited, and was
+ * resumed in herdr is still named by that tab's `resumeBinding`, so its row routed to cmux
+ * and a message from the phone was typed into the bare zsh left there — where, finding no
+ * input box, the send pressed Enter and ran it as a shell command. herdr remembering a
+ * session that now runs in cmux is the same fault the other way round.
+ */
 export function seatsOf(snaps: Snapshots = snapshots()): Map<string, Seat> {
 	if (snaps.length === 1) return snaps[0]!.snap.seats
 	const m = new Map<string, Seat>()
-	for (const { snap } of snaps) for (const [id, at] of snap.seats) if (!m.has(id)) m.set(id, at)
+	for (const { snap } of snaps)
+		for (const [id, at] of snap.seats) {
+			const had = m.get(id)
+			if (!had || (at.live && !had.live)) m.set(id, at)
+		}
 	return m
 }
 

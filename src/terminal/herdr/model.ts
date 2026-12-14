@@ -138,7 +138,7 @@ export function buildSnapshot(s: HSession, procs: Map<string, HProcs | undefined
 		const live = pane.agent_session?.kind === 'id' && pane.agent_session.agent === 'claude' ? pane.agent_session.value : undefined
 		if (live) {
 			mem.last.set(pane.pane_id, live)
-			snapshot.seats.set(live, seat)
+			snapshot.seats.set(live, { ...seat, live: true })
 		} else if (mem.last.has(pane.pane_id)) remembered.push([mem.last.get(pane.pane_id)!, seat])
 
 		// Every foreground process, not just the group leader: the leader is the agent, but

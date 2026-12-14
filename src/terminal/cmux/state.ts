@@ -95,7 +95,7 @@ export function cmuxMap() {
 				// two if a session ever moves panels.
 				const live = t?.agent?.sessionId
 				const resumable = t?.resumeBinding?.checkpointId
-				if (live) m.set(live, at)
+				if (live) m.set(live, { ...at, live: true })
 				else if (resumable && !m.has(resumable)) m.set(resumable, at)
 			}
 			// A tab with no agent recorded on it at all, remembered by the directory it

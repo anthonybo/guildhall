@@ -33,7 +33,20 @@ export type PaneInfo = { surface: string; title: string; dir?: string }
 
 /** Where a session is: the tab, and the pane inside it when that is known. `tab` is the
  *  1-based position shown as ⌘N; a host without positions numbers its tabs in list order. */
-export type Seat = { host: HostName; tab: number; workspace: string; unread: boolean; surface?: string; panes: PaneInfo[] }
+export type Seat = {
+	host: HostName
+	tab: number
+	workspace: string
+	unread: boolean
+	surface?: string
+	panes: PaneInfo[]
+	/** In `Snapshot.seats`: true when the host sees the session attached to this pane NOW
+	 *  (cmux's `terminal.agent`, herdr's `agent_session`), absent when it only remembers
+	 *  that the session last ran here (cmux's `resumeBinding`, herdr's remembered id). A
+	 *  remembered seat outlives the session leaving, so when two hosts claim one session the
+	 *  live one must win — see `seatsOf`. */
+	live?: boolean
+}
 
 /** A pane a new or reopened session could be started in, without opening a new tab. */
 export type Shell = {
