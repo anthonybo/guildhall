@@ -163,7 +163,7 @@ if (process.argv.includes('--set-passcode')) {
  * exit.
  */
 {
-	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|share|set-control|codex|no-codex|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach|on)$|^-[vh]$/
+	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|share|set-control|codex|no-codex|qwen|no-qwen|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach|on)$|^-[vh]$/
 	const stray = process.argv.slice(2).filter((a) => a.startsWith('-') && !known.test(a))
 	if (stray.length) {
 		console.error(`guildhall: unknown option ${stray[0]} — see guildhall --help`)
@@ -354,7 +354,10 @@ if (process.argv.includes('--config')) {
  */
 if (process.argv.includes('--sessions')) {
 	const { snapshot } = await import('../serve.ts')
-	console.log(snapshot(process.argv.includes('--demo'), cfgStore.load().codex))
+	const saved = cfgStore.load()
+	// A one-run flag outranks the file here too, so `--sessions --qwen` shows what it says.
+	const qwen = process.argv.includes('--qwen') ? true : process.argv.includes('--no-qwen') ? false : saved.qwen
+	console.log(snapshot(process.argv.includes('--demo'), saved.codex, undefined, undefined, qwen))
 	process.exit(0)
 }
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
@@ -364,6 +367,7 @@ watching
   guildhall                watch the room
   guildhall --once         print one frame and exit
   guildhall --codex        show Codex sessions too (--no-codex for one run without)
+  guildhall --qwen         show Qwen Code sessions too (--no-qwen for one run without)
   guildhall --sessions     print the room as JSON and exit
   guildhall --config       print the resolved settings as JSON and exit
   guildhall --set-serve on|off   serve the browser view at login, or stop

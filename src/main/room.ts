@@ -109,8 +109,8 @@ function start() {
 const answerBar = () => {
 	if (DEMO) return
 	answerLocally(() => {
-		const codex = cfgStore.load().codex
-		return snapshot(false, codex, codex === cfg.codex ? sessions : undefined)
+		const { codex, qwen } = cfgStore.load()
+		return snapshot(false, codex, codex === cfg.codex && qwen === cfg.qwen ? sessions : undefined, undefined, qwen)
 	})
 }
 

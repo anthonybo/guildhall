@@ -136,10 +136,21 @@ export function buildSnapshot(s: HSession, procs: Map<string, HProcs | undefined
 
 		if (ranClaude(pane, pr)) mem.claude.add(pane.pane_id)
 		const live = pane.agent_session?.kind === 'id' && pane.agent_session.agent === 'claude' ? pane.agent_session.value : undefined
+		// Qwen Code's herdr integration reports its session id the same way, as `agent:
+		// "qwen"`. Seated only while herdr reports it, and never remembered: `mem.last` is
+		// what reopens a conversation in a pane with `claude --resume <id>`, so a Qwen id in
+		// it would ask Claude Code to resume a conversation it has never seen.
+		const qwen = pane.agent_session?.kind === 'id' && pane.agent_session.agent === 'qwen' ? pane.agent_session.value : undefined
+		const status = pane.agent_status && pane.agent_status !== 'unknown' ? { status: pane.agent_status } : {}
 		if (live) {
 			mem.last.set(pane.pane_id, live)
 			snapshot.seats.set(live, { ...seat, live: true })
-		} else if (mem.last.has(pane.pane_id)) remembered.push([mem.last.get(pane.pane_id)!, seat])
+		} else {
+			if (qwen) snapshot.seats.set(qwen, { ...seat, live: true, ...status })
+			// Unchanged by a Qwen Code running here: a Claude conversation that last ran in
+			// this pane keeps its remembered seat, exactly as before Qwen was read at all.
+			if (mem.last.has(pane.pane_id)) remembered.push([mem.last.get(pane.pane_id)!, seat])
+		}
 
 		// Every foreground process, not just the group leader: the leader is the agent, but
 		// its MCP servers share the group (measured: codebase-memory-mcp beside claude), and

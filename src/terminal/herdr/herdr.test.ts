@@ -473,3 +473,45 @@ test("herdr's JSON errors become its own words", () => {
 	assert.equal(result({ ok: true, out: 'not json' }).ok, false)
 	assert.deepEqual(result({ ok: true, out: '{"id":"a","result":{"x":1}}' }), { ok: true, result: { x: 1 } })
 })
+
+test("a Qwen Code session is seated by the id herdr's Qwen integration reports, with herdr's verdict when it has one", () => {
+	const qid = 'fb27e76f-0000-4000-8000-00000000000a'
+	const s = session()
+	s.panes![2].agent_session = { agent: 'qwen', kind: 'id', value: qid } as never
+	s.panes![2].agent_status = 'blocked'
+	const seat = buildSnapshot(s, new Map(), newMemory()).snapshot.seats.get(qid)
+	assert.equal(seat?.surface, 'w2:p3')
+	assert.equal(seat?.live, true)
+	assert.equal(seat?.status, 'blocked')
+	s.panes![2].agent_status = 'unknown'
+	assert.equal(buildSnapshot(s, new Map(), newMemory()).snapshot.seats.get(qid)?.status, undefined, 'unknown is not a verdict')
+})
+
+test('a Qwen Code session is never remembered, so its id can never be resumed with claude', () => {
+	const qid = 'fb27e76f-0000-4000-8000-00000000000b'
+	const mem = newMemory()
+	const s = session()
+	s.panes![2].agent_session = { agent: 'qwen', kind: 'id', value: qid } as never
+	buildSnapshot(s, new Map(), mem)
+	const after = buildSnapshot(session(), new Map(), mem).snapshot
+	assert.equal(after.seats.get(qid), undefined, 'gone when herdr stops reporting it')
+	const shell = after.shells.find((x) => x.at.surface === 'w2:p3')
+	assert.equal(shell?.lastSession, undefined)
+	assert.equal(shell?.hadClaude, false, 'a pane Qwen ran in is not a pane Claude ran in')
+})
+
+test('a Claude conversation that last ran in a pane keeps its remembered seat while Qwen Code runs there', () => {
+	const cid = 'ee8affa6-0000-4000-8000-00000000000c'
+	const qid = 'fb27e76f-0000-4000-8000-00000000000d'
+	const mem = newMemory()
+	const first = session()
+	first.panes![0].agent_session = { agent: 'claude', kind: 'id', value: cid } as never
+	buildSnapshot(first, new Map(), mem)
+	const then = session()
+	delete then.panes![0].agent
+	then.panes![0].agent_session = { agent: 'qwen', kind: 'id', value: qid } as never
+	const snap = buildSnapshot(then, new Map(), mem).snapshot
+	assert.equal(snap.seats.get(qid)?.surface, 'w1:p1')
+	assert.equal(snap.seats.get(cid)?.surface, 'w1:p1', 'remembered, as before Qwen was read')
+	assert.equal(snap.seats.get(cid)?.live, undefined)
+})

@@ -115,9 +115,9 @@ export function addresses() {
  * `held` is the list a long-lived process already polled — see `answerBar` in room.ts —
  * so answering the menu bar does not run `collect()` a second time.
  */
-export function snapshot(demo = false, codex = false, held?: Session[], grantsWaiting?: number): string {
+export function snapshot(demo = false, codex = false, held?: Session[], grantsWaiting?: number, qwen = false): string {
 	return JSON.stringify({
-		sessions: held ?? (demo ? demoSessions() : collect(codex)),
+		sessions: held ?? (demo ? demoSessions() : collect(codex, qwen)),
 		at: Date.now(),
 		version: build(),
 		update: available(),
@@ -127,7 +127,7 @@ export function snapshot(demo = false, codex = false, held?: Session[], grantsWa
 }
 
 export function createServer(opts: ServeOptions) {
-	const sessions = () => (opts.demo ? demoSessions() : collect(!!opts.codex?.()))
+	const sessions = () => (opts.demo ? demoSessions() : collect(!!opts.codex?.(), !!opts.qwen?.()))
 	/**
 	 * `grantsWaiting`: how many computers are asking for control, and nothing else — no id,
 	 * code or address, which stay behind the control password in /api/grants. A browser that
@@ -136,7 +136,7 @@ export function createServer(opts: ServeOptions) {
 	 * Only while control is on (otherwise there are none), and never in the demo, whose room
 	 * is shown to people with no business knowing this machine's grants.
 	 */
-	const payload = () => snapshot(opts.demo, !!opts.codex?.(), undefined, !opts.demo && opts.control?.() ? waitingRequests().length : undefined)
+	const payload = () => snapshot(opts.demo, !!opts.codex?.(), undefined, !opts.demo && opts.control?.() ? waitingRequests().length : undefined, !!opts.qwen?.())
 	const listeners = new Set<http.ServerResponse>()
 	let last = ''
 	/** When a message last went out, so the heartbeat below can be honest about ages. */

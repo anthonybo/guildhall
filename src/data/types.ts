@@ -105,7 +105,7 @@ export type Session = {
 	 * normal state of a phone, not an edge case — so this is added, never required,
 	 * and nothing reads it without a fallback.
 	 */
-	agent?: 'codex'
+	agent?: 'codex' | 'qwen'
 }
 
 /** What one poll of a transcript yields, before it becomes a `Session`. */

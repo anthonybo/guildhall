@@ -29,6 +29,9 @@ export type Config = {
 	/** read Codex sessions as well as Claude Code ones. Off by default: see
 	 *  docs/codex.md for why a second harness is additive and switchable. */
 	codex: boolean
+	/** read Qwen Code sessions too — the agent the local Qwen4 model runs under. Off by
+	 *  default for the same reason as `codex`: see docs/qwen.md. */
+	qwen: boolean
 	/** hold the display awake too, not just the machine. Off keeps the screen's own
 	 *  sleep timer, which on battery is usually two minutes and usually locks. */
 	awakeDisplay: boolean
@@ -101,7 +104,7 @@ export type NotifySettings = { url: string; topic: string; allowPublicHost?: boo
  * reach it, the rest of the home network does not, and serving is still off until
  * someone turns it on. Typing was already limited to loopback and the tailnet.
  */
-const DEFAULTS: Config = { serve: false, port: DEFAULT_PORT, host: TAILSCALE, labels: 'vertical', awakeDisplay: true, awakeMode: 'working', control: false, codex: false, notify: null }
+const DEFAULTS: Config = { serve: false, port: DEFAULT_PORT, host: TAILSCALE, labels: 'vertical', awakeDisplay: true, awakeMode: 'working', control: false, codex: false, qwen: false, notify: null }
 
 /** The shape of the `notify` key, or null. Only the shape: what it points at is judged in
  *  notify.ts, where a refusal can be explained. */
@@ -146,6 +149,7 @@ export function load(): Config {
 			// second harness, and a regression in reading them must be switchable off by
 			// somebody who is not reading a stack trace.
 			codex: raw.codex === true,
+			qwen: raw.qwen === true,
 			notify: notifyOf(raw.notify),
 		}
 	} catch {

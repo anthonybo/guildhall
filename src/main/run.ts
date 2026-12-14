@@ -34,7 +34,7 @@ export const HEADLESS = process.argv.includes('--headless')
 export const DEMO = process.argv.includes('--demo')
 // `cfg.codex` is read here rather than at each call site: this wrapper is already
 // the one place that decides where sessions come from.
-export const collect = () => (DEMO ? demoSessions() : collectReal(cfg.codex))
+export const collect = () => (DEMO ? demoSessions() : collectReal(cfg.codex, cfg.qwen))
 /**
  * Sharing is off unless it was turned on deliberately, and the choice persists.
  * `--serve` / `--no-serve` override the stored setting for one run.
@@ -53,6 +53,11 @@ if (process.argv.includes('--no-codex')) cfg.codex = false
 /** Was it given on the command line? Then the file must not take it back — see
  *  `adoptDiskSettings`, whose whole job is letting the file win. */
 export const CODEX_PINNED = process.argv.includes('--codex') || process.argv.includes('--no-codex')
+// `--qwen` / `--no-qwen`, for the same reason: a harness that misbehaves must be one flag
+// away from off, not a hand-edit of config.json.
+if (process.argv.includes('--qwen')) cfg.qwen = true
+if (process.argv.includes('--no-qwen')) cfg.qwen = false
+export const QWEN_PINNED = process.argv.includes('--qwen') || process.argv.includes('--no-qwen')
 const portArg = process.argv.indexOf('--port')
 if (portArg > 0) cfg.port = Number(process.argv[portArg + 1]) || cfg.port
 /** Given on the command line, so the file must not take it back mid-run. */

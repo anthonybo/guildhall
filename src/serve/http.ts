@@ -21,6 +21,8 @@ export type ServeOptions = {
 	 *  until a restart. Two surfaces of one program disagreeing about which
 	 *  harnesses exist is the shape of bug this whole setting was meant to avoid. */
 	codex?: () => boolean
+	/** Whether to read Qwen Code sessions too; a function for the same reason. */
+	qwen?: () => boolean
 	/** Whether typing into a session is permitted at all. A function, not a
 	 *  boolean, so turning it off in the running app takes effect immediately
 	 *  rather than at the next restart. */

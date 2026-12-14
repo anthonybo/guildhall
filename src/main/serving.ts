@@ -14,7 +14,7 @@ import { approveFromRoom, onGrantEnd, waitingRequests } from '../grants.ts'
 import { HOSTS, type Share, bindAddress, shareOf } from '../sharing.ts'
 import { isGuildhall, portHolder } from '../service.ts'
 import { announce, withdraw } from '../servers.ts'
-import { AWAKE_PINNED, CODEX_PINNED, DEMO, PORT_PINNED, cfg } from './run.ts'
+import { AWAKE_PINNED, CODEX_PINNED, DEMO, PORT_PINNED, QWEN_PINNED, cfg } from './run.ts'
 import { OUT } from './screen.ts'
 import { draw } from './draw.ts'
 import { applyAwake } from './toggles.ts'
@@ -138,6 +138,7 @@ export function syncServe() {
 			// read at call time, like `control` below, so pressing x or flipping the
 			// menu bar switch reaches the browser without a restart
 			codex: () => cfg.codex,
+			qwen: () => cfg.qwen,
 			demo: DEMO,
 			// read at call time, so toggling control in the running app takes effect
 			// at once rather than at the next restart
@@ -272,6 +273,7 @@ export function adoptDiskSettings() {
 	// two seconds in silently undid `--no-codex`, which is the flag somebody reaches
 	// for precisely because something looks wrong.
 	if (!CODEX_PINNED) cfg.codex = disk.codex
+	if (!QWEN_PINNED) cfg.qwen = disk.qwen
 	cfg.control = disk.control
 	adoptNotify(disk, present)
 	/**

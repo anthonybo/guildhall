@@ -8,10 +8,11 @@
 import type { Agent, Flags, History } from './types.ts'
 import { claude } from './claude/index.ts'
 import { codex } from './codex/index.ts'
+import { qwen } from './qwen/index.ts'
 
 export type { Agent, AgentName, Flags, Poll, Rows } from './types.ts'
 
-export const AGENTS: readonly Agent[] = [claude, codex]
+export const AGENTS: readonly Agent[] = [claude, codex, qwen]
 
 /** The ones this poll reads. */
 export const enabledAgents = (flags: Flags) => AGENTS.filter((a) => a.on(flags))

@@ -46,6 +46,11 @@ export type Seat = {
 	 *  remembered seat outlives the session leaving, so when two hosts claim one session the
 	 *  live one must win — see `seatsOf`. */
 	live?: boolean
+	/** The host's own reading of the agent in the pane — herdr's `agent_status`: working,
+	 *  blocked, idle or done — when it has one. Absent when it does not know, which on
+	 *  Windows is always for Qwen Code (see agents/qwen/screen.ts). Never sent to clients:
+	 *  `seatFields` picks what a row carries. */
+	status?: string
 }
 
 /** A pane a new or reopened session could be started in, without opening a new tab. */

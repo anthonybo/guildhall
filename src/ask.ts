@@ -6,6 +6,7 @@
  * so it is kept together where its guards can be read in one place.
  */
 import { type HostName, type PaneRef, type Result, addressable, hostOf, paneOf } from './terminal/index.ts'
+import { qwenBox } from './agents/qwen/screen.ts'
 
 /** A pane, a session row, or a bare workspace id; see `paneOf`. */
 type Where = string | { host?: HostName; workspace: string; surface?: string }
@@ -225,14 +226,17 @@ export async function settled(pane: PaneRef, body: string, io: Io = hostIo): Pro
  * whole screen reports every success as a stuck message.
  */
 export function inputBox(screen: string) {
-	return claudeBox(screen) ?? codexBox(screen) ?? ''
+	// Qwen Code's last, so a Claude or Codex screen is read exactly as it was before Qwen's
+	// shape was known: its box needs two rules AND a `>` line between them, which neither
+	// of theirs has (Claude draws `❯`, Codex draws no rules).
+	return claudeBox(screen) ?? codexBox(screen) ?? qwenBox(screen) ?? ''
 }
 
 /** A Codex composer and no Claude box: which schedule `settled` should keep. */
 const isCodex = (screen: string) => claudeBox(screen) === null && codexBox(screen) !== null
 
-/** Whether there is an input box on this screen at all, in either harness's shape. */
-export const hasBox = (screen: string) => claudeBox(screen) !== null || codexBox(screen) !== null
+/** Whether there is an input box on this screen at all, in any harness's shape. */
+export const hasBox = (screen: string) => claudeBox(screen) !== null || codexBox(screen) !== null || qwenBox(screen) !== null
 
 function claudeBox(screen: string) {
 	const lines = screen.split('\n')
