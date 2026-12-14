@@ -59,8 +59,11 @@ case "${1:-all}" in
 	# Two throwaway servers, a request waiting on the second, approved from its link while
 	# the first is in use. Set up as LiveComputersUITests says.
 	computers) ONLY="-only-testing:GuildhallUITests/LiveComputersUITests" ;;
+	# The home screen's banner for a request waiting on a throwaway server; taps it, never
+	# approves. Set up as LiveBannerUITests says.
+	banner) ONLY="-only-testing:GuildhallUITests/LiveBannerUITests" ;;
 	all) ;;
-	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour|grants|computers]"; exit 2 ;;
+	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour|grants|computers|banner]"; exit 2 ;;
 esac
 
 # The exit status is xcodebuild's own, not a pipe's: nothing is piped here, so a

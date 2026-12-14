@@ -115,6 +115,14 @@ An unknown computer gets an "Add <host>:<port>" button. The link only chooses th
 computer: the code shown always comes from that computer's own list. Anything else is
 refused and the home screen says so.
 
+While the sessions list is on screen and the app is in front, every computer with both codes
+is also asked every 10 s (and at once on coming back). A waiting request puts a red banner at
+the top of the home screen, one line per request with its code (three, then "and N more"),
+each opening Control requests on that computer, and a count on the computer button and beside
+Control requests in Settings. A computer that refuses its control password is not asked again
+until Try again or a new password. The app icon carries the count only if notifications were
+already allowed; the app never asks for that.
+
 ## Not done yet
 
 - Still missing against the browser: the "You" list of your own messages and the

@@ -6,6 +6,7 @@ import SwiftUI
 struct ComputerMenu: View {
 	@Environment(SettingsStore.self) private var settings
 	@Environment(AppRouter.self) private var router
+	@Environment(GrantsWatcher.self) private var grants
 
 	var body: some View {
 		Menu {
@@ -27,8 +28,17 @@ struct ComputerMenu: View {
 				Label("Manage…", systemImage: "list.bullet")
 			}
 		} label: {
-			Label("Computer: \(settings.current.displayName)", systemImage: "desktopcomputer")
+			// The count of control requests waiting on any computer, on the button that
+			// leads to the computers. Not a Label with an overlay: iOS 26's toolbar draws a
+			// Label as its icon alone and the overlay never showed (simulator screenshot).
+			ZStack(alignment: .topTrailing) {
+				Image(systemName: "desktopcomputer")
+				GrantsCount(count: grants.count).offset(x: 11, y: -7)
+			}
+			.accessibilityElement(children: .ignore)
+			.accessibilityLabel("Computer: \(settings.current.displayName)")
 		}
 		.accessibilityIdentifier("computer-menu")
+		.accessibilityValue(grants.count > 0 ? "\(grants.count) asking for control" : "")
 	}
 }

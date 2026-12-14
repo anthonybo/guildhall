@@ -39,6 +39,8 @@ struct HomeView: View {
 				SessionListView()
 			}
 		}
+		// Above the list and the office alike, and outside them, so it never scrolls away.
+		.safeAreaInset(edge: .top, spacing: 0) { GrantsBanner() }
 		// The computer's name once there are two, so which one is on screen is never a guess.
 		.navigationTitle(settings.computers.count > 1 ? settings.current.displayName : "Guildhall")
 		.toolbar {
