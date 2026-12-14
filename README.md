@@ -652,8 +652,10 @@ fake Windows' tools, and CI runs the checks on Windows. Please report what break
    (`claude` at a pane's prompt). Sessions started outside herdr are shown, but
    cannot be typed into.
 4. Get guildhall: `git clone`, then `npm install` (which builds it).
-5. Set the codes once: `node dist/main.mjs --set-passcode` (to view) and
-   `node dist/main.mjs --set-control-password` (to type from elsewhere).
+5. Set the codes once: `node dist/main.mjs --set-passcode` (to view), and to type from
+   elsewhere `node dist/main.mjs --set-control-password` then
+   `node dist/main.mjs --set-control on`. Each asks for its value, hidden, and saves
+   on Enter.
 6. Run `node dist/main.mjs` for the room in the terminal, or
    `node dist/main.mjs --headless` to serve the browser and the phone. Its second line
    says who can reach it and the address to open (by default your Tailscale devices,

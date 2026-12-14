@@ -14,7 +14,8 @@ import * as cfgStore from '../config.ts'
 import { okPort, pickPort, portFree } from '../port.ts'
 import { HOSTS, type Share, bindAddress, reachText } from '../sharing.ts'
 import { setPasscode } from '../auth.ts'
-import { setControlPass } from '../controlauth.ts'
+import { hasControlPass, setControlPass } from '../controlauth.ts'
+import { readSecret } from './secret.ts'
 import { others, stop as stopServer, supervisor } from '../servers.ts'
 import { ROOT } from '../root.ts'
 
@@ -41,10 +42,37 @@ if (process.argv.includes('--version') || process.argv.includes('-v')) {
  * silently replacing a real credential, not to insist the person be in a terminal.
  */
 if (process.argv.includes('--set-control-password')) {
-	const typed = fs.readFileSync(0, 'utf8')
+	const typed = await readSecret('Control password (hidden, Enter saves, Ctrl-C cancels): ')
+	if (typed === null) {
+		console.log('left as it was')
+		process.exit(1)
+	}
 	const r = setControlPass(typed, { live: true })
 	console.log(r.ok ? 'ok' : r.why)
+	// Setting a password does not switch control on, and nothing said so: a person at a
+	// terminal is told how, the menu bar (piped, not a TTY) has its own switch.
+	if (r.ok && process.stdin.isTTY && !cfgStore.load().control) console.log('Control is off: turn it on with --set-control on')
 	process.exit(r.ok ? 0 : 1)
+}
+/**
+ * Let a browser type into sessions: `--set-control on|off`. Only the menu bar app could
+ * switch it, so on Windows the PC needed config.json edited by hand (B-18).
+ */
+{
+	const i = process.argv.indexOf('--set-control')
+	if (i > 0) {
+		const want = process.argv[i + 1]
+		if (want !== 'on' && want !== 'off') {
+			console.error('guildhall --set-control on|off')
+			process.exit(2)
+		}
+		const cur = cfgStore.load()
+		cur.control = want === 'on'
+		cfgStore.save(cur)
+		console.log(cur.control ? 'control on: a browser with the control password can type into your sessions' : 'control off')
+		if (cur.control && !hasControlPass()) console.log('No control password yet: set one with --set-control-password')
+		process.exit(0)
+	}
 }
 /**
  * Print the plan quota and today's spend, refreshing the cache first.
@@ -107,7 +135,12 @@ if (process.argv.includes('--upgrade')) {
  * whatever types it in.
  */
 if (process.argv.includes('--set-passcode')) {
-	const r = setPasscode(fs.readFileSync(0, 'utf8').trim())
+	const typed = await readSecret('View passcode (4 digits, hidden, Enter saves, Ctrl-C cancels): ')
+	if (typed === null) {
+		console.log('left as it was')
+		process.exit(1)
+	}
+	const r = setPasscode(typed.trim())
 	console.log(r.ok ? 'ok' : r.why)
 	process.exit(r.ok ? 0 : 1)
 }
@@ -121,7 +154,7 @@ if (process.argv.includes('--set-passcode')) {
  * exit.
  */
 {
-	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|share|codex|no-codex|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach)$|^-[vh]$/
+	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|share|set-control|codex|no-codex|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach)$|^-[vh]$/
 	const stray = process.argv.slice(2).filter((a) => a.startsWith('-') && !known.test(a))
 	if (stray.length) {
 		console.error(`guildhall: unknown option ${stray[0]} — see guildhall --help`)
@@ -326,6 +359,7 @@ watching
   guildhall --config       print the resolved settings as JSON and exit
   guildhall --set-serve on|off   serve the browser view at login, or stop
   guildhall --share tailscale|network|local   who can reach it (default: your Tailscale devices)
+  guildhall --set-control on|off   let a browser with the control password type into sessions
   guildhall --demo         a fictional office; never reads the real registry
 
 serving the browser view — these draw nothing and want no terminal
