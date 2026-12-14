@@ -9,7 +9,7 @@ import path from 'node:path'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-cmux-'))
 const state = path.join(dir, 'session.json')
 process.env.GUILDHALL_CMUX_STATE = state
-const { cmuxMap, heldForTest, snapshot, tabForTty, unclaimed } = await import('./state.ts')
+const { cmuxMap, heldForTest, idleNow, snapshot, tabForTty, unclaimed } = await import('./state.ts')
 const { seatFields } = await import('../index.ts')
 
 const panel = (terminal: unknown) => ({ terminal })
@@ -21,9 +21,9 @@ const attached = (id: string) => panel({ agent: { kind: 'claude', sessionId: id 
 /** The same panel after cmux stopped hearing from the agent: `agent` is gone. */
 const detached = (id: string) => panel({ resumeBinding: { kind: 'claude', checkpointId: id }, wasAgentRunning: false })
 
-test('a panel cmux still calls attached maps to its workspace', () => {
+test('a panel cmux still calls attached maps to its workspace, as live', () => {
 	write([{ workspaceId: 'W1', panels: [attached('s1')] }])
-	assert.deepEqual(cmuxMap().get('s1'), { host: 'cmux', tab: 1, workspace: 'W1', unread: false, panes: [] })
+	assert.deepEqual(cmuxMap().get('s1'), { host: 'cmux', tab: 1, workspace: 'W1', unread: false, panes: [], live: true })
 })
 
 test('a detached panel still maps — the tab is there and the session is alive', () => {
@@ -153,4 +153,23 @@ test('a snapshot offers every pane with a tty as a shell, and is not idle unless
 			{ surface: BARE, dir: '', hadClaude: false, lastSession: undefined, idle: false },
 		],
 	)
+})
+
+test('idleNow reads the state file and asks ps again, for exactly the pane named', () => {
+	// `startIn` asks this right before typing, so a snapshot's idle from seconds ago never decides.
+	const PANE = '0381434D-1330-4105-AEC8-25C08754FB4D'
+	// Shaped like a real device, since only those are ever asked about.
+	const TTY = 'ttys901' // allow-personal: a made-up tty number for a fixture
+	const LATER = 'ttys902' // allow-personal: a made-up tty number for a fixture
+	write([{ workspaceId: 'W1', panels: [{ id: PANE, type: 'terminal', ttyName: `/dev/${TTY}`, terminal: {} }] }])
+	let asked = 0
+	const ps = (idle: string[]) => () => (asked++, new Set(idle))
+	assert.equal(idleNow('W1', PANE, ps([TTY])), true)
+	assert.equal(idleNow('W1', PANE, ps([])), false, 'ps says something else owns the terminal now')
+	assert.equal(asked, 2, 'ps asked for each question, not remembered')
+	assert.equal(idleNow('W2', PANE, ps([TTY])), false, 'not in the workspace the ref names')
+	assert.equal(idleNow('W1', undefined, ps([TTY])), false, 'no pane named')
+	// The pane's tty changed in cmux since: the new state is what counts.
+	write([{ workspaceId: 'W1', panels: [{ id: PANE, type: 'terminal', ttyName: `/dev/${LATER}`, terminal: {} }] }])
+	assert.equal(idleNow('W1', PANE, ps([TTY])), false)
 })

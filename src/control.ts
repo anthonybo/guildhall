@@ -80,7 +80,7 @@ function target(where: Where): PaneRef | null {
  * first message goes through the same guarded path as every other message, and
  * Claude Code names the session from it exactly as it does normally.
  */
-export async function spawn(dir: string, title = 'new session', resume?: string): Promise<Result> {
+export async function spawn(dir: string, title = 'new session', resume?: string): Promise<Result & { pane?: PaneRef }> {
 	if (!spawnAllowed(dir)) return { ok: false, error: 'not a directory this machine offered' }
 	// A session id, or nothing. Validated to a UUID before it can reach a command line for
 	// the same reason `ask` validates a workspace: this string becomes an argument to a
@@ -118,9 +118,11 @@ export async function spawn(dir: string, title = 'new session', resume?: string)
 	// same session — the terminal opened on one does not lose its target to the other.
 	const cmd = resume ? `claude --resume ${resume}` : `claude --session-id ${newSessionId()}`
 	// The new tab's workspace goes back as `text`: the browser waits for the row carrying
-	// THAT workspace, never for "a row in that directory" (see the host's spawn).
+	// THAT workspace, never for "a row in that directory" (see the host's spawn). The pane
+	// goes back too, for `trustNew`: herdr will not press a key into a ref with no pane in
+	// it, and the workspace id alone left a new project's trust prompt unanswered there.
 	const made = await firstHost().spawn(dir, name, cmd)
-	return made.ok ? { ok: true, text: made.text } : made
+	return made.ok ? { ok: true, text: made.text, ...(made.pane ? { pane: made.pane } : {}) } : made
 }
 
 /**
@@ -129,9 +131,10 @@ export async function spawn(dir: string, title = 'new session', resume?: string)
  *
  * The one place guildhall types a command into a shell, so it is a single command built
  * here, never text from the browser: a `cd` to a directory `spawnAllowed` offers, then
- * `claude --resume` or `--session-id` with an id that must be a UUID. The caller has just
- * checked that the pane's foreground is a bare shell (`resumableSeat`, `paneToStartIn`),
- * which is what keeps the keystrokes from landing in an editor or a build.
+ * `claude --resume` or `--session-id` with an id that must be a UUID. The caller picked the
+ * pane because a snapshot said its foreground was a bare shell (`resumableSeat`,
+ * `paneToStartIn`); this asks the host again right before typing (`Host.idleNow`), which is
+ * what keeps the keystrokes from landing in an editor or a build.
  *
  * The `cd` is because `claude --resume` looks the conversation up under the CURRENT
  * directory's project, and the tab's shell may have wandered since.
@@ -150,6 +153,12 @@ export async function startIn(where: Where, dir: string, id: string, resume: boo
 	// it lands, and refuses the same way.
 	const there = await host.grid(pane)
 	if (!there.ok) return { ...there, typed: false }
+	// And asked again, now, whether its foreground is still a bare shell. The caller's
+	// `Shell.idle` came from a snapshot that can be seconds old (herdr's is a background
+	// refresh — idle=true was measured 1.5s after `sleep 8` started), and an editor opened
+	// since would take the `cd … && claude …` as keystrokes. Refused untyped, the caller
+	// opens a new tab instead, exactly as for a pane that has gone.
+	if (!(await host.idleNow(pane))) return { ok: false, error: 'that pane is busy now', typed: false }
 	// ^E^U first: to the end of the line, then clear it. An idle shell can still hold a
 	// half-typed command, and without this the `cd` would be appended to it and the
 	// shell would run the two glued together.

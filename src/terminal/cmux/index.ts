@@ -12,7 +12,7 @@ import { fitOff, fitOn, releaseLeftovers, sweep } from './fit.ts'
 import { reachSoon } from './reach.ts'
 import { sizeOffScreen } from './reveal.ts'
 import { paneParams, readGrid, readScreen, rpcAt, run, uuidOfRef } from './rpc.ts'
-import { snapshot } from './state.ts'
+import { idleNow, snapshot } from './state.ts'
 import { jump } from './tabs.ts'
 
 /** The escape byte, written as an escape rather than embedded raw: a literal
@@ -116,6 +116,8 @@ export const cmux: Host = {
 	text: (pane, lines) => readScreen(pane, lines),
 	input: (pane, text) => rpcAt('terminal.input', pane, { text }),
 	key,
+	// One `ps` and one read of the state file, the price the snapshot's getter already paid.
+	idleNow: async (pane) => idleNow(pane.workspace, pane.surface),
 	spawn,
 	click,
 	// Only a pane with its own UUID can be sized; reveal.ts refuses anything else itself.

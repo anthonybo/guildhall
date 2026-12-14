@@ -91,12 +91,15 @@ test('a reported session id seats the session directly, and is remembered after 
 	const sid = 'ee8affa6-c228-4995-90ac-108c53bc7666'
 	const live = session()
 	live.panes![0].agent_session = { agent: 'claude', kind: 'id', value: sid, source: 'hook' } as never
-	assert.equal(buildSnapshot(live, new Map(), mem).snapshot.seats.get(sid)?.surface, 'w1:p1')
+	const now = buildSnapshot(live, new Map(), mem).snapshot.seats.get(sid)
+	assert.equal(now?.surface, 'w1:p1')
+	assert.equal(now?.live, true, 'attached now, so it beats a seat another host only remembers')
 	// the agent exits: herdr drops agent and agent_session, the pane stays
 	const after = session()
 	delete after.panes![0].agent
 	const { snapshot } = buildSnapshot(after, new Map(), mem)
 	assert.equal(snapshot.seats.get(sid)?.surface, 'w1:p1', 'the closed session can still be resumed where it was')
+	assert.equal(snapshot.seats.get(sid)?.live, undefined, 'but only remembered')
 	const shell = snapshot.shells.find((s) => s.at.surface === 'w1:p1')
 	assert.equal(shell?.lastSession, sid)
 	assert.equal(shell?.hadClaude, true, 'remembered, though herdr no longer says claude')
@@ -187,23 +190,36 @@ test("a shell whose title merely contains a path with 'claude' in it is not Clau
 	assert.equal(claudeHint({ ...pane, agent: 'claude' }), true)
 })
 
-test('a pane Claude has left is asked every time: whether its shell is idle is the point', async () => {
+test("a pane Claude has left is cached like a running one, so panes Claude once used cost nothing extra", async () => {
+	// Asked every refresh, this was 8 CLI calls and 17.2 cpu-ms per refresh with 7 such panes.
 	const f = fake()
 	const { h, clock } = host(f)
-	h.snapshot()
-	await settle()
+	const tick = async () => {
+		clock.t += REFRESH_MS
+		h.snapshot()
+		await settle()
+	}
+	await tick()
 	const gone = session()
 	delete gone.panes![0].agent
 	gone.panes![0].terminal_title_stripped = 'zsh'
 	f.set(gone)
 	const asked = () => f.calls.filter((c) => c.join(' ') === 'pane process-info --pane w1:p1').length
-	for (let i = 0; i < 3; i++) {
-		clock.t += REFRESH_MS
-		h.snapshot()
-		await settle()
-	}
-	assert.equal(asked(), 4, 'once while Claude ran, then every refresh')
-	assert.equal(h.snapshot().shells.find((s) => s.at.surface === 'w1:p1')?.hadClaude, true)
+	for (let i = 0; i < 3; i++) await tick()
+	assert.equal(asked(), 2, 'once while Claude ran, once when its agent left, then not while nothing moved')
+	const shell = () => h.snapshot().shells.find((s) => s.at.surface === 'w1:p1')
+	assert.equal(shell()?.hadClaude, true)
+	assert.equal(shell()?.idle, false, "the cached answer is used (the fake's procs still show claude)")
+	assert.equal(h.snapshot().byPid.get(CLAUDE_PID)?.surface, 'w1:p1', 'placement still comes from the cached answer')
+	const moved = session()
+	delete moved.panes![0].agent
+	moved.panes![0].revision = 9
+	f.set(moved)
+	await tick()
+	assert.equal(asked(), 3, 'a new revision (a job starting moves the title) is asked about')
+	clock.t += PROCS_MAX_AGE_MS
+	await tick()
+	assert.equal(asked(), 4, 'and never older than the cap')
 	assert.equal(f.calls.some((c) => c[3] === 'w1:p2' || c[3] === 'w2:p3'), false, 'plain shells never')
 })
 
@@ -329,6 +345,47 @@ test('every key the server accepts maps to a herdr key name, and nothing else do
 	assert.equal((await h.key(ref, 'ctrl+c' as never)).ok, false)
 	assert.equal((await h.key(ref, 'y' as never)).ok, false)
 	assert.equal(f.calls.length, n)
+})
+
+test('idleNow asks herdr now, not the last refresh', async () => {
+	const { h, f } = host()
+	h.snapshot()
+	await settle()
+	const n = f.calls.length
+	assert.equal(await h.idleNow({ host: 'herdr', workspace: 'w1', surface: 'w1:p2' }), true)
+	assert.deepEqual(f.calls.at(-1), ['pane', 'process-info', '--pane', 'w1:p2'])
+	assert.equal(await h.idleNow({ host: 'herdr', workspace: 'w1', surface: 'w1:p1' }), false, 'claude in the foreground')
+	assert.equal(f.calls.length, n + 2, 'one process-info per question')
+	assert.equal(await h.idleNow({ host: 'herdr', workspace: 'w2', surface: 'w1:p2' }), false, 'a pane in another workspace')
+	assert.equal(await h.idleNow({ host: 'herdr', workspace: 'w1' }), false, 'no pane named')
+	assert.equal(f.calls.length, n + 2, 'and neither of those reached herdr')
+})
+
+test('one failed snapshot (a timeout, a bad reply) keeps the last one and retries on the next poll', async () => {
+	let fail: { ok: false; error: string } | { ok: true; out: string } | undefined
+	const f = fake((a) => (a[0] === 'api' ? fail : undefined))
+	const { h, clock } = host(f)
+	const tick = async () => {
+		clock.t += REFRESH_MS
+		h.snapshot()
+		await settle()
+	}
+	await tick()
+	assert.equal(h.snapshot().shells.length, 3)
+	const tries = () => f.calls.filter((c) => c[0] === 'api').length
+	for (const bad of [{ ok: false as const, error: 'spawnSync herdr ETIMEDOUT' }, { ok: true as const, out: 'not json' }]) {
+		fail = bad
+		await tick()
+		assert.equal(h.snapshot().shells.length, 3, `still shown after: ${JSON.stringify(bad)}`)
+	}
+	fail = undefined
+	const before = tries()
+	await tick()
+	assert.equal(tries(), before + 1, 'asked again two seconds later, not a minute')
+	// Failing for a whole minute is not one bad poll: what was shown is dropped.
+	fail = { ok: false, error: 'timed out' }
+	for (let i = 0; i <= ABSENT_MS / REFRESH_MS; i++) await tick()
+	assert.equal(h.snapshot().shells.length, 0)
 })
 
 // --- opening a tab -------------------------------------------------------------------------

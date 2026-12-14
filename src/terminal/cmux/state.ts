@@ -95,7 +95,7 @@ export function cmuxMap() {
 				// two if a session ever moves panels.
 				const live = t?.agent?.sessionId
 				const resumable = t?.resumeBinding?.checkpointId
-				if (live) m.set(live, at)
+				if (live) m.set(live, { ...at, live: true })
 				else if (resumable && !m.has(resumable)) m.set(resumable, at)
 			}
 			// A tab with no agent recorded on it at all, remembered by the directory it
@@ -147,6 +147,19 @@ export function snapshot(): Snapshot {
 		},
 	}))
 	return { seats, byPid: new Map(), byTty, shells }
+}
+
+/**
+ * `Host.idleNow`: whether this one pane is a bare shell right now. The state file is read
+ * again (its tty for the pane may have changed) and `ps` asked again, never the getter of
+ * a snapshot somebody took earlier. A pane cmux does not list, or lists in another
+ * workspace, is not idle as far as anyone can tell.
+ */
+export function idleNow(workspace: string, surface: string | undefined, idleTtysNow: () => Set<string> = idleTtys): boolean {
+	if (!surface) return false
+	cmuxMap()
+	const p = paneList.find((x) => x.at.surface === surface && x.at.workspace === workspace)
+	return !!p && /^ttys?\d+$/.test(p.tty) && idleTtysNow().has(p.tty)
 }
 
 /**

@@ -40,7 +40,7 @@ import { rerollLook } from '../data/looks.ts'
 import { liveSessions } from '../data/registry.ts'
 import { startingSessions } from '../data/starting.ts'
 import { createProject } from '../data/projects.ts'
-import { hostOf, paneOf } from '../terminal/index.ts'
+import { type PaneRef, firstHost, hostOf, paneOf } from '../terminal/index.ts'
 import { type Call, MIME, hostRefusal, readBody, send } from './http.ts'
 
 /**
@@ -178,7 +178,10 @@ export async function spawnRoute(c: Call) {
 	const { req, res, addr, opts } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
-	if (await hostRefusal(res)) return
+	// The host a new tab opens in (`spawn` uses the first), not "any host": unnamed, this
+	// passed whenever ANY host answered — first host down, another up, was a pass and then a
+	// failed spawn — and it asked every host's reach, a `herdr api snapshot` each request.
+	if (await hostRefusal(res, firstHost().name)) return
 	const waitCtl = controlLockedFor(addr)
 	if (waitCtl > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitCtl / 1000)}s"}`)
 	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
@@ -221,12 +224,14 @@ export async function spawnRoute(c: Call) {
 	// Nothing typed — the pane was not there any more — is a new tab, as if none had been
 	// found. Typed and failed is an error: the keys may have landed, so do not start a second.
 	const inTab = typed?.ok ? seat : undefined
-	const out: Result = inTab ? { ok: true, text: inTab.workspace } : typed?.typed ? typed : await spawn(dir, created ? path.basename(dir) : resume ? 'reopened' : 'new session', resume)
+	const out: Result & { pane?: PaneRef } = inTab ? { ok: true, text: inTab.workspace } : typed?.typed ? typed : await spawn(dir, created ? path.basename(dir) : resume ? 'reopened' : 'new session', resume)
 	if (out.ok && resume) reopening.set(resume, Date.now())
 	// Not awaited: the trust prompt arrives half a minute later, long after this
 	// reply. Only for a folder this request just made — see trustNew.
-	// The new tab is in the first host (`spawn`), so the bare id is routed there.
-	if (out.ok && created) void trustNew(out.text)
+	// The pane the spawn made, not its workspace id: herdr presses no key into a ref that
+	// names no pane, so with herdr first (the default off the Mac) the bare id left a new
+	// project's trust prompt unanswered.
+	if (out.ok && created) void trustNew(out.pane ?? out.text)
 	// Announced on the machine's own screen like a send. Starting a session
 	// remotely is possible; doing it unseen is not.
 	const where = inTab ? ` in tab ${inTab.tab}` : ''

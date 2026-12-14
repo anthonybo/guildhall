@@ -26,13 +26,34 @@ const project = path.join(ROOT, 'TEST-ONLY-project')
 fs.mkdirSync(path.join(project, '.git'), { recursive: true })
 
 const { startIn, typable } = await import('./control.ts')
+const { cmux } = await import('./terminal/cmux/index.ts')
+// Whether the pane is a bare shell right now, as the host would answer; real cmux asks `ps`
+// about a tty, which a test has none of. Each test says which answer it gets.
+let idle = true
+const asked: unknown[] = []
+cmux.idleNow = async (pane) => (asked.push(pane), idle)
 
 const WS = '00000000-0000-4000-8000-000000000000'
 const PANE = '11111111-0000-4000-8000-000000000000'
 const ID = '22222222-0000-4000-8000-000000000000'
 const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [])
 
-beforeEach(() => fs.rmSync(log, { force: true }))
+beforeEach(() => {
+	fs.rmSync(log, { force: true })
+	idle = true
+	asked.length = 0
+})
+
+test('a pane that was idle in the snapshot but is busy now gets nothing typed, so a new tab opens', async () => {
+	// The snapshot that chose this pane may be seconds old; vim opened since must not get
+	// `cd … && claude …` as keystrokes. typed:false is what makes the caller spawn instead.
+	fs.writeFileSync(answers, PANE)
+	idle = false
+	const r = await startIn({ workspace: WS, surface: PANE }, project, ID, true)
+	assert.deepEqual(r, { ok: false, error: 'that pane is busy now', typed: false })
+	assert.deepEqual(asked, [{ host: 'cmux', workspace: WS, surface: PANE }], 'asked about exactly this pane')
+	assert.ok(!calls().some((c) => c.includes('terminal.input')), `typed into a busy pane: ${calls().join(' | ')}`)
+})
 
 test('a pane that is not the one answering gets nothing typed, and says so', async () => {
 	// What a stale pane id looks like: cmux falls back to the focused pane, which answers.

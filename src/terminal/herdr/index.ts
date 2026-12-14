@@ -33,8 +33,8 @@ export type HerdrOptions = {
  * that can answer a question (see refresh).
  */
 export const REFRESH_MS = 2000
-/** A running Claude's processes are re-asked at least this often even when herdr's view of
- *  its pane has not changed, so a pid can never be stale for longer. */
+/** A pane's processes are re-asked at least this often even when herdr's view of it has
+ *  not changed, so a pid can never be stale for longer. */
 export const PROCS_MAX_AGE_MS = 30_000
 /** herdr absent or its server not running: say so quietly and ask again a minute later,
  *  rather than spawning a failing process every poll on every Mac that only has cmux. */
@@ -88,6 +88,14 @@ export function herdrHost(opts: HerdrOptions = {}): Host {
 		current = emptySnapshot()
 		absentUntil = now() + ABSENT_MS
 	}
+	/** When a refresh last succeeded. */
+	let goodAt = -Infinity
+	/** A refresh that failed for a reason that may pass: the last snapshot stands, and the
+	 *  next poll tries again — but not forever, or sessions closed meanwhile would be shown
+	 *  as seated; after ABSENT_MS of nothing but failures it is dropped. */
+	const stumble = () => {
+		if (now() - goodAt >= ABSENT_MS) current = emptySnapshot()
+	}
 
 	async function refresh() {
 		inflight = true
@@ -100,9 +108,13 @@ export function herdrHost(opts: HerdrOptions = {}): Host {
 			}
 			if (!isInstalled) return absent()
 			const snap = result<{ snapshot?: HSession }>(await run(['api', 'snapshot']))
-			if (!snap.ok) return absent()
+			// Only herdr gone or its server down is worth a minute's silence. Anything else — a
+			// timeout under load, a reply that did not parse — is one bad poll: blanking on it
+			// hid every herdr session for 60s. Keep the last snapshot and ask again next time.
+			if (!snap.ok) return snap.missing || snap.code === 'server_not_running' ? absent() : stumble()
 			const s = snap.result.snapshot ?? {}
 			const t = now()
+			goodAt = t
 			const procs = new Map<string, HProcs | undefined>()
 			const seen = new Set<string>()
 			await Promise.all(
@@ -112,13 +124,18 @@ export function herdrHost(opts: HerdrOptions = {}): Host {
 					// `Shell.hadClaude`), so its processes answer no question anyone asks, and each
 					// ask is a process spawn — measured ~11 cpu-ms apiece from node at load ~20.
 					if (!ID.test(p.pane_id) || !(claudeHint(p) || mem.claude.has(p.pane_id))) return
-					// A running Claude keeps its pid until herdr's view of the pane changes (its agent
-					// leaves, its status or title moves), so that one is not asked again every two
-					// seconds. A pane waiting at a shell is asked every time: whether it is still
-					// idle is the one thing worth knowing about it, and no revision tracks it.
+					// Asked again only when herdr's view of the pane changes (its agent comes or goes,
+					// its status or title moves) or the answer is PROCS_MAX_AGE_MS old. That holds for
+					// a pane Claude has left too: asking those every refresh made the cost grow with
+					// every pane Claude ever ran in — a reviewer measured 8 CLI calls, 17.2 cpu-ms
+					// parent-side per refresh, with 7 of them. Their `idle` may now lag, but nothing
+					// types on it: `idleNow` asks afresh right before typing. With oh-my-zsh's title
+					// hook a job starting moves the revision anyway (measured: `sleep 6` took a
+					// scratch pane from revision 7 to 8 and back to 9 when it ended), and a placement
+					// by tty is unaffected, since a pane keeps its tty.
 					const key = `${p.revision}|${p.agent}`
 					const hit = cache.get(p.pane_id)
-					if (p.agent === 'claude' && hit && hit.key === key && t - hit.at < PROCS_MAX_AGE_MS) return void procs.set(p.pane_id, hit.procs)
+					if (hit && hit.key === key && t - hit.at < PROCS_MAX_AGE_MS) return void procs.set(p.pane_id, hit.procs)
 					const r = result<{ process_info?: HProcs }>(await run(['pane', 'process-info', '--pane', p.pane_id]))
 					const got = r.ok ? r.result.process_info : undefined
 					procs.set(p.pane_id, got)
@@ -137,7 +154,7 @@ export function herdrHost(opts: HerdrOptions = {}): Host {
 			focusedIn = new Map()
 			for (const l of s.layouts ?? []) if (l.workspace_id && l.focused_pane_id && active.has(l.tab_id)) focusedIn.set(l.workspace_id, l.focused_pane_id)
 		} catch {
-			absent()
+			stumble()
 		} finally {
 			inflight = false
 		}
@@ -219,6 +236,14 @@ export function herdrHost(opts: HerdrOptions = {}): Host {
 			const name = KEYS[String(key).toLowerCase() as KeyName]
 			if (!name) return fail(`not an answerable key: ${String(key).slice(0, 20)}`)
 			return done(await run(['pane', 'send-keys', pane, name]))
+		},
+
+		async idleNow(ref) {
+			const pane = paneOf(ref, true)
+			if (typeof pane !== 'string') return false
+			// One process spawn, asked now: the snapshot's `idle` is from the last refresh.
+			const r = result<{ process_info?: HProcs }>(await run(['pane', 'process-info', '--pane', pane]))
+			return r.ok && idleShell(r.result.process_info)
 		},
 
 		async spawn(dir, title, command) {
