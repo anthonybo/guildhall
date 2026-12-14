@@ -11,6 +11,16 @@ import path from 'node:path'
 // never touch the real passcode or token; set before the imports that read it
 process.env.GUILDHALL_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-serve-control-'))
 process.env.GUILDHALL_UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-serve-upload-'))
+/**
+ * These tests are about the guards — control off, the password, which session — and the
+ * screen, click and fit routes ask whether cmux is reachable before the password. On a Mac
+ * the suite normally runs inside cmux, which hands every process CMUX_SOCKET_CAPABILITY and
+ * so passes that check; Windows has no cmux, so every guard there read as a 503 instead. The
+ * same variable gives Windows the Mac's path through the guards. Nothing can be typed: with
+ * no cmux binary every real call fails to spawn.
+ */
+const WIN = process.platform === 'win32'
+if (WIN) process.env.CMUX_SOCKET_CAPABILITY ??= 'TEST-ONLY-no-cmux-on-windows'
 
 /** The smallest thing that starts like a PNG: the signature and an IHDR header. */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
@@ -122,7 +132,8 @@ test('an uploaded image is saved privately and its path handed back; anything el
 		const saved = JSON.parse(ok.text).path as string
 		assert.equal(path.dirname(saved), process.env.GUILDHALL_UPLOAD_DIR)
 		assert.deepEqual(fs.readFileSync(saved), Buffer.from(PNG))
-		assert.equal(fs.statSync(saved).mode & 0o777, 0o600)
+		// No POSIX modes on Windows; the upload directory under the profile is what is private.
+		if (!WIN) assert.equal(fs.statSync(saved).mode & 0o777, 0o600)
 		// Text dressed up as an image by its header is still text.
 		const fake = await hit('/api/upload', { method: 'POST', body: 'echo hi', headers: { 'x-guildhall-control': PASS, 'content-type': 'image/png' } })
 		assert.equal(fake.status, 400, fake.text)
@@ -238,7 +249,7 @@ test('a send names the workspace in the one spelling cmux honours', async () => 
 	assert.ok(!/workspace_?[iI]d/.test(src), 'ask.ts must reach cmux through rpcAt, never with hand-built parameters')
 })
 
-test('a send to a workspace that does not exist is reported as a failure', async () => {
+test('a send to a workspace that does not exist is reported as a failure', { skip: WIN && 'about how cmux rpc reports an error; there is no cmux on Windows' }, async () => {
 	// `cmux rpc` prints `Error: not_found: …` AND exits non-zero, so `run` catches it
 	// on the exit code. I claimed it exited 0 and started writing a stdout sniffer for
 	// it; the reading came from `$?` after a pipe, which is the exit code of `head`.

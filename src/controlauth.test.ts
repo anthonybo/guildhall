@@ -19,7 +19,8 @@ test('a passphrase is stored hashed, never in plain text', () => {
 	const raw = fs.readFileSync(path.join(process.env.GUILDHALL_CONFIG_DIR!, 'control-pass'), 'utf8')
 	assert.ok(!raw.includes(GOOD), 'the passphrase itself is on disk')
 	assert.match(raw, /^scrypt\$\d+\$[0-9a-f]{32}\$[0-9a-f]{64}$/m)
-	assert.equal(fs.statSync(path.join(process.env.GUILDHALL_CONFIG_DIR!, 'control-pass')).mode & 0o777, 0o600)
+	// No POSIX modes on Windows (every file reads 666); the profile's ACL keeps it private.
+	if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(process.env.GUILDHALL_CONFIG_DIR!, 'control-pass')).mode & 0o777, 0o600)
 })
 
 test('the right passphrase is accepted and a wrong one is not', () => {

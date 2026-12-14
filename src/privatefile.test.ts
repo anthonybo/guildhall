@@ -13,6 +13,13 @@ import { writePrivate } from './privatefile.ts'
 
 const mode = (f: string) => (fs.statSync(f).mode & 0o777).toString(8)
 const dir = () => process.env.GUILDHALL_CONFIG_DIR!
+/**
+ * Windows has no POSIX modes: every file reads 666 and chmod only toggles read-only. What
+ * keeps these files private there is where they live, under the user's profile, whose
+ * inherited ACL admits only that user, SYSTEM and Administrators. So on Windows the mode
+ * assertions are skipped and the writes themselves — overwrite, rename, cleanup — still run.
+ */
+const MODES = process.platform !== 'win32'
 
 test('a credential file that already exists gets its permissions FIXED, not left alone', () => {
 	// The whole point, and the reason this file exists. Every one of these writes
@@ -25,12 +32,13 @@ test('a credential file that already exists gets its permissions FIXED, not left
 	const f = path.join(dir(), 'passcode')
 	fs.writeFileSync(f, 'stale\n')
 	fs.chmodSync(f, 0o644)
-	assert.equal(mode(f), '644', 'the fixture did not start world-readable')
+	if (MODES) assert.equal(mode(f), '644', 'the fixture did not start world-readable')
 
 	// NOT a weak code: setPasscode refuses those and returns without writing, so a
 	// weak one makes this test pass a refusal off as a repair.
 	assert.deepEqual(setPasscode('3719'), { ok: true }, 'the fixture code was refused')
-	assert.equal(mode(f), '600', 'a world-readable passcode stayed world-readable')
+	assert.notEqual(fs.readFileSync(f, 'utf8'), 'stale\n', 'the existing file was not replaced')
+	if (MODES) assert.equal(mode(f), '600', 'a world-readable passcode stayed world-readable')
 })
 
 test('the scrypt hash of the control password is repaired the same way', () => {
@@ -38,10 +46,11 @@ test('the scrypt hash of the control password is repaired the same way', () => {
 	fs.writeFileSync(f, 'stale\n')
 	fs.chmodSync(f, 0o666)
 	assert.deepEqual(setControlPass('TEST-ONLY-correct-horse-battery'), { ok: true }) // allow-secret: a test fixture, and it says so
-	assert.equal(mode(f), '600', 'a world-WRITABLE control password stayed that way')
+	assert.match(fs.readFileSync(f, 'utf8'), /^scrypt\$/, 'the existing file was not replaced')
+	if (MODES) assert.equal(mode(f), '600', 'a world-WRITABLE control password stayed that way')
 })
 
-test('the directory is tightened too', () => {
+test('the directory is tightened too', { skip: !MODES && 'no POSIX modes on Windows' }, () => {
 	const sub = path.join(dir(), 'nested')
 	fs.mkdirSync(sub, { recursive: true })
 	fs.chmodSync(sub, 0o755)
@@ -73,5 +82,5 @@ test('an interrupted write cannot leave a half-written credential', () => {
 	writePrivate(f, 'first-value')
 	writePrivate(f, 'second-value-which-is-longer')
 	assert.equal(fs.readFileSync(f, 'utf8'), 'second-value-which-is-longer')
-	assert.equal(mode(f), '600')
+	if (MODES) assert.equal(mode(f), '600')
 })
