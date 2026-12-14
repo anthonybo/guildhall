@@ -79,6 +79,10 @@ function projectVotes() {
 		for (const m of v.matchAll(CONTAINERS)) {
 			const name = m[2]
 			if (!name || name.startsWith('.') || name.includes('*') || name === 'null' || name === 'undefined') continue
+			// `projects` inside a hidden folder is a tool's own store, not where work happens:
+			// Claude keeps its memory notes in ~/.claude/projects/<folder code>/, and on the PC
+			// every home-folder session was named "c--users-<user>" by those writes (2026-12-14).
+			if (/(?:^|[\\/])\.[^\\/]+[\\/]?$/.test(v.slice(0, m.index! + (m[0].startsWith('/') ? 1 : 0)))) continue
 			seen.set(name, (seen.get(name) ?? 0) + 1)
 			if (writing) wrote.set(name, (wrote.get(name) ?? 0) + 1)
 		}

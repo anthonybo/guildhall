@@ -49,3 +49,19 @@ test('the write target follows the newest work, not the loudest', () => {
 	const d = digest(transcript([...Array.from({ length: 20 }, () => read('/Users/x/projects/willow/x.go')), edit('/Users/x/projects/kestrel/y.ts')]))
 	assert.equal(d.writeProj, 'kestrel')
 })
+
+test("a tool's own projects store inside a hidden folder is not a project", () => {
+	// Claude keeps memory notes in ~/.claude/projects/<folder code>/; on the PC those writes
+	// named every home-folder session "c--users-<user>".
+	const d = digest(
+		transcript([
+			edit('/Users/x/.claude/projects/c--users-x/memory/notes.md'),
+			edit('C:\\Users\\x\\.claude/projects/c--users-x/memory/more.md'),
+			edit('/Users/x/projects/harbor/src/app.tsx'),
+		]),
+	)
+	assert.equal(d.writeProj, 'harbor')
+	assert.equal(d.subProj, 'harbor')
+	const only = digest(transcript([edit('/Users/x/.claude/projects/c--users-x/memory/notes.md')]))
+	assert.equal(only.writeProj, undefined)
+})
