@@ -9,7 +9,8 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import zlib from 'node:zlib'
-import { controlAttempt, controlLockedFor, controlReachable } from '../controlauth.ts'
+import { controlLockedFor, controlReachable } from '../controlauth.ts'
+import { controlPasses } from './grants.ts'
 import { hostOf, paneOf } from '../terminal/index.ts'
 import { historyAfter, historyPage, imageAt } from '../data/history.ts'
 import { yourMessages } from '../data/mine.ts'
@@ -34,7 +35,7 @@ export async function screenRoute(c: Call) {
 	if (await hostRefusal(res)) return
 	const waitCtl = controlLockedFor(addr)
 	if (waitCtl > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitCtl / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	const target = sessions().find((s) => s.id === url.searchParams.get('id'))
 	const own = target && paneOf(target)
 	const host = own && hostOf(own.host)
@@ -101,12 +102,12 @@ export async function screenRoute(c: Call) {
  * this is everything it has ever said.
  */
 export async function transcriptRoute(c: Call) {
-	const { req, res, url, addr, opts, sessions } = c
+	const { res, url, addr, opts, sessions } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	const waitT = controlLockedFor(addr)
 	if (waitT > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitT / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	const id = url.searchParams.get('id') ?? ''
 	if (!sessions().some((s) => s.id === id)) return send(res, 404, MIME['.json'], '{"error":"no such session"}')
 	// Every message you typed, for the "You" list — see data/mine.ts.
@@ -142,12 +143,12 @@ export async function transcriptRoute(c: Call) {
  * the transcript to find it.
  */
 export async function imageRoute(c: Call) {
-	const { req, res, url, addr, opts, sessions } = c
+	const { res, url, addr, opts, sessions } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	const waitI = controlLockedFor(addr)
 	if (waitI > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitI / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	const id = url.searchParams.get('id') ?? ''
 	if (!sessions().some((s) => s.id === id)) return send(res, 404, MIME['.json'], '{"error":"no such session"}')
 	const hit = shownImage(id, url.searchParams.get('name') ?? '')
@@ -166,12 +167,12 @@ export async function imageRoute(c: Call) {
  * see `imageAt`. The guards of `/api/transcript`, whose file this is read from.
  */
 export async function historyImageRoute(c: Call) {
-	const { req, res, url, addr, opts, sessions } = c
+	const { res, url, addr, opts, sessions } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	const waitH = controlLockedFor(addr)
 	if (waitH > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitH / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	const id = url.searchParams.get('id') ?? ''
 	if (!sessions().some((s) => s.id === id)) return send(res, 404, MIME['.json'], '{"error":"no such session"}')
 	const hit = imageAt(id, url.searchParams.get('ref') ?? '')
@@ -191,12 +192,12 @@ export async function historyImageRoute(c: Call) {
  * the ones that would actually run there.
  */
 export async function commandsRoute(c: Call) {
-	const { req, res, url, addr, opts, sessions } = c
+	const { res, url, addr, opts, sessions } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	const waitCmd = controlLockedFor(addr)
 	if (waitCmd > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitCmd / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	const forId = url.searchParams.get('id')
 	const cwd = forId ? sessions().find((s) => s.id === forId)?.cwd : undefined
 	return send(res, 200, MIME['.json'], JSON.stringify({ commands: commands(cwd) }))
@@ -205,11 +206,11 @@ export async function commandsRoute(c: Call) {
 /** Directories a session can be started in. Behind the control token because
  *  it is only useful to something that can spawn, and it names your folders. */
 export async function projectsRoute(c: Call) {
-	const { req, res, addr, opts } = c
+	const { res, addr, opts } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	if (await hostRefusal(res)) return
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	return send(res, 200, MIME['.json'], JSON.stringify({ projects: spawnable() }))
 }
 
@@ -222,11 +223,11 @@ export async function projectsRoute(c: Call) {
  * port. The list itself changes nothing — reopening goes through `/api/spawn`.
  */
 export async function closedRoute(c: Call) {
-	const { req, res, addr, opts } = c
+	const { res, addr, opts } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}')
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	if (await hostRefusal(res)) return
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	return send(res, 200, MIME['.json'], JSON.stringify({ closed: closedSessions() }))
 }
 

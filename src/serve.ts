@@ -37,6 +37,7 @@ import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploa
 import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
+import { grantApproveRoute, grantDenyRoute, grantPollRoute, grantRequestRoute, grantRevokeRoute, grantsRoute, viewByGrant } from './serve/grants.ts'
 import { admits } from './sharing.ts'
 import type { Session } from './data.ts'
 
@@ -54,6 +55,12 @@ const ACTS = new Map<string, (c: Call) => Promise<void>>([
 	['/api/key', keyRoute],
 	['/api/fit', fitRoute],
 	['/api/look', lookRoute],
+	// Asking needs no credential (that is the point of asking), but each route makes its own
+	// checks: control on, loopback or tailnet, and for the other three the password only.
+	['/api/grant/request', grantRequestRoute],
+	['/api/grant/approve', grantApproveRoute],
+	['/api/grant/deny', grantDenyRoute],
+	['/api/grant/revoke', grantRevokeRoute],
 ])
 
 /** The routes that read a session's insides, behind the control gate too. Reached only
@@ -66,6 +73,7 @@ const READS = new Map<string, (c: Call) => Promise<void>>([
 	['/api/commands', commandsRoute],
 	['/api/projects', projectsRoute],
 	['/api/closed', closedRoute],
+	['/api/grants', grantsRoute],
 ])
 
 /**
@@ -241,7 +249,12 @@ export function createServer(opts: ServeOptions) {
 			return
 		}
 
-		if (!valid(sessionOf(req))) {
+		// The requester polling for its answer holds no cookie yet; the route answers only
+		// the address that asked.
+		if (url.pathname === '/api/grant/request') return grantPollRoute(call)
+
+		// A live grant stands in for the passcode: see viewByGrant.
+		if (!valid(sessionOf(req)) && !viewByGrant(call)) {
 			const wait = lockedFor(addr)
 			return login(res, 401, wait > 0 ? { waitSeconds: Math.ceil(wait / 1000) } : {})
 		}

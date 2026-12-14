@@ -27,8 +27,13 @@ export type ServeOptions = {
 	control?: () => boolean
 	/** Announce a remote send on this machine's own screen. A caller that can act
 	 *  here must not be able to do it invisibly. */
-	onSend?: (proj: string, text: string, ok: boolean) => void
+	onSend?: (proj: string, text: string, ok: boolean, by?: string) => void
+	/** A grant asked for, approved, denied or revoked — shown on this machine's screen, and
+	 *  a request also on the phone, so a computer cannot ask for control unnoticed. */
+	onGrant?: (e: GrantEvent) => void
 }
+
+export type GrantEvent = { kind: 'asked' | 'approved' | 'denied' | 'revoked'; from: string; label: string; code?: string; minutes?: number; expires?: number }
 
 /** One request, as a route sees it. */
 export type Call = {
@@ -40,6 +45,9 @@ export type Call = {
 	opts: ServeOptions
 	/** The room as it is right now, demo or real. */
 	sessions: () => Session[]
+	/** Set when the control check passed on a grant rather than the password, so what it
+	 *  does can be announced under the grant's name. */
+	grant?: { label: string }
 }
 
 export const MIME: Record<string, string> = {

@@ -31,7 +31,8 @@
  */
 import path from 'node:path'
 import { claim, finish, release } from '../once.ts'
-import { controlAttempt, controlLockedFor, controlReachable } from '../controlauth.ts'
+import { controlLockedFor, controlReachable } from '../controlauth.ts'
+import { actor, controlPasses } from './grants.ts'
 import { MAX_ASK, ask } from '../ask.ts'
 import { MAX_UPLOAD, readBytes, saveUpload } from '../upload.ts'
 import { type Result, askCodex, newSessionId, press as pressKey, spawn, startIn, trustNew, typable } from '../control.ts'
@@ -67,7 +68,7 @@ export async function sendRoute(c: Call) {
 	// The check sits below, on the branch that actually needs a cmux pane.
 	const waitCtl = controlLockedFor(addr)
 	if (waitCtl > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitCtl / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	let body: { id?: string; text?: string; key?: string }
 	try {
 		// Room for the longest message ask() takes, as JSON: a control character
@@ -148,7 +149,7 @@ export async function sendRoute(c: Call) {
 	const out = queued || !pane ? await askCodex(target.id, String(body.text ?? '')) : await ask(pane, String(body.text ?? ''))
 	// Every send is announced on the machine's own screen. A remote caller
 	// must not be able to act here invisibly.
-	opts.onSend?.(target.proj, String(body.text ?? '').slice(0, 200), out.ok)
+	opts.onSend?.(target.proj, String(body.text ?? '').slice(0, 200), out.ok, actor(c))
 	// `note` rides along with a SUCCESS. The send did happen; what it needs is a
 	// caveat, because a message that has been queued behind a background job looks
 	// exactly like one that vanished, and looking like it vanished is what made
@@ -184,7 +185,7 @@ export async function spawnRoute(c: Call) {
 	if (await hostRefusal(res, firstHost().name)) return
 	const waitCtl = controlLockedFor(addr)
 	if (waitCtl > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitCtl / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	let body: { dir?: string; resume?: string; create?: string }
 	try {
 		body = JSON.parse(await readBody(req))
@@ -235,7 +236,7 @@ export async function spawnRoute(c: Call) {
 	// Announced on the machine's own screen like a send. Starting a session
 	// remotely is possible; doing it unseen is not.
 	const where = inTab ? ` in tab ${inTab.tab}` : ''
-	opts.onSend?.(path.basename(dir), created ? 'started a new project' : resume ? `reopened a closed session${where}` : `started a new session${where}`, out.ok)
+	opts.onSend?.(path.basename(dir), created ? 'started a new project' : resume ? `reopened a closed session${where}` : `started a new session${where}`, out.ok, actor(c))
 	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true, workspace: out.text, surface: inTab?.surface, dir } : { error: out.error }))
 }
 
@@ -268,7 +269,7 @@ export async function uploadRoute(c: Call) {
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	const waitUp = controlLockedFor(addr)
 	if (waitUp > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitUp / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	const bytes = await readBytes(req)
 	if (!bytes) return send(res, 413, MIME['.json'], `{"error":"image too large, the limit is ${MAX_UPLOAD / 1024 / 1024}MB"}`)
 	const out = saveUpload(bytes)
@@ -290,7 +291,7 @@ export async function clickRoute(c: Call) {
 	if (await hostRefusal(res)) return
 	const waitClick = controlLockedFor(addr)
 	if (waitClick > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitClick / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	let body: { id?: string; pane?: string; row?: number; col?: number }
 	try {
 		body = JSON.parse(await readBody(req))
@@ -307,7 +308,7 @@ export async function clickRoute(c: Call) {
 	if (!host.click) return send(res, 400, MIME['.json'], JSON.stringify({ error: `${host.name} cannot pass a click to a pane` }))
 	if (await hostRefusal(res, own.host)) return
 	const out = await host.click({ ...own, surface: pane.surface }, Number(body.row), Number(body.col))
-	opts.onSend?.(target.proj, `clicked in ${pane.title.slice(0, 20)}`, out.ok)
+	opts.onSend?.(target.proj, `clicked in ${pane.title.slice(0, 20)}`, out.ok, actor(c))
 	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true } : { error: out.error }))
 }
 
@@ -334,7 +335,7 @@ export async function fitRoute(c: Call) {
 	if (await hostRefusal(res)) return
 	const waitFit = controlLockedFor(addr)
 	if (waitFit > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitFit / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	let body: { id?: string; on?: boolean; cols?: number; rows?: number }
 	try {
 		body = JSON.parse(await readBody(req))
@@ -361,7 +362,7 @@ export async function keyRoute(c: Call) {
 	if (await hostRefusal(res)) return
 	const waitKey = controlLockedFor(addr)
 	if (waitKey > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(waitKey / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	let body: { id?: string; key?: string }
 	try {
 		body = JSON.parse(await readBody(req))
@@ -375,7 +376,7 @@ export async function keyRoute(c: Call) {
 	const out = await pressKey(own, String(body.key ?? ''))
 	// Announced like a send. A key that answers a prompt is a decision, and a
 	// decision made from away must still be visible to whoever is here.
-	opts.onSend?.(target.proj, `pressed ${String(body.key ?? '').slice(0, 12)}`, out.ok)
+	opts.onSend?.(target.proj, `pressed ${String(body.key ?? '').slice(0, 12)}`, out.ok, actor(c))
 	return send(res, out.ok ? 200 : 400, MIME['.json'], JSON.stringify(out.ok ? { ok: true } : { error: out.error }))
 }
 
@@ -393,7 +394,7 @@ export async function lookRoute(c: Call) {
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}')
 	const wait = controlLockedFor(addr)
 	if (wait > 0) return send(res, 429, MIME['.json'], `{"error":"too many wrong tries, wait ${Math.ceil(wait / 1000)}s"}`)
-	if (!controlAttempt(addr, req.headers['x-guildhall-control'] as string | undefined)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
+	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	let body: { id?: string }
 	try {
 		body = JSON.parse(await readBody(req))
