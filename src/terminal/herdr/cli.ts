@@ -37,11 +37,11 @@ const runnable = (file: string) => {
  * The fallback matters because the installed service (launchd, systemd) starts with a bare
  * PATH that does not include `~/.local/bin` — the same reason `cmuxreach.ts` exists.
  *
- * Windows is UNVERIFIED: no Windows machine was available. herdr's Windows installer
- * (releases.herdr.dev/core/install.ps1, read 2026-12-13) installs `herdr-core.exe` (and an
- * `hc.exe` link to it) in `%LOCALAPPDATA%\Programs\herdr-core` and adds that to PATH — there
- * is no `herdr.exe`. Whether `herdr-core` takes the same subcommands as `herdr` is not
- * known, so it is tried last; `reach()` runs it and reports plainly if it does not answer.
+ * Windows is UNVERIFIED on a real machine. herdr's own installer (herdr.dev/install.ps1,
+ * read 2026-12-13) puts `herdr.exe` in `~\.herdr\packages\standalone\current` (`HERDR_HOME`
+ * moves `~\.herdr`), keeps `%LOCALAPPDATA%\Programs\Herdr\bin` as a junction to it, and
+ * puts the release directory on the user PATH. `herdr-core.exe`/`hc.exe` belong to the
+ * separate Herdr app, which does not share agents with this one, so they are not tried.
  */
 export function findHerdr(
 	env: NodeJS.ProcessEnv = process.env,
@@ -52,13 +52,16 @@ export function findHerdr(
 	if (env.GUILDHALL_HERDR) return env.GUILDHALL_HERDR
 	const win = platform === 'win32'
 	const p = win ? path.win32 : path.posix
-	const names = win ? ['herdr.exe', 'herdr-core.exe'] : ['herdr']
+	const name = win ? 'herdr.exe' : 'herdr'
 	const dirs = (env.PATH ?? env.Path ?? '').split(win ? ';' : ':').filter(Boolean)
-	for (const name of names) for (const dir of dirs) if (exists(p.join(dir, name))) return p.join(dir, name)
-	const fallback = win
-		? env.LOCALAPPDATA && p.join(env.LOCALAPPDATA, 'Programs', 'herdr-core', 'herdr-core.exe')
-		: p.join(home, '.local', 'bin', 'herdr')
-	return fallback && exists(fallback) ? fallback : null
+	for (const dir of dirs) if (exists(p.join(dir, name))) return p.join(dir, name)
+	const fallbacks = win
+		? [
+				p.join(env.HERDR_HOME || p.join(home, '.herdr'), 'packages', 'standalone', 'current', name),
+				...(env.LOCALAPPDATA ? [p.join(env.LOCALAPPDATA, 'Programs', 'Herdr', 'bin', name)] : []),
+			]
+		: [p.join(home, '.local', 'bin', name)]
+	return fallbacks.find(exists) ?? null
 }
 
 /** herdr's own words for a failure, from its JSON error if it printed one. */

@@ -399,7 +399,12 @@ test('finding herdr: the override, then PATH, then where its installer puts it',
 	assert.equal(findHerdr({ PATH: '/a:/b' }, 'darwin', has(['/b/herdr', '/h/.local/bin/herdr']), '/h'), '/b/herdr')
 	assert.equal(findHerdr({ PATH: '/a' }, 'linux', has(['/h/.local/bin/herdr']), '/h'), '/h/.local/bin/herdr')
 	assert.equal(findHerdr({ PATH: '/a' }, 'darwin', has([]), '/h'), null)
-	assert.equal(findHerdr({ PATH: 'C:\\bin', LOCALAPPDATA: 'C:\\L' }, 'win32', has(['C:\\L\\Programs\\herdr-core\\herdr-core.exe'])), 'C:\\L\\Programs\\herdr-core\\herdr-core.exe')
+	// Where herdr's install.ps1 puts it when PATH does not have it yet (a service started
+	// before the user's PATH was updated): the current release, then the compatibility alias.
+	assert.equal(findHerdr({ PATH: 'C:\\bin' }, 'win32', has(['C:\\U\\.herdr\\packages\\standalone\\current\\herdr.exe']), 'C:\\U'), 'C:\\U\\.herdr\\packages\\standalone\\current\\herdr.exe')
+	assert.equal(findHerdr({ PATH: 'C:\\bin', LOCALAPPDATA: 'C:\\L' }, 'win32', has(['C:\\L\\Programs\\Herdr\\bin\\herdr.exe']), 'C:\\U'), 'C:\\L\\Programs\\Herdr\\bin\\herdr.exe')
+	// The separate Herdr app's binary is not this herdr and is never picked up.
+	assert.equal(findHerdr({ PATH: 'C:\\bin', LOCALAPPDATA: 'C:\\L' }, 'win32', has(['C:\\L\\Programs\\herdr-core\\herdr-core.exe']), 'C:\\U'), null)
 	assert.equal(findHerdr({ PATH: 'C:\\bin' }, 'win32', has(['C:\\bin\\herdr.exe'])), 'C:\\bin\\herdr.exe')
 })
 
