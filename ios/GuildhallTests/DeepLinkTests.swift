@@ -48,6 +48,33 @@ struct DeepLinkTests {
 		#expect(route(text) == nil)
 	}
 
+	/// The control-request notification's `click` (API.md §9.1).
+	@Test(arguments: ["guildhall://grants", "guildhall://grants/", "GUILDHALL://Grants"])
+	func grantsLink(_ text: String) {
+		#expect(route(text) == .grants)
+	}
+
+	@Test(arguments: [
+		"guildhall://grants/4821",
+		"guildhall://grants?id=abc",
+		"guildhall://grants#x",
+		"guildhall://grants:80",
+		"guildhall://user@grants",
+		"guildhall://grant",
+		"guildhall:grants",
+		"https://grants",
+	])
+	func malformedGrantsLinksAreRefused(_ text: String) {
+		#expect(route(text) == nil)
+	}
+
+	@MainActor @Test func routerOpensGrants() {
+		let router = AppRouter()
+		router.show(.session(SessionID("starting-9")!))
+		#expect(router.open(DeepLink.grants))
+		#expect(router.path == [.grants])
+	}
+
 	@Test func roundTrip() {
 		let id = SessionID("starting-7")!
 		#expect(DeepLink.parse(DeepLink.url(for: id)) == .session(id))

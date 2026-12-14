@@ -123,6 +123,10 @@ struct APIResponse: Sendable {
 		let text = errorText ?? ""
 		switch status {
 		case 401: return .wrongPassword
+		// Approving a 17th grant is a 429 too (API.md §9.4), but it is answered AFTER the
+		// password was accepted: latching it as a lockout would stop every control screen
+		// and tell the owner they typed a wrong password they never typed.
+		case 429 where text.hasPrefix("too many grants"): return nil
 		case 429: return .locked(text.isEmpty ? "wait" : text)
 		case 403:
 			if text.contains("tailnet") { return .notOnTailnet }

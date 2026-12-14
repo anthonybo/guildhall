@@ -93,7 +93,10 @@ the unit tests check it.
 ## Deep links
 
 `guildhall://session/<id>` opens a session, where `<id>` is a session UUID or
-`starting-<pid>`. Anything else is refused and the home screen says so.
+`starting-<pid>`. `guildhall://grants` opens Control requests (also in Settings, under
+Control): other computers asking to control this Mac, each with the code it printed, to
+approve for 15 minutes, an hour or 8 hours, or deny; and the ones that have control, to
+revoke. Anything else is refused and the home screen says so.
 
 ## Not done yet
 

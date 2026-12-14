@@ -44,10 +44,16 @@ struct SettingsView: View {
 				SecureField("Control password", text: $settings.controlPassword)
 					.textContentType(.password)
 					.accessibilityIdentifier("control-password")
+				// Beside the password it uses: approving needs it, and this is where someone
+				// who turned control on looks for what else control does.
+				NavigationLink(value: Route.grants) {
+					Label("Control requests", systemImage: "desktopcomputer")
+				}
+				.accessibilityIdentifier("control-requests")
 			} header: {
 				Text("Control")
 			} footer: {
-				Text("Lets you type, press keys and start sessions. Both are kept in this iPhone's Keychain.")
+				Text("Lets you type, press keys, start sessions and let another computer take control. Both are kept in this iPhone's Keychain.")
 			}
 
 			Section {
