@@ -25,7 +25,10 @@ struct SessionFeedDriver: ViewModifier {
 	}
 
 	private func apply() {
-		guard !router.path.contains(.settings) else { return }
+		// Not while Settings is on TOP, where the typing happens. A screen pushed over it
+		// (Control requests) means the person has finished typing and needs the new
+		// connection: with `contains`, that screen kept the old password, or had none.
+		guard router.path.last != .settings else { return }
 		store.configure(settings.client)
 	}
 }

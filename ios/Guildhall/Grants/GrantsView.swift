@@ -58,7 +58,9 @@ struct GrantsView: View {
 
 	private var confirmTitle: String {
 		guard let confirming else { return "" }
-		return "Let \(confirming.from) control this Mac?"
+		// "computer", not "Mac": the server also runs on a Windows PC (B-18), and the
+		// notification that led here says "control this one".
+		return "Let \(confirming.from) control this computer?"
 	}
 
 	private var confirmingBinding: Binding<Bool> {
