@@ -37,7 +37,7 @@ import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploa
 import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
-import { grantsHeld, revokeAll } from './grants.ts'
+import { grantsHeld, revokeAll, waitingRequests } from './grants.ts'
 import { grantApproveRoute, grantDenyRoute, grantPollRoute, grantRequestRoute, grantRevokeRoute, grantsRoute, viewByGrant } from './serve/grants.ts'
 import { admits } from './sharing.ts'
 import type { Session } from './data.ts'
@@ -115,19 +115,28 @@ export function addresses() {
  * `held` is the list a long-lived process already polled — see `answerBar` in room.ts —
  * so answering the menu bar does not run `collect()` a second time.
  */
-export function snapshot(demo = false, codex = false, held?: Session[]): string {
+export function snapshot(demo = false, codex = false, held?: Session[], grantsWaiting?: number): string {
 	return JSON.stringify({
 		sessions: held ?? (demo ? demoSessions() : collect(codex)),
 		at: Date.now(),
 		version: build(),
 		update: available(),
 		client: clientStamp(ROOT),
+		...(grantsWaiting === undefined ? {} : { grantsWaiting }),
 	})
 }
 
 export function createServer(opts: ServeOptions) {
 	const sessions = () => (opts.demo ? demoSessions() : collect(!!opts.codex?.()))
-	const payload = () => snapshot(opts.demo, !!opts.codex?.())
+	/**
+	 * `grantsWaiting`: how many computers are asking for control, and nothing else — no id,
+	 * code or address, which stay behind the control password in /api/grants. A browser that
+	 * has only the view passcode needs to know someone is waiting, or it never offers the
+	 * password field that would show the request, and a request nobody sees expires unseen.
+	 * Only while control is on (otherwise there are none), and never in the demo, whose room
+	 * is shown to people with no business knowing this machine's grants.
+	 */
+	const payload = () => snapshot(opts.demo, !!opts.codex?.(), undefined, !opts.demo && opts.control?.() ? waitingRequests().length : undefined)
 	const listeners = new Set<http.ServerResponse>()
 	let last = ''
 	/** When a message last went out, so the heartbeat below can be honest about ages. */

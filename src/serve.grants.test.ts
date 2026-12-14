@@ -257,6 +257,31 @@ test('a new control password ends every grant', async () => {
 	}
 })
 
+test('a view-only browser is told how many computers are asking, and nothing else; the demo is told nothing', async () => {
+	const view = { cookie: `gh_sid=${issue()}` }
+	// The demo server above: its room is shown to strangers, so no count, even with one waiting.
+	assert.equal((await post(V4, '/api/grant/request', { label: 'studio' })).status, 200)
+	assert.ok(!('grantsWaiting' in JSON.parse((await hit(V4, '/api/sessions', { headers: view })).text)))
+
+	const real = createServer({ port: 0, host: '127.0.0.1', demo: false, control: () => on, onSend: () => {} })
+	await new Promise<void>((r) => real.listen(0, '127.0.0.1', () => r()))
+	after(() => real.close())
+	const base = `http://127.0.0.1:${(real.address() as { port: number }).port}`
+	const seen = async () => JSON.parse((await hit(base, '/api/sessions', { headers: view })).text) as Record<string, unknown>
+	// The grants live in this process, so the demo server's waiting request counts here too.
+	const body = await seen()
+	assert.equal(body.grantsWaiting, 1)
+	const text = JSON.stringify(body)
+	const [p] = (JSON.parse((await hit(V4, '/api/grants', { headers: owner })).text) as { pending: { id: string; code: string }[] }).pending
+	assert.ok(!text.includes(p!.id) && !text.includes('studio'), 'no id or label')
+	assert.ok(!text.includes(`"${p!.code}"`), 'no code')
+	// Without the view passcode there is no payload at all.
+	assert.equal((await hit(base, '/api/sessions')).status, 401)
+	// Control off: there can be no requests, so the field is absent rather than a stale count.
+	on = false
+	assert.ok(!('grantsWaiting' in (await seen())))
+})
+
 test('the request rate is limited per address', async () => {
 	for (let i = 0; i < 5; i++) assert.equal((await post(V4, '/api/grant/request', {})).status, 200)
 	assert.equal((await post(V4, '/api/grant/request', {})).status, 429)
