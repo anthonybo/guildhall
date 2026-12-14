@@ -24,6 +24,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The real codex CLI, installed the way a Windows user installs it (an npm .cmd shim).
+      # codexsend.test.ts spawns it against a zeroed thread id, which is the only check that
+      # a message reaches codex on Windows at all: execFile cannot start the .cmd shim, and
+      # without this the test failed with "spawn codex ENOENT" whether or not that was fixed.
+      - run: npm install -g @openai/codex
       - run: npm run check
         env:
           GUILDHALL_PERF_TIMING: skip

@@ -30,6 +30,7 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { spawnAllowed } from './data/projects.ts'
+import { codexCommand } from './platform/codexbin.ts'
 import { type HostName, type KeyName, type PaneRef, type Result, addressable, firstHost, hostOf, paneOf } from './terminal/index.ts'
 
 /** How long the codex CLI is given. The same clock, and the same override, the cmux calls
@@ -261,19 +262,8 @@ export async function press(where: Where, key: string): Promise<Result> {
 /** Exposed for the tests: whether a key would be refused as an approval. */
 export const refuses = (key: string) => REFUSED.has(key)
 
-/**
- * Where the codex CLI is, for the same reason CMUX is resolved rather than assumed:
- * launchd starts this program with almost no environment, so PATH is not usable.
- */
-const CODEX = (() => {
-	const set = process.env.GUILDHALL_CODEX
-	if (set) return set
-	const home = process.env.HOME ?? ''
-	for (const c of [`${home}/.local/bin/codex`, '/usr/local/bin/codex', '/opt/homebrew/bin/codex']) {
-		if (existsSync(c)) return c
-	}
-	return 'codex' // fall back to PATH; the caller reports the failure either way
-})()
+/** Where the codex CLI is, and on Windows how to start it without a shell: platform/codexbin.ts. */
+const CODEX = codexCommand(process.platform, process.env, existsSync)
 
 /**
  * Queue a message into a Codex thread.
@@ -322,7 +312,7 @@ export async function askCodex(thread: string, text: string): Promise<Result> {
 	if (/[\u0000-\u001f\u007f]/.test(body)) return { ok: false, error: 'no control characters' }
 	return new Promise((resolve) => {
 		execFile(
-			CODEX,
+			CODEX.file,
 			// `--message=<text>`, not `--message <text>`.
 			//
 			// As two arguments, clap reads a body beginning with a dash as a flag and
@@ -332,7 +322,7 @@ export async function askCodex(thread: string, text: string): Promise<Result> {
 			// unambiguous whatever it starts with. This is not an injection fix — execFile
 			// takes an args array and there is no shell — it is about a message nobody
 			// could send.
-			['queue', '--thread', thread, `--message=${body}`],
+			[...CODEX.pre, 'queue', '--thread', thread, `--message=${body}`],
 			{ timeout: TIMEOUT, maxBuffer: 4 << 20, windowsHide: true },
 			(err, stdout, stderr) => {
 				// Its own words on failure. "no rollout found for thread id …" tells somebody
