@@ -31,6 +31,7 @@ import { persistLedgers, transcriptIndex } from '../../data/transcript.ts'
 import { teamsByLead } from '../../data/teams.ts'
 import type { Digest, Registry, Session } from '../../data/types.ts'
 import type { Poll, Rows } from '../types.ts'
+import { homeName, isHome } from '../name.ts'
 
 /** Directories that hold projects rather than being one. */
 const CONTAINER = /^(projects|repos|workspace)$/
@@ -42,6 +43,8 @@ const CONTAINER = /^(projects|repos|workspace)$/
  */
 function projectName(cwd: string, d: Digest, given?: string) {
 	const base = path.basename(cwd)
+	// The home folder holds projects too, and on the PC every session ran there (name.ts).
+	if (isHome(cwd)) return homeName(cwd, { work: d.writeProj || d.subProj, title: d.title, given }, base)
 	if (!CONTAINER.test(base)) return base
 	// Where it WRITES beats where it looks.
 	//

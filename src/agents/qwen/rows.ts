@@ -16,6 +16,7 @@ import { hostOf, paneOf, type Seat } from '../../terminal/index.ts'
 import type { Poll, Rows } from '../types.ts'
 import { liveQwen, qwenHome, type QwenEntry } from './registry.ts'
 import { digestOf, emptyDigest, keepDigests, titleOf, transcriptOf, type QwenDigest } from './transcript.ts'
+import { homeName } from '../name.ts'
 import { qwenWaiting } from './screen.ts'
 
 /** What can be known about one session on this poll. */
@@ -160,8 +161,11 @@ export function qwenRows({ now, tabs }: Poll, deps: Deps = {}): Rows {
 		// The Web Shell is never seated, so it is never read; only a terminal can show a dialog.
 		const waiting = e.kind === 'tui' && scr.waiting(e.sessionId, seat, d.pending.size > 0, now)
 		const state = stateOf({ d, ...(seat?.status ? { status: seat.status } : {}), waiting, now, stale })
-		const proj = path.basename(e.cwd) || 'qwen'
-		const title = (file && titleOf(file)) || e.name || proj
+		const base = path.basename(e.cwd) || 'qwen'
+		const said = (file && titleOf(file)) || e.name || ''
+		// Every Qwen session on the PC ran in the home folder: named for its chat instead (name.ts).
+		const proj = homeName(e.cwd, { title: firstSentence(said) }, base)
+		const title = said || proj
 		return {
 			id: e.sessionId,
 			pid: e.pid,

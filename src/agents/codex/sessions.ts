@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Session, State } from '../../data/types.ts'
 import { openFiles } from '../../platform/processes.ts'
+import { homeName } from '../name.ts'
 
 /**
  * Codex sessions, read from the rollout files it already writes.
@@ -524,7 +525,8 @@ export function codexSessions(now = Date.now(), at = dir(), locks = lockDir()): 
 		// every-two-seconds bug already in MISTAKES.md.
 		const stale = Math.round(now - f.mtime)
 		const state = stateOf(r, stale)
-		const proj = path.basename(r.cwd) || 'codex'
+		// A Codex session in the home folder is named for its chat, like the others (name.ts).
+		const proj = homeName(r.cwd, { title: firstSentence(r.text) }, path.basename(r.cwd) || 'codex')
 		// Monotonic: the tail-scoped count falls as the window slides.
 		const turns = Math.max(r.turns, seenTurns.get(r.id) ?? 0)
 		seenTurns.set(r.id, turns)
