@@ -1,8 +1,8 @@
 import Foundation
 import Security
 
-/// Generic-password items under one service name: the passcode and the control
-/// password.
+/// Generic-password items under one service name: each computer's passcode and control
+/// password, and its view sessions.
 ///
 /// Small on purpose. The Keychain API is a dictionary of magic constants and the
 /// only operations this app needs are read, write and delete of a short string.
@@ -56,6 +56,22 @@ struct Keychain: Sendable {
 		add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 		let status = SecItemAdd(add as CFDictionary, nil)
 		guard status == errSecSuccess else { throw Failure(status: status) }
+	}
+
+	/// Every account stored under this service. For removing a computer, whose view
+	/// sessions are kept one per address it has had.
+	func accounts() throws -> [String] {
+		let query: [String: Any] = [
+			kSecClass as String: kSecClassGenericPassword,
+			kSecAttrService as String: service,
+			kSecReturnAttributes as String: true,
+			kSecMatchLimit as String: kSecMatchLimitAll,
+		]
+		var out: CFTypeRef?
+		let status = SecItemCopyMatching(query as CFDictionary, &out)
+		if status == errSecItemNotFound { return [] }
+		guard status == errSecSuccess else { throw Failure(status: status) }
+		return (out as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
 	}
 
 	func delete(_ account: String) throws {

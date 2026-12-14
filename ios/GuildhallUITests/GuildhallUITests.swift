@@ -1,7 +1,7 @@
 import XCTest
 
 /// Drives the real app in the simulator. `-ui-testing` gives it blank settings
-/// stored under separate names (see GuildhallApp.makeSettings), so these never see
+/// stored under separate names (see UITesting.settings), so these never see
 /// or change the simulator's own settings, and never contact a server.
 @MainActor
 final class GuildhallUITests: XCTestCase {

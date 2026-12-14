@@ -6,18 +6,25 @@ protocol SidStore: Sendable {
 	func save(_ sid: String?)
 }
 
-/// The session id in the Keychain, one per server address.
+/// The session id in the Keychain, one per computer and address.
 ///
 /// Keyed by the address so a sid issued by one Mac is never sent to another: it is
 /// a bearer credential for the first, and nothing the second has any business seeing.
+/// Keyed by the computer as well, so removing a computer can remove every sid it had.
 struct KeychainSidStore: SidStore {
 	let keychain: Keychain
 	let account: String
 
-	init(base: URL, keychain: Keychain = Keychain(service: "dev.guildhall.app")) {
+	init(computer: UUID, base: URL, keychain: Keychain) {
 		self.keychain = keychain
-		account = "viewSession " + base.absoluteString
+		account = Self.prefix(computer) + base.absoluteString
 	}
+
+	/// Every account of `computer`'s starts with this.
+	static func prefix(_ computer: UUID) -> String { "viewSession \(computer.uuidString) " }
+
+	/// Where builds before computers kept the one sid, read once by the migration.
+	static func legacyAccount(_ base: URL) -> String { "viewSession " + base.absoluteString }
 
 	func load() -> String? { (try? keychain.read(account)) ?? nil }
 	func save(_ sid: String?) { try? keychain.write(sid ?? "", for: account) }

@@ -15,7 +15,13 @@ struct GrantsSnapshotTests {
 		server.on(GrantsModelTests.list, GrantsModelTests.grants(pending: [GrantsModelTests.pending()], active: [GrantsModelTests.active(expires: expires)]))
 		let model = GrantsModelTests.model(server)
 		await model.refresh()
-		let host = UIHostingController(rootView: NavigationStack { GrantsView(model: model) })
+		let mac = Computer(name: "Mac", address: server.base.absoluteString)
+		let pc = Computer(name: "PC", address: "desktop-pc:4319")
+		let board = GrantsBoard(sections: [GrantsBoard.Section(computer: mac, address: server.base.absoluteString, model: model)], saved: [mac, pc])
+		let settings = SettingsStore(defaults: UserDefaults(suiteName: "dev.guildhall.app.tests.\(UUID().uuidString)")!,
+		                             keychain: Keychain(service: "dev.guildhall.app.tests.\(UUID().uuidString)"))
+		let host = UIHostingController(rootView: NavigationStack { GrantsView(board: board) }
+			.environment(AppRouter()).environment(settings))
 		let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
 		let window = UIWindow(windowScene: scene)
 		window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)

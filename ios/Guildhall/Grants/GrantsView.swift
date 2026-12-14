@@ -1,37 +1,50 @@
 import SwiftUI
 
-/// Where `guildhall://grants` and Settings > Control requests land: the store's
-/// connection, or why there is none.
+/// Where `guildhall://grants[?computer=…]` and Settings > Control requests land: every
+/// saved computer that can be asked, or the one the link named.
 struct GrantsScreen: View {
-	@Environment(SessionStore.self) private var store
+	let focus: HostPort?
+	@Environment(SettingsStore.self) private var settings
+	@Environment(Connections.self) private var connections
 
 	var body: some View {
-		if let api = store.api {
-			// A fresh model per connection, so a changed address or password never polls
-			// with the old one's latch (as SessionScreen does).
-			GrantsView(api: GrantsAPI(api))
-				.id(ObjectIdentifier(api))
-		} else {
-			ContentUnavailableView("Not connected", systemImage: "wifi.slash", description: Text("Add the Mac's address and passcode in Settings."))
-				.navigationTitle("Control requests")
-		}
+		// A fresh board whenever a computer, its address or a password changes, so a
+		// section never polls with credentials that were since replaced (and their latch).
+		GrantsView(board: GrantsBoard(settings: settings, connections: connections, focus: focus))
+			.id(Identity(focus: focus, computers: settings.grantConnections.map { Pair(computer: $0.0, link: $0.1) },
+			             saved: settings.computers))
+	}
+
+	private struct Pair: Hashable {
+		let computer: Computer
+		let link: Connection
+	}
+
+	private struct Identity: Hashable {
+		let focus: HostPort?
+		let computers: [Pair]
+		let saved: [Computer]
 	}
 }
 
-/// Other computers asking to control this Mac, and the ones that can: approve with the
-/// code they printed, deny, or revoke. API.md §9.
+/// Other computers asking to control the owner's computers, and the ones that can:
+/// approve with the code they printed, deny, or revoke. API.md §9.
 struct GrantsView: View {
-	@State private var model: GrantsModel
+	@State private var board: GrantsBoard
 	/// The request whose Approve was pressed, waiting for the second, deliberate tap.
-	@State private var confirming: PendingGrant?
+	@State private var confirming: Confirming?
 	@Environment(\.scenePhase) private var scenePhase
+	@Environment(AppRouter.self) private var router
+	@Environment(SettingsStore.self) private var settings
+	@State private var visible = false
 
-	init(api: GrantsAPI) {
-		_model = State(initialValue: GrantsModel(api: api))
+	struct Confirming {
+		let request: PendingGrant
+		let section: GrantsBoard.Section
 	}
 
-	init(model: GrantsModel) {
-		_model = State(initialValue: model)
+	init(board: GrantsBoard) {
+		_board = State(initialValue: board)
 	}
 
 	var body: some View {
@@ -39,28 +52,32 @@ struct GrantsView: View {
 			.navigationTitle("Control requests")
 			.navigationBarTitleDisplayMode(.inline)
 			.onAppear {
-				model.setActive(scenePhase == .active)
-				model.setVisible(true)
+				visible = true
+				board.setActive(scenePhase == .active)
+				board.setVisible(true)
 			}
 			// Off when anything is pushed over it as well as when it is popped.
-			.onDisappear { model.setVisible(false) }
-			.onChange(of: scenePhase) { _, phase in model.setActive(phase == .active) }
-			.confirmationDialog(confirmTitle, isPresented: confirmingBinding, titleVisibility: .visible, presenting: confirming) { request in
-				Button("Approve for \(GrantsModel.label(minutes: model.minutes(for: request)))") {
-					Task { await model.approve(request) }
+			.onDisappear {
+				visible = false
+				board.setVisible(false)
+			}
+			.onChange(of: scenePhase) { _, phase in board.setActive(phase == .active) }
+			.confirmationDialog(confirmTitle, isPresented: confirmingBinding, titleVisibility: .visible, presenting: confirming) { c in
+				Button("Approve for \(GrantsModel.label(minutes: c.section.model.minutes(for: c.request)))") {
+					Task { await c.section.model.approve(c.request) }
 				}
 				.accessibilityIdentifier("grant-confirm")
 				Button("Cancel", role: .cancel) {}
-			} message: { request in
-				Text("Only if \(request.code) is the code the other computer printed. It will be able to read and type into every session until it expires or you revoke it.")
+			} message: { c in
+				Text("Only if \(c.request.code) is the code the other computer printed. It will be able to read and type into every session on \(c.section.computer.displayName) until it expires or you revoke it.")
 			}
 	}
 
+	/// Names the computer being given away as well as the one asking: with two computers
+	/// saved, "this computer" no longer says which.
 	private var confirmTitle: String {
 		guard let confirming else { return "" }
-		// "computer", not "Mac": the server also runs on a Windows PC (B-18), and the
-		// notification that led here says "control this one".
-		return "Let \(confirming.from) control this computer?"
+		return "Let \(confirming.request.from) control \(confirming.section.computer.displayName)?"
 	}
 
 	private var confirmingBinding: Binding<Bool> {
@@ -68,159 +85,113 @@ struct GrantsView: View {
 	}
 
 	@ViewBuilder private var content: some View {
-		switch model.status {
-		case .stopped(let message):
+		if board.sections.isEmpty && board.focus == nil {
 			ContentUnavailableView {
-				Label(message, systemImage: "lock.fill")
+				Label("No computer to ask", systemImage: "desktopcomputer")
 			} description: {
-				Text("Nothing more will be read until this is fixed.")
-			} actions: {
-				Button("Try again") { model.resume() }
-					.accessibilityIdentifier("grants-retry")
+				Text("Add a computer's address, passcode and control password in Settings.")
 			}
-		case .loading where model.list.pending.isEmpty && model.list.active.isEmpty:
-			ProgressView("Reading requests…")
-		default:
-			if model.list.pending.isEmpty && model.list.active.isEmpty && model.actionError == nil {
-				ContentUnavailableView {
-					Label("No computer is asking.", systemImage: "desktopcomputer")
-				} description: {
-					Text(trouble ?? "When one asks, its code shows here.")
-				}
-				.accessibilityIdentifier("grants-empty")
-			} else {
-				list
-			}
-		}
-	}
-
-	private var trouble: String? {
-		if case .trouble(let message) = model.status { return message }
-		return nil
-	}
-
-	private var list: some View {
-		// Ages and time left tick between reads; the list itself changes only on a read.
-		TimelineView(.periodic(from: .now, by: 5)) { context in
-			List {
-				if let error = model.actionError {
-					Section {
-						Label(error, systemImage: "exclamationmark.triangle.fill")
-							.foregroundStyle(.red)
-							.accessibilityIdentifier("grants-error")
+			.accessibilityIdentifier("grants-none")
+		} else {
+			TimelineView(.periodic(from: .now, by: 5)) { context in
+				List {
+					linkNotice
+					ForEach(board.shown) { section in
+						ComputerGrants(section: section, showsName: board.saved.count > 1 || board.focus != nil, now: context.date) {
+							confirming = Confirming(request: $0, section: section)
+						}
 					}
-				}
-				if let trouble {
-					Section {
-						Label(trouble, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
-					}
-				}
-				Section {
-					if model.list.pending.isEmpty {
-						Text("No computer is asking.").foregroundStyle(.secondary)
-					}
-					ForEach(model.list.pending) { request in
-						PendingRow(request: request, model: model, now: context.date) { confirming = request }
-					}
-				} header: {
-					Text("Asking for control")
-				} footer: {
-					if !model.list.pending.isEmpty {
-						Text("Approve only if the code matches what the other computer printed. An approved computer can type into every session.")
-					}
-				}
-				if !model.list.active.isEmpty {
-					Section("Has control") {
-						ForEach(model.list.active) { grant in
-							ActiveRow(grant: grant, model: model, now: context.date)
+					if board.focus != nil && !board.showingAll && board.sections.count > board.shown.count {
+						Section {
+							Button("Show every computer") { board.showAll(visible: visible) }
+								.accessibilityIdentifier("grants-show-all")
 						}
 					}
 				}
 			}
 		}
 	}
-}
 
-/// The address it asked from, and "says it is mac-mini" under it when it gave a name.
-private struct Asker: View {
-	let from: String
-	let label: String
-
-	var body: some View {
-		VStack(alignment: .leading, spacing: 2) {
-			Text(from).font(.headline.monospaced())
-			if !label.isEmpty {
-				Text("says it is \(label)").font(.subheadline).foregroundStyle(.secondary)
+	/// What to do when the link's computer cannot be asked from here.
+	@ViewBuilder private var linkNotice: some View {
+		if let computer = board.incompleteFocus {
+			Section {
+				Text("\(computer.displayName) needs its passcode and control password before its requests can be read.")
+				Button("Open \(computer.displayName)") { router.show(.computer(computer.id)) }
+					.accessibilityIdentifier("grants-open-computer")
+			}
+		} else if let unknown = board.unknownFocus {
+			Section {
+				Text("\(unknown.description) is not one of your computers. Add it, then enter its passcode and control password.")
+				Button("Add \(unknown.description)") {
+					let added = settings.add(address: unknown.description)
+					router.show(.computer(added.id))
+				}
+				.accessibilityIdentifier("grants-add-computer")
 			}
 		}
 	}
 }
 
-private struct PendingRow: View {
-	let request: PendingGrant
-	let model: GrantsModel
+/// One computer's requests: its state, who is asking, and who has control.
+private struct ComputerGrants: View {
+	let section: GrantsBoard.Section
+	let showsName: Bool
 	let now: Date
-	let approve: () -> Void
+	let approve: (PendingGrant) -> Void
+
+	private var model: GrantsModel { section.model }
 
 	var body: some View {
-		let busy = model.working.contains(request.id)
-		VStack(alignment: .leading, spacing: 12) {
-			HStack(alignment: .firstTextBaseline) {
-				Asker(from: request.from, label: request.label)
-				Spacer()
-				Text("\(GrantsModel.span(model.waited(request, at: now))) ago")
-					.font(.footnote)
+		Section {
+			status
+			if model.list.pending.isEmpty && !model.halted {
+				Text(model.status == .loading ? "Reading requests…" : "No computer is asking.")
 					.foregroundStyle(.secondary)
+					.accessibilityIdentifier("grants-empty")
 			}
-			VStack(alignment: .leading, spacing: 0) {
-				Text("Code").font(.caption).foregroundStyle(.secondary)
-				// Large and spaced: it is checked digit by digit against another screen.
-				Text(request.code.map(String.init).joined(separator: " "))
-					.font(.system(size: 44, weight: .bold, design: .monospaced))
-					.accessibilityLabel("Code \(request.code)")
-					.accessibilityIdentifier("grant-code")
+			ForEach(model.list.pending) { request in
+				PendingRow(request: request, model: model, now: now) { approve(request) }
 			}
-			Picker("For", selection: Binding(get: { model.minutes(for: request) }, set: { model.choose($0, for: request) })) {
-				ForEach(GrantsAPI.durations, id: \.self) { Text(GrantsModel.label(minutes: $0)).tag($0) }
+			ForEach(model.list.active) { grant in
+				ActiveRow(grant: grant, model: model, now: now)
 			}
-			.pickerStyle(.segmented)
-			.accessibilityIdentifier("grant-minutes")
-			HStack {
-				// Bordered styles, so the two buttons in one row are two targets rather than
-				// the whole row pressing both.
-				Button("Deny", role: .destructive) { Task { await model.deny(request) } }
+		} header: {
+			if showsName {
+				VStack(alignment: .leading, spacing: 2) {
+					Text(section.computer.displayName).font(.headline).textCase(nil)
+					Text(section.address).font(.caption.monospaced()).textCase(nil)
+				}
+				.accessibilityElement(children: .combine)
+				.accessibilityIdentifier("grants-computer")
+			} else {
+				Text("Asking for control")
+			}
+		} footer: {
+			if !model.list.pending.isEmpty {
+				Text("Approve only if the code matches what the other computer printed. An approved computer can type into every session.")
+			}
+		}
+	}
+
+	@ViewBuilder private var status: some View {
+		if case .stopped(let message) = model.status {
+			VStack(alignment: .leading, spacing: 8) {
+				Label(message, systemImage: "lock.fill")
+				Text("Nothing more will be read from this computer until this is fixed.")
+					.font(.footnote).foregroundStyle(.secondary)
+				Button("Try again") { model.resume() }
 					.buttonStyle(.bordered)
-					.accessibilityIdentifier("grant-deny")
-				Spacer()
-				if busy { ProgressView() }
-				Button("Approve…", action: approve)
-					.buttonStyle(.borderedProminent)
-					.accessibilityIdentifier("grant-approve")
+					.accessibilityIdentifier("grants-retry")
 			}
-			.disabled(busy)
 		}
-		.padding(.vertical, 6)
-	}
-}
-
-private struct ActiveRow: View {
-	let grant: ActiveGrant
-	let model: GrantsModel
-	let now: Date
-
-	var body: some View {
-		HStack {
-			VStack(alignment: .leading, spacing: 4) {
-				Asker(from: grant.from, label: grant.label)
-				Text("\(GrantsModel.span(grant.expires / 1000 - now.timeIntervalSince1970)) left")
-					.font(.footnote)
-					.foregroundStyle(.secondary)
-			}
-			Spacer()
-			Button("Revoke", role: .destructive) { Task { await model.revoke(grant) } }
-				.buttonStyle(.bordered)
-				.disabled(model.working.contains(grant.id))
-				.accessibilityIdentifier("grant-revoke")
+		if let error = model.actionError {
+			Label(error, systemImage: "exclamationmark.triangle.fill")
+				.foregroundStyle(.red)
+				.accessibilityIdentifier("grants-error")
+		}
+		if case .trouble(let message) = model.status {
+			Label(message, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
 		}
 	}
 }

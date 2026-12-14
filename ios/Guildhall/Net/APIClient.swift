@@ -8,7 +8,7 @@ import Foundation
 /// password, and only `controlRequest` adds it. A read that carried the password by
 /// accident would be harmless once — but the header on a request that is refused
 /// counts as a failed try, which is how the browser locked a phone out.
-struct APIClient: Sendable, Equatable {
+struct APIClient: Sendable, Hashable {
 	let base: URL
 	let passcode: String
 	let controlPassword: String

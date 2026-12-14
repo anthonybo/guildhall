@@ -18,14 +18,15 @@ enum HomeLayout: String, CaseIterable, Sendable {
 struct HomeView: View {
 	@Environment(AppRouter.self) private var router
 	@Environment(SessionStore.self) private var store
+	@Environment(SettingsStore.self) private var settings
 	@State private var showingNew = false
 	/// Kept between launches. UI tests keep it in their own defaults, which every test
-	/// launch wipes (`GuildhallApp.makeSettings`), so a run that stops in the office never
+	/// launch wipes (`UITesting.settings`), so a run that stops in the office never
 	/// leaves the next one looking for list rows in a room.
 	@AppStorage("homeLayout", store: HomeView.defaults) private var layout = HomeLayout.list
 
 	static var defaults: UserDefaults {
-		ProcessInfo.processInfo.arguments.contains("-ui-testing") ? UserDefaults(suiteName: "dev.guildhall.app.ui-testing")! : .standard
+		UITesting.active ? UserDefaults(suiteName: UITesting.suite)! : .standard
 	}
 
 	var body: some View {
@@ -38,7 +39,8 @@ struct HomeView: View {
 				SessionListView()
 			}
 		}
-		.navigationTitle("Guildhall")
+		// The computer's name once there are two, so which one is on screen is never a guess.
+		.navigationTitle(settings.computers.count > 1 ? settings.current.displayName : "Guildhall")
 		.toolbar {
 			ToolbarItem(placement: .topBarLeading) {
 				Button {
@@ -55,6 +57,9 @@ struct HomeView: View {
 				.pickerStyle(.segmented)
 				.fixedSize()
 				.accessibilityIdentifier("home-layout")
+			}
+			ToolbarItem(placement: .topBarTrailing) {
+				ComputerMenu()
 			}
 			ToolbarItem(placement: .topBarTrailing) {
 				Button {
