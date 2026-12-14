@@ -35,7 +35,7 @@ let timers: NodeJS.Timeout[] = []
  */
 let logLine: (line: string) => void = fileLog()
 const notifier = new Notifier({ settings: () => cfg.notify, leader: answeringLocally, log: (l) => logLine(l) })
-setGrantReport({ alert: (title, text) => notifier.alert(title, text) })
+setGrantReport({ alert: (title, text, click) => notifier.alert(title, text, click) })
 
 function start() {
 	for (const t of timers) clearInterval(t)
@@ -170,7 +170,7 @@ function headless() {
 	}, 500)
 	logLine = (l) => console.log(`${stamp()}  ${l}`)
 	// No screen here, so every grant event and everything done with a grant is logged.
-	setGrantReport({ alert: (title, text) => notifier.alert(title, text), log: (l) => logLine(l) })
+	setGrantReport({ alert: (title, text, click) => notifier.alert(title, text, click), log: (l) => logLine(l) })
 	const tick = () => {
 		adoptDiskSettings()
 		setSessions(collect())

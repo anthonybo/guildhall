@@ -347,10 +347,10 @@ export class Notifier {
 	 * One notification that is not about a session: a computer asking for control.
 	 *
 	 * Not gated on `leader()`: only the process holding the HTTP port receives a request, so
-	 * exactly one process ever calls this for it. The link opens the app's grants screen;
-	 * the app refuses links it does not know, so an older app simply opens ntfy.
+	 * exactly one process ever calls this for it. `click` is a `grantsLink`; the app refuses
+	 * links it does not know, so an older app simply opens ntfy.
 	 */
-	alert(title: string, text: string) {
+	alert(title: string, text: string, click: string) {
 		const n = this.o.settings()
 		if (!n) return
 		const where = target(n)
@@ -358,7 +358,7 @@ export class Notifier {
 		const auth = token(this.o.tokenFile)
 		if ('why' in auth) return this.say(`notify: not sending — ${auth.why}`)
 		if (this.inFlight >= IN_FLIGHT) return
-		this.post(where.url, auth.token, { topic: n.topic, title: cut(title, 80), message: cut(text, 240), priority: 4, tags: ['key'], click: 'guildhall://grants' })
+		this.post(where.url, auth.token, { topic: n.topic, title: cut(title, 80), message: cut(text, 240), priority: 4, tags: ['key'], click })
 	}
 
 	private send(events: Event[]) {
@@ -410,5 +410,67 @@ export class Notifier {
 				this.say(`notify: could not reach ${url} — ${err.name === 'TimeoutError' ? 'timed out' : code || 'the request failed'}`)
 			})
 			.finally(() => this.inFlight--)
+	}
+}
+
+/**
+ * The link a control-request notification opens: the app's Control requests screen for ONE
+ * computer, `guildhall://grants?computer=<host>:<port>`, host lowercased and the port always
+ * written out, so the app can match it against the computers it knows without guessing a
+ * default. ios/API.md §9.1 documents this exact form; the iPhone app parses it.
+ *
+ * SECURITY: the link is only a pointer to where to look. Approval still happens against
+ * THAT computer's own `/api/grants`, with THAT computer's control password, and the code the
+ * owner compares must be the one in that list — never anything carried in the link or the
+ * notification, which anyone who can post to the topic could have written.
+ */
+export function grantsLink(host: string, port: number) {
+	return `guildhall://grants?computer=${encodeURIComponent(host.toLowerCase())}:${port}`
+}
+
+/**
+ * The same link as the computer being asked would write it about ITSELF: its host name's
+ * first label, lowercased — which is its MagicDNS name unless it was renamed in the Tailscale
+ * admin console — and the port it serves on. A name that is not a plain DNS label (a host
+ * name with spaces or underscores, which Windows allows) cannot be a MagicDNS name, so rather
+ * than point the app at a computer that does not exist it falls back to the bare
+ * `guildhall://grants`, which opens the screen without choosing a computer.
+ */
+export function selfGrantsLink(hostname: string, port: number) {
+	const short = hostname.split('.')[0]!.toLowerCase()
+	return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(short) ? grantsLink(short, port) : 'guildhall://grants'
+}
+
+/**
+ * Post one notification and wait for the answer, for a command that runs once and exits
+ * (`guildhall --on <host> request`) rather than the room's long-lived Notifier. The same
+ * checks — `target()` for where, `token()` for the credential, no redirects — so a command
+ * line cannot send anywhere the room would refuse to.
+ *
+ * The reason it returns is printed on a terminal, so it never carries the topic or the URL
+ * (a URL can carry `?auth=`): only the host name, which is not a secret.
+ */
+export async function postOnce(n: NotifySettings, body: { title: string; message: string; priority: number; tags: string[]; click?: string }, o: { fetch?: typeof fetch; tokenFile?: string } = {}): Promise<{ ok: true } | { why: string }> {
+	const where = target(n)
+	// target() quotes an unparseable URL back; target() never quotes the topic.
+	if ('why' in where) return { why: n.url ? where.why.split(n.url).join('(the configured URL)') : where.why }
+	const auth = token(o.tokenFile)
+	if ('why' in auth) return auth
+	const host = new URL(where.url).hostname
+	try {
+		const r = await (o.fetch ?? fetch)(where.url, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', ...(auth.token ? { authorization: `Bearer ${auth.token}` } : {}) },
+			body: JSON.stringify({ topic: n.topic, ...body, title: cut(body.title, 80), message: cut(body.message, 240) }),
+			signal: AbortSignal.timeout(TIMEOUT),
+			// As in Notifier.post: a redirect would re-POST past every check above.
+			redirect: 'manual',
+		})
+		await r.body?.cancel()
+		if (r.status >= 300 && r.status < 400) return { why: `${host} answered with a redirect; point notify.url at the server itself` }
+		return r.ok ? { ok: true } : { why: `${host} answered ${r.status}; check the topic and ntfy-token` }
+	} catch (err) {
+		// Never the error's message: see Notifier.post.
+		return { why: `could not reach ${host}${(err as Error).name === 'TimeoutError' ? ' (timed out)' : ''}` }
 	}
 }

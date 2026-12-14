@@ -441,18 +441,35 @@ test("the room's notify log is private and appends", () => {
 	fs.unlinkSync(file)
 })
 
-test('a grant request is one notification, linked to the grants screen, whoever leads', async () => {
+test("a command's one-off post makes the room's checks, and its reasons never quote the URL", async () => {
+	const f = fake()
+	const body = { title: 't', message: 'm', priority: 4, tags: ['key'] }
+	assert.deepEqual(await real.postOnce({ url: URL_, topic: TOPIC }, body, { fetch: f.fetch, tokenFile: path.join(dir, 'no-token') }), { ok: true })
+	assert.equal(f.calls[0].body.topic, TOPIC)
+	assert.equal(f.calls[0].init.redirect, 'manual')
+	// A public host is refused before anything is sent, as the room refuses it.
+	const pub = fake()
+	const r = await real.postOnce({ url: 'https://ntfy.example.com/?auth=TEST-ONLY-secret', topic: TOPIC }, body, { fetch: pub.fetch })
+	assert.equal(pub.calls.length, 0)
+	assert.ok('why' in r && !r.why.includes('TEST-ONLY-secret'))
+	const bad = await real.postOnce({ url: 'not a url TEST-ONLY-secret', topic: TOPIC }, body, { fetch: pub.fetch })
+	assert.ok('why' in bad && !bad.why.includes('TEST-ONLY-secret'), 'an unparseable URL is not quoted back')
+	const refused = await real.postOnce({ url: URL_, topic: TOPIC }, body, { fetch: fake(async () => new Response('', { status: 403 })).fetch, tokenFile: path.join(dir, 'no-token') })
+	assert.ok('why' in refused && /answered 403/.test(refused.why) && !refused.why.includes(URL_))
+})
+
+test('a grant request is one notification, linked to that computer in the grants screen, whoever leads', async () => {
 	const f = fake()
 	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => false, log: () => {}, tokenFile: path.join(dir, 'no-token'), fetch: f.fetch })
-	n.alert('A computer asks to control this one', '100.64.0.2 — code 4821') // allow-personal: a synthetic CGNAT address
+	n.alert('A computer asks to control this one', '100.64.0.2 — code 4821', real.selfGrantsLink('Studio-PC', 4319)) // allow-personal: a synthetic CGNAT address
 	await flush()
 	assert.equal(f.calls.length, 1)
-	assert.equal(f.calls[0].body.click, 'guildhall://grants')
+	assert.equal(f.calls[0].body.click, 'guildhall://grants?computer=studio-pc:4319')
 	assert.equal(f.calls[0].body.topic, TOPIC)
 	assert.match(f.calls[0].body.message, /code 4821/)
 	// and nothing at all when notifications are off
 	const off = fake()
-	new Notifier({ settings: () => null, leader: () => true, log: () => {}, fetch: off.fetch }).alert('x', 'y')
+	new Notifier({ settings: () => null, leader: () => true, log: () => {}, fetch: off.fetch }).alert('x', 'y', 'guildhall://grants')
 	await flush()
 	assert.equal(off.calls.length, 0)
 })

@@ -17,6 +17,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { load as loadConfig } from '../config.ts'
+import { grantsLink, postOnce } from '../notify.ts'
 import { writePrivate } from '../privatefile.ts'
 
 const DEFAULT_PORT = 4319
@@ -33,7 +35,7 @@ export function target(arg: string) {
 	if (!m) return null
 	const port = m[2] ? Number(m[2]) : DEFAULT_PORT
 	const name = `${m[1]}:${port}`
-	return { name, base: `http://${name}`, file: path.join(configDir(), 'grants', `${m[1]}_${port}.json`) }
+	return { name, host: m[1]!.toLowerCase(), port, base: `http://${name}`, file: path.join(configDir(), 'grants', `${m[1]}_${port}.json`) }
 }
 
 const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5)
@@ -84,6 +86,35 @@ async function granted(t: Target, p: string, init: RequestInit = {}) {
 	return r
 }
 
+/**
+ * Tell the owner's phone, from THIS computer, that the target is waiting for an approval.
+ *
+ * The target notifies only if IT has notify settings, and the computer being asked is
+ * usually one that does not (a PC the phone has never been pointed at), so a request there
+ * buzzed nobody and sat unseen for its five minutes. The asking computer is the one the
+ * owner set up — the Mac whose ntfy server the phone already listens to — so it says so too.
+ *
+ * SECURITY: this is only a pointer. The code in it is what the target told US, and the app
+ * must not treat it as the code to compare: approval happens against the target's own list
+ * (`/api/grants`) with the target's control password, and the code shown for approval comes
+ * from that list. Anyone who can post to the topic could send this notification.
+ *
+ * Returns the one line to print. Never the topic or the URL: see postOnce.
+ */
+async function tellPhone(t: Target, ask: { code: string; minutes: number }, me: string): Promise<string> {
+	const n = loadConfig().notify
+	if (!n) return `Your phone was not notified (no notify settings on this computer) — approve it in ${t.name}'s browser or the Guildhall app.`
+	const sent = await postOnce(n, {
+		title: `${t.host} — a computer asks for control`,
+		message: `code ${ask.code} · ${me} asks for ${ask.minutes} min`,
+		// 4 = high, as for a session waiting on you: nothing happens until someone answers.
+		priority: 4,
+		tags: ['key'],
+		click: grantsLink(t.host, t.port),
+	})
+	return 'ok' in sent ? 'Sent a notification to your phone.' : `Your phone was not notified: ${sent.why} — approve it in ${t.name}'s browser or the Guildhall app.`
+}
+
 async function request(t: Target, minutes: string | undefined) {
 	const label = os.hostname().split('.')[0] ?? ''
 	const r = await call(t, '/api/grant/request', {
@@ -94,6 +125,7 @@ async function request(t: Target, minutes: string | undefined) {
 	if (r.status !== 200) throw new Error(`${t.name} refused the request: ${errorOf(r.text)}`)
 	const ask = JSON.parse(r.text) as { id: string; code: string; minutes: number }
 	console.log(`Asked ${t.name} for control for ${ask.minutes} min. Check it shows code ${ask.code} and approve it there.`)
+	console.log(await tellPhone(t, ask, label))
 	const until = Date.now() + WAIT_MS + POLL_MS
 	while (Date.now() < until) {
 		await new Promise((res) => setTimeout(res, POLL_MS))

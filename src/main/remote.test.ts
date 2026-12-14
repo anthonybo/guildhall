@@ -7,6 +7,7 @@ import test, { after } from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import http from 'node:http'
 
 process.env.GUILDHALL_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'guildhall-remote-'))
 
@@ -14,6 +15,7 @@ import { createServer } from '../serve.ts'
 import { issue } from '../auth.ts'
 import { setControlPass } from '../controlauth.ts'
 import { gridText, remote, target } from './remote.ts'
+import { grantsLink, selfGrantsLink } from '../notify.ts'
 
 const PASS = 'TEST-ONLY-remote-not-a-real-passphrase' // allow-secret: a test fixture, and it says so
 setControlPass(PASS)
@@ -107,4 +109,78 @@ test('an unreachable host is said plainly', async () => {
 	assert.equal(r.code, 1)
 	assert.match(r.text, /cannot reach http:\/\/127\.0\.0\.1:1/)
 	assert.equal((await printed(() => remote(['127.0.0.1:1']))).code, 2)
+})
+
+/**
+ * The asking computer tells the owner's phone. Against a real guildhall (the target) and a
+ * stand-in ntfy server on loopback, so what is checked is the body that actually arrived.
+ */
+test('the asking computer notifies the phone through its own ntfy settings, and never prints the topic', async () => {
+	// `::` so `localhost` reaches it whichever family it resolves to.
+	const srv = createServer({ port: 0, host: '127.0.0.1', demo: true, control: () => true })
+	await new Promise<void>((r) => srv.listen(0, '::', () => r()))
+	const bodies: Record<string, unknown>[] = []
+	const ntfy = http.createServer((req, res) => {
+		let raw = ''
+		req.on('data', (c) => (raw += c))
+		req.on('end', () => {
+			// POSTs only: a port scanner on the test machine (a local dashboard's probe) was seen
+			// sending GET / to this listener mid-test.
+			if (req.method === 'POST') bodies.push(JSON.parse(raw))
+			res.end('{}')
+		})
+	})
+	await new Promise<void>((r) => ntfy.listen(0, '127.0.0.1', () => r()))
+	const cfgFile = path.join(process.env.GUILDHALL_CONFIG_DIR!, 'config.json')
+	after(() => {
+		srv.close()
+		ntfy.close()
+		fs.rmSync(cfgFile, { force: true })
+	})
+	const port = (srv.address() as { port: number }).port
+	const TOPIC = 'TEST-ONLY-topic-never-printed'
+
+	/** Ask, and deny it as soon as it shows up so the command ends: the notification goes out
+	 *  before the command starts waiting, so the answer does not matter here. */
+	const ask = async (host: string) => {
+		const deny = (async () => {
+			for (let i = 0; i < 50; i++) {
+				const list = (await (await fetch(`http://127.0.0.1:${port}/api/grants`, { headers: owner })).json()) as { pending: { id: string }[] }
+				if (list.pending[0]) return fetch(`http://127.0.0.1:${port}/api/grant/deny`, { method: 'POST', headers: owner, body: JSON.stringify({ id: list.pending[0].id }) })
+				await new Promise((r) => setTimeout(r, 100))
+			}
+		})()
+		const out = await printed(() => remote([host, 'request', '15']))
+		await deny
+		return out
+	}
+
+	// No notify settings: nothing is sent, and it says where to approve instead.
+	fs.rmSync(cfgFile, { force: true })
+	const plain = await ask(`127.0.0.1:${port}`)
+	assert.equal(bodies.length, 0)
+	assert.match(plain.text, /Your phone was not notified \(no notify settings on this computer\) — approve it in 127\.0\.0\.1:\d+'s browser or the Guildhall app\./)
+
+	fs.writeFileSync(cfgFile, JSON.stringify({ notify: { url: `http://127.0.0.1:${(ntfy.address() as { port: number }).port}`, topic: TOPIC } }))
+	const sent = await ask(`LocalHost:${port}`)
+	assert.equal(bodies.length, 1, sent.text)
+	const b = bodies[0]!
+	const code = /code (\d{4})/.exec(sent.text)![1]
+	const me = os.hostname().split('.')[0]
+	assert.equal(b.topic, TOPIC)
+	assert.equal(b.title, 'localhost — a computer asks for control')
+	assert.equal(b.message, `code ${code} · ${me} asks for 15 min`)
+	assert.equal(b.priority, 4)
+	assert.deepEqual(b.tags, ['key'])
+	// The app depends on exactly this form (ios/API.md §9.1): host lowercased, port written out.
+	assert.equal(b.click, `guildhall://grants?computer=localhost:${port}`)
+	assert.match(sent.text, /Sent a notification to your phone\./)
+	assert.ok(!sent.text.includes(TOPIC) && !plain.text.includes(TOPIC), 'the topic is never printed')
+})
+
+test('the default port is written into the link, and a computer names itself by its host name', () => {
+	assert.equal(grantsLink(target('PC')!.host, target('PC')!.port), 'guildhall://grants?computer=pc:4319')
+	assert.equal(selfGrantsLink('Studio-Mac.local', 4400), 'guildhall://grants?computer=studio-mac:4400')
+	// Not a DNS label, so it cannot be a MagicDNS name: name no computer rather than a wrong one.
+	assert.equal(selfGrantsLink('my pc', 4319), 'guildhall://grants')
 })

@@ -3,7 +3,9 @@
  * the setting, moving its port, and taking up settings another surface changed on disk.
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import { clipboard } from '../kitty.ts'
+import { selfGrantsLink } from '../notify.ts'
 import * as awake from '../awake.ts'
 import * as cfgStore from '../config.ts'
 import { createServer } from '../serve.ts'
@@ -51,8 +53,15 @@ export const remoteLog: { at: number; proj: string; text: string; ok: boolean; b
  * draws no screen: without this a request, an approval and every send made with a grant
  * happened where nobody could see them.
  */
-let report: { alert?: (title: string, message: string) => void; log?: (line: string) => void } = {}
+let report: { alert?: (title: string, message: string, click: string) => void; log?: (line: string) => void } = {}
 export const setGrantReport = (r: typeof report) => (report = r)
+
+/**
+ * The notification's link names THIS computer, so a phone that knows several opens the
+ * right one's requests — the same form the asking computer's own notification uses (see
+ * grantsLink). Read at call time: the port can be changed while running.
+ */
+const selfLink = () => selfGrantsLink(os.hostname(), cfg.port)
 
 const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5)
 
@@ -147,7 +156,7 @@ export function syncServe() {
 				logGrant(e)
 				// The code, and nothing secret: it is shown on this screen anyway, and it is
 				// only good for matching against what the asking computer prints.
-				if (e.kind === 'asked') report.alert?.('A computer asks to control this one', `code ${e.code} — ${e.from}${says(e)}`)
+				if (e.kind === 'asked') report.alert?.('A computer asks to control this one', `code ${e.code} — ${e.from}${says(e)}`, selfLink())
 				draw()
 			},
 		})
