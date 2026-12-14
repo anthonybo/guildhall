@@ -196,9 +196,13 @@ Open its terminal and answer with `down` / `enter`.
   "at": 1795724065252,
   "version": "0.15.0 · c6ab0e1",
   "update": null,
-  "client": "177224:1795722307444;46036:1793116438404;12113:1793116283810;"
+  "client": "177224:1795722307444;46036:1793116438404;12113:1793116283810;",
+  "grantsWaiting": 0
 }
 ```
+
+`grantsWaiting` (optional): how many computers are waiting for a control approval — see
+§9.3. Absent when control is off and from a `--demo` server.
 
 ## 2. `GET /api/stream` — view, Server-Sent Events
 
@@ -489,10 +493,32 @@ IP, its host name or MagicDNS name). The poll in 9.2 makes the same Origin and H
 This stops a page in the owner's browser, or a DNS-rebinding page, from asking as
 `127.0.0.1`.
 
-Announced on this machine's screen (logged, when the headless service holds the port), and,
-if notifications are set up, one ntfy notification: title `A computer asks to control this
-one`, message `code 4821 — <from> · says it is "<label>"`, priority 4, tag `key`, **`click: guildhall://grants`**. The app opens its
-Control requests screen on that link (no id in the link: it fetches 9.3).
+Announced on this machine's screen (logged, when the headless service holds the port), and
+by up to **two** ntfy notifications, each sent only where notifications are set up:
+
+- **From the computer being asked** (its own `notify` settings): title `A computer asks to
+  control this one`, message `code 4821 — <from> · says it is "<label>"`, priority 4, tag
+  `key`, `click: guildhall://grants?computer=<its host name>:<its port>` — the host name's
+  first label, lowercased (its MagicDNS name unless renamed in the Tailscale admin console).
+  A host name that is not a valid DNS label falls back to the bare `guildhall://grants`.
+- **From the asking computer** (`guildhall --on <host> request`, its own `notify` settings —
+  usually the Mac the phone already listens to, which is the point: the computer being asked
+  often has none): title `<host> — a computer asks for control`, message
+  `code 4821 · <asking computer's host name> asks for 60 min`, priority 4, tag `key`,
+  `click: guildhall://grants?computer=<host>:<port>`, where `<host>:<port>` is the target as
+  the command line resolved it. With no notify settings it prints that the phone was not
+  notified and that approval is in the target's browser or the app.
+
+**The link form, exactly:** `guildhall://grants?computer=<host>:<port>` — host lowercased,
+the port always written out (`4319` included), percent-encoded as needed (host names are
+`[a-z0-9.-]`, so in practice nothing is). The app opens its Control requests screen for the
+computer that matches `<host>:<port>`; bare `guildhall://grants` (or a computer it does not
+know) opens the screen without choosing one. No id in the link: it fetches 9.3.
+
+**The link is only a pointer.** Anyone who can post to the ntfy topic can send one. The app
+must never treat the code in a notification as the code to compare: approval runs against
+that computer's own `GET /api/grants` with that computer's control password, and the code
+shown for approval comes from that list.
 
 ### 9.2 `GET /api/grant/request?id=<id>` — no credential (the asking computer)
 
@@ -511,7 +537,14 @@ returned **once**, then the request is gone (`404`). Requests wait 5 minutes.
 ```
 
 Never a token or a hash. `from` is the IP as this machine saw it (IPv4-mapped prefix
-removed). An `active` entry may be one approved but not yet collected by the requester.
+removed).
+
+**`grantsWaiting` in `/api/sessions` and `/api/stream`.** A client with only the view sid
+cannot read this route, so the session payload carries `"grantsWaiting": <n>` — how many
+requests are pending, and nothing else (no id, code, label or address). Present only while
+control is on, and never from a `--demo` server; absent means "not known", not zero. The
+browser uses it to show "N computers asking for control — enter the control password to
+review" before it holds the password; the app can do the same, then fetch this route. An `active` entry may be one approved but not yet collected by the requester.
 Poll it modestly (the browser: every 5 s while visible) and **stop on the first
 401/403/429** as in §0.3. Show the `code` large: the owner approves only if it matches what
 the asking computer printed.
