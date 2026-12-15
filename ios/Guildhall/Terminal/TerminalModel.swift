@@ -375,6 +375,12 @@ final class TerminalModel {
 		do {
 			let said = try await deadline(Self.sendDeadline) { try await backend.send(sessionID: id, text: text, idempotencyKey: key) }
 			sending = false
+			// The box was cleared above, but a sent message was seen still sitting in it
+			// afterwards with no failure note (2026-12-15). A multi-line TextField cleared
+			// while the keyboard holds a pending suggestion can be handed its old text
+			// back. Delivered means it does not belong there: drop it only if it is
+			// exactly what went, so anything typed since is kept.
+			if draft == text { draft = "" }
 			messageKey = nil
 			keyText = nil
 			note = said

@@ -114,6 +114,28 @@ struct TerminalLifecycleTests {
 		#expect(await backend.landed == ["key:escape", "send"])
 	}
 
+	/// A delivered message put back into the box while it was in the air (the keyboard
+	/// re-committing a pending suggestion) is cleared once the send is confirmed; text
+	/// typed since is not touched.
+	@Test func aDeliveredMessageHandedBackToTheBoxIsCleared() async throws {
+		let backend = FakeTerminalBackend()
+		await backend.setSendDelay(.milliseconds(300))
+		let m = Self.model(backend)
+		m.draft = "the iOS app"
+		let sending = Task { await m.send() }
+		try await Self.until("sending") { await backend.sends.count == 1 }
+		m.draft = "the iOS app"
+		await sending.value
+		#expect(m.draft.isEmpty)
+
+		m.draft = "second"
+		let again = Task { await m.send() }
+		try await Self.until("sending") { await backend.sends.count == 2 }
+		m.draft = "typed meanwhile"
+		await again.value
+		#expect(m.draft == "typed meanwhile")
+	}
+
 	/// Send Now's trailing ⌃⏎ goes through the queue, so a key tapped while the
 	/// message was in the air is not overtaken by it.
 	@Test func theTrailingInterruptWaitsForKeysQueuedDuringTheSend() async throws {
