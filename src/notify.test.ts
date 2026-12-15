@@ -267,6 +267,15 @@ test('two guildhalls running at once: only the one answering the bar socket post
 	await stopAnswering()
 })
 
+test('the session link names the computer it is on, so the phone opens it there', async () => {
+	const net = fake()
+	const n = new Notifier({ settings: () => ({ url: URL_, topic: TOPIC }), leader: () => true, log: () => {}, fetch: net.fetch, computer: () => real.selfComputer('Studio-PC', 4319) })
+	settleAll(n, ['a'], 'done')
+	await flush()
+	assert.equal(net.calls[0]?.body.click, 'guildhall://session/a?computer=studio-pc:4319')
+	assert.equal(real.selfComputer('my pc', 4319), '')
+})
+
 test('four sessions needing you at once is one summary post, not three posts and a drop', async () => {
 	const logs: string[] = []
 	const net = fake()

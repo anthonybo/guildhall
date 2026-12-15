@@ -25,9 +25,19 @@ struct GuildhallApp: App {
 				.environment(connections)
 				.environment(sessions)
 				.environment(grants)
-				.onOpenURL { router.open($0) }
-				.task { if let link = UITesting.link { router.open(link) } }
+				.onOpenURL { open($0) }
+				.task { if let link = UITesting.link { open(link) } }
 		}
+	}
+
+	/// A session link from another computer's notification switches to that computer
+	/// first, when it is one saved here; the session screen reads the current one. A link
+	/// naming a computer not saved opens on the current one, as links did before.
+	private func open(_ url: URL) {
+		if let named = DeepLink.sessionComputer(url), let computer = named.match(in: settings.computers) {
+			settings.select(computer.id)
+		}
+		router.open(url)
 	}
 }
 

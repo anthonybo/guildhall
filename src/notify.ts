@@ -76,10 +76,13 @@ export type Event = { session: Session; kind: 'needs' | 'done' }
 /** The JSON body ntfy accepts at its root URL — see https://docs.ntfy.sh/publish/#publish-as-json.
  *  JSON rather than headers because a project name or a sentence can be non-ASCII, and
  *  header values cannot carry that without RFC 2047 encoding. */
-export function message(e: Event, topic: string) {
+export function message(e: Event, topic: string, computer = '') {
 	const s = e.session
 	const title = s.distinct ? `${s.proj} (${s.distinct})` : s.proj
-	const click = `guildhall://session/${encodeURIComponent(s.id)}`
+	// Which computer the session is on (selfComputer), so a phone that has several saved
+	// opens it on THIS one. Without it the app used whichever computer was current, and a
+	// tap on the PC's notification asked the Mac for a session it has never heard of.
+	const click = `guildhall://session/${encodeURIComponent(s.id)}${computer ? `?computer=${computer}` : ''}`
 	if (e.kind === 'needs') {
 		const failed = s.state === 'error'
 		return {
@@ -274,6 +277,8 @@ export type Options = {
 	leader: () => boolean
 	/** Called once per distinct problem, not per tick. */
 	log: (line: string) => void
+	/** This computer as a link names it (selfComputer), read per post: the port can change. */
+	computer?: () => string
 	tokenFile?: string
 	/** Tests only: a stand-in for the network. */
 	fetch?: typeof fetch
@@ -378,7 +383,7 @@ export class Notifier {
 			this.warned.add(host)
 			this.o.log(`notify: ${host} is private only on the network this Mac is on now; on other Wi-Fi it is a stranger's machine. A tailnet name (.ts.net) is safer`)
 		}
-		const bodies = events.length <= room ? events.map((e) => message(e, n.topic)) : [summary(events, n.topic)]
+		const bodies = events.length <= room ? events.map((e) => message(e, n.topic, this.o.computer?.())) : [summary(events, n.topic)]
 		for (const body of bodies) this.post(where.url, auth.token, body)
 	}
 
@@ -437,8 +442,15 @@ export function grantsLink(host: string, port: number) {
  * `guildhall://grants`, which opens the screen without choosing a computer.
  */
 export function selfGrantsLink(hostname: string, port: number) {
+	const me = selfComputer(hostname, port)
+	return me ? `guildhall://grants?computer=${me}` : 'guildhall://grants'
+}
+
+/** `<host>:<port>` as a link names this computer (see selfGrantsLink), or '' when its host
+ *  name cannot be a MagicDNS name. */
+export function selfComputer(hostname: string, port: number) {
 	const short = hostname.split('.')[0]!.toLowerCase()
-	return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(short) ? grantsLink(short, port) : 'guildhall://grants'
+	return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(short) ? `${short}:${port}` : ''
 }
 
 /**

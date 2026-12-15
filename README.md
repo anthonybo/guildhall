@@ -512,7 +512,10 @@ guildhall can tell your phone when a session **finishes a turn** or **starts
 needing you** (a permission prompt, a question, a session stuck before it can
 start). It posts to an [ntfy](https://docs.ntfy.sh/) server that you run on the
 Mac, the ntfy iOS app subscribes to it over the tailnet, and tapping a
-notification opens the guildhall app on that session (`guildhall://session/<id>`).
+notification opens the guildhall app on that session
+(`guildhall://session/<id>?computer=<host>:<port>`). The app switches to the
+computer the session is on when it is one you saved there, so a notification from
+another computer opens on that computer.
 
 It is off until you configure it, and the text — a project name and what the
 session just said — **never goes to a public server**. guildhall refuses any

@@ -13,7 +13,8 @@ import { BENCH, DEMO, GUARD, HEADLESS, IMAGES, ONCE, cfg, collect } from './run.
 import * as cfgStore from '../config.ts'
 import { snapshot } from '../serve.ts'
 import { answerLocally, answeringLocally } from '../serve/local.ts'
-import { Notifier, fileLog } from '../notify.ts'
+import os from 'node:os'
+import { Notifier, fileLog, selfComputer } from '../notify.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
 import { imageIds, sent } from './images.ts'
 import { adoptDiskSettings, adoptNotify, serveError, serveHandover, server, setGrantReport, syncServe } from './serving.ts'
@@ -34,7 +35,7 @@ let timers: NodeJS.Timeout[] = []
  * can be the one elected to post and must not keep posting after notify is turned off.
  */
 let logLine: (line: string) => void = fileLog()
-const notifier = new Notifier({ settings: () => cfg.notify, leader: answeringLocally, log: (l) => logLine(l) })
+const notifier = new Notifier({ settings: () => cfg.notify, leader: answeringLocally, log: (l) => logLine(l), computer: () => selfComputer(os.hostname(), cfg.port) })
 setGrantReport({ alert: (title, text, click) => notifier.alert(title, text, click) })
 
 function start() {

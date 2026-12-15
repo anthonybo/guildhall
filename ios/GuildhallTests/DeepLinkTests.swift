@@ -57,7 +57,9 @@ struct DeepLinkTests {
 	@Test(arguments: [
 		"guildhall://grants/4821",
 		"guildhall://grants?id=abc",
-		"guildhall://session/starting-12?computer=pc",
+		"guildhall://session/starting-12?computer=pc&x=1",
+		"guildhall://session/starting-12?computer=pc%3A1",
+		"guildhall://session/starting-12?computer=http://pc",
 		"guildhall://grants#x",
 		"guildhall://grants:80",
 		"guildhall://user@grants",
@@ -67,6 +69,15 @@ struct DeepLinkTests {
 	])
 	func malformedGrantsLinksAreRefused(_ text: String) {
 		#expect(route(text) == nil)
+	}
+
+	/// A session notification from another computer names it, so the app opens it there.
+	@Test func sessionLinkNamesItsComputer() {
+		let url = URL(string: "guildhall://session/starting-12?computer=Desktop-A1B2C3D:4319")!
+		#expect(DeepLink.parse(url) == .session(SessionID("starting-12")!))
+		#expect(DeepLink.sessionComputer(url) == HostPort(host: "desktop-a1b2c3d", port: 4319))
+		#expect(DeepLink.sessionComputer(URL(string: "guildhall://session/starting-12")!) == nil)
+		#expect(DeepLink.sessionComputer(URL(string: "guildhall://grants?computer=pc:4319")!) == nil)
 	}
 
 	@Test(arguments: [

@@ -78,7 +78,10 @@ enum DeepLink {
 			guard parts.percentEncodedPath.isEmpty || parts.percentEncodedPath == "/" else { return nil }
 			guard let query = parts.percentEncodedQuery else { return .allGrants }
 			return grantsComputer(query).map { .grants($0) }
-		case "session": guard parts.query == nil else { return nil }
+		// `?computer=` is which saved computer the session is on (a notification from the
+		// PC); the route itself is the same. `sessionComputer` reads it.
+		case "session":
+			if let query = parts.percentEncodedQuery, grantsComputer(query) == nil { return nil }
 		default: return nil
 		}
 		let segments = parts.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: false)
@@ -101,6 +104,16 @@ enum DeepLink {
 		let key = "computer="
 		guard query.hasPrefix(key), !query.contains("&"), !query.contains("%") else { return nil }
 		return HostPort(link: String(query.dropFirst(key.count)))
+	}
+
+	/// The computer a session link names (`guildhall://session/<id>?computer=<host>:<port>`),
+	/// or nil for a link without one or that is not a valid session link. Only a pointer:
+	/// the app opens it on a computer already saved here, never adds one.
+	static func sessionComputer(_ url: URL) -> HostPort? {
+		guard case .session = parse(url),
+			let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQuery
+		else { return nil }
+		return grantsComputer(query)
 	}
 
 	static let grants = URL(string: "\(scheme)://grants")!
