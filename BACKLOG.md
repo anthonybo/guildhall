@@ -18,6 +18,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-16 | pending@3cbfc45 | Send a message from the phone ending in a word the keyboard is still suggesting for: once it arrives the box is empty. A message that truly fails still comes back with a note | B-25 |
 | V-15 | pending@5a2e1c3 | Tap any picture in a chat or History to open it full screen: pinch zooms in, drag pans, double-tap zooms in and back out | B-24 |
 | V-14 | pending@5125727 | Open a PC session's chat where you sent a screenshot from the phone: the picture appears under your message (once, not again under Claude's echo), not only '[Image #N]' | B-23 |
 | V-13 | pending@280d108 | Tap a 'finished' notification from a PC session while the app is on the Mac: it opens that PC session (the computer menu switches to the PC), not 'no such session'. A Mac session's notification still opens on the Mac | B-22 |
@@ -46,6 +47,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-25 | P1 | bug | verify | A message sent from the iPhone stays in the composer although it arrived (no failure note) |
 | B-24 | P2 | bug | verify | A picture opened full screen on the iPhone cannot be pinch-zoomed |
 | B-23 | P1 | bug | verify | iPhone chat for a Windows session shows a picture's name but not the picture, though History shows it |
 | B-22 | P1 | bug | verify | Tapping a "session finished" notification from another computer (the PC) opens it against the phone's current computer and errors "no such session" |
