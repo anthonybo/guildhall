@@ -60,6 +60,8 @@ enum TerminalLines {
 		let footer = footerStart(texts)
 		let shown = pictures(byRow)
 		var out: [TerminalLine] = []
+		var pasted = Set<String>()
+		let inputTop = inputBoxTop(texts)
 		var r = 0
 		while r < grid.rows {
 			if let pic = shown.first(where: { $0.top == r }) {
@@ -68,6 +70,15 @@ enum TerminalLines {
 				continue
 			}
 			out.append(line(r, byRow[r], text: texts[r], grid: grid, wrapped: wrapped, footer: footer))
+			// A picture sent with a message shows only as `[Image #N]`, on the message and
+			// again in its echo; it is drawn once, under the first. Rows from the input
+			// box down are a message not sent yet, whose picture is not in the record.
+			if r < inputTop {
+				for tag in pastedTags(texts[r]) where pasted.insert(tag).inserted {
+					// Its own id, below every row's: a row's id is its terminal row.
+					out.append(TerminalLine(id: -(r + 1) * 16 - pasted.count, kind: .picture(name: tag), runs: [], used: 0))
+				}
+			}
 			r += 1
 		}
 		return wrapped ? collapsingBlankRuns(out) : out
@@ -161,6 +172,20 @@ enum TerminalLines {
 
 	/// The first row of the status bar: everything below the last full-width rule
 	/// (`web/grid.ts:367-375`), or the end of the grid when there is none.
+	/// The rule over Claude Code's input box: the second-to-last full rule (the last is
+	/// under it). Everything when there is not that pair.
+	static func inputBoxTop(_ texts: [String]) -> Int {
+		let rules = texts.indices.filter { isFullRule(texts[$0]) }
+		return rules.count >= 2 ? rules[rules.count - 2] : texts.count
+	}
+
+	/// `[Image #N]` tags in a row, in order: how Claude Code shows a picture sent with a
+	/// message. The tag is also the reference `/api/image?pasted=N` is fetched by.
+	static func pastedTags(_ text: String) -> [String] {
+		guard text.contains("[Image #") else { return [] }
+		return text.matches(of: /\[Image #([1-9][0-9]{0,5})\]/).map { String($0.output.0) }
+	}
+
 	static func footerStart(_ texts: [String]) -> Int {
 		for r in texts.indices.reversed() where isFullRule(texts[r]) { return r + 1 }
 		return texts.count

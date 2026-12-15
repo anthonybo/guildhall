@@ -42,7 +42,11 @@ struct ControlBackend: TerminalBackend {
 	}
 
 	func picture(sessionID: String, name: String) async throws -> Data {
-		let query = [URLQueryItem(name: "id", value: try id(sessionID).rawValue), URLQueryItem(name: "name", value: name)]
+		// `[Image #N]` is a picture sent with a message (TerminalLines.pastedTags), found by
+		// its number; anything else is a file name printed above a picture Claude read.
+		let pasted = name.wholeMatch(of: /\[Image #([0-9]+)\]/).map { String($0.output.1) }
+		let which = pasted.map { URLQueryItem(name: "pasted", value: $0) } ?? URLQueryItem(name: "name", value: name)
+		let query = [URLQueryItem(name: "id", value: try id(sessionID).rawValue), which]
 		let reply = try await control.api.control("/api/image", query: query, timeout: TranscriptAPI.pageTimeout)
 		guard reply.status == 200 else { throw Self.terminalError(APIError.server(status: reply.status, message: reply.errorText)) }
 		return reply.data

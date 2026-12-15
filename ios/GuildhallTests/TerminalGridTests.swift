@@ -102,6 +102,26 @@ struct TerminalGridTests {
 		#expect(lines.count == 17)
 	}
 
+	/// herdr and Windows draw no kitty pictures: a picture sent with a message is only its
+	/// `[Image #N]` tag, on the message and on its echo. Drawn once, under the first, and
+	/// never for one still in the input box, which the record does not have yet.
+	@Test func aSentPictureIsDrawnOnceUnderItsTag() throws {
+		let rule = String(repeating: "─", count: 30)
+		let g = try TerminalGrid.decode(Self.screen([
+			[(0, "❯ [Image #10] [Image #11] which?", 0)],
+			[(0, "  ⎿  [Image #10]", 0)],
+			[(0, rule, 0)],
+			[(0, "❯ [Image #12] draft", 0)],
+			[(0, rule, 0)],
+		]))
+		let lines = TerminalLines.build(try #require(g), wrapped: true)
+		let pictures = lines.compactMap { if case .picture(let n) = $0.kind { n } else { nil } }
+		#expect(pictures == ["[Image #10]", "[Image #11]"])
+		#expect(lines.firstIndex { $0.kind == .picture(name: "[Image #10]") } == 1, "right under its message")
+		#expect(Set(lines.map(\.id)).count == lines.count, "ids stay unique")
+		#expect(TerminalLines.pastedTags("[Image #0] [Image #x] [Image #3]") == ["[Image #3]"])
+	}
+
 	@Test func imageNamesAreFoundInText() {
 		#expect(TerminalLines.imageNames("⎿  Read shots/a-b_c.PNG (12KB) and x.jpeg") == ["a-b_c.PNG", "x.jpeg"])
 		#expect(TerminalLines.imageNames("no pictures here.") == [])

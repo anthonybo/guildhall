@@ -15,7 +15,7 @@ import { hostOf, paneOf } from '../terminal/index.ts'
 // Through the agent list, so a session's history comes from whichever harness it is.
 import { historyAfter, historyPage, imageAt } from '../agents/index.ts'
 import { yourMessages } from '../data/mine.ts'
-import { shownImage } from '../data/shown.ts'
+import { pastedImage, shownImage } from '../data/shown.ts'
 import { commands } from '../data/commands.ts'
 import { closedSessions } from '../data/closed.ts'
 import { spawnable } from '../data/projects.ts'
@@ -152,6 +152,15 @@ export async function imageRoute(c: Call) {
 	if (!controlPasses(c)) return send(res, 401, MIME['.json'], '{"error":"wrong control password"}')
 	const id = url.searchParams.get('id') ?? ''
 	if (!sessions().some((s) => s.id === id)) return send(res, 404, MIME['.json'], '{"error":"no such session"}')
+	// `pasted=N`: a picture sent with a message, shown on screen only as `[Image #N]`. Served
+	// from the record by the History screen's reader (imageAt), never from a path.
+	const pasted = url.searchParams.get('pasted')
+	if (pasted !== null) {
+		const ref = /^[1-9][0-9]{0,5}$/.test(pasted) ? pastedImage(id, Number(pasted)) : null
+		const got = ref ? imageAt(id, ref) : null
+		if (!got) return send(res, 404, MIME['.json'], '{"error":"no image by that number in this session"}')
+		return send(res, 200, got.type, got.bytes)
+	}
 	const hit = shownImage(id, url.searchParams.get('name') ?? '')
 	if (!hit) return send(res, 404, MIME['.json'], '{"error":"no image by that name in this session"}')
 	let bytes: Buffer

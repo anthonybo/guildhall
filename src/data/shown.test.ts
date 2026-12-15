@@ -53,3 +53,25 @@ test('anything but a bare image name this session read is refused', () => {
 	}
 	assert.equal(shownImage('no-such-session', 'wolf.png'), null)
 })
+
+test('a picture sent with a message is found by its [Image #N], the K-th tag being the K-th picture', async () => {
+	const { pastedImage } = await import('./shown.ts')
+	const { imageAt } = await import('./history.ts')
+	const pic = (s: string) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from(s).toString('base64') } })
+	const user = (text: string, ...images: object[]) =>
+		JSON.stringify({ type: 'user', timestamp: '2026-12-14T00:00:00.000Z', message: { role: 'user', content: [{ type: 'text', text }, ...images] } })
+	const lines = [user('[Image #3] [Image #4] which is wider?', pic('TEST-ONLY-three'), pic('TEST-ONLY-four')), user('no picture here [Image #9] is only quoted'), user('[Image #5]', pic('TEST-ONLY-five'))]
+	fs.writeFileSync(path.join(DIR, `${ID}.jsonl`), lines.join('\n') + '\n')
+	const bytes = (n: number) => {
+		const ref = pastedImage(ID, n)
+		return ref ? imageAt(ID, ref)?.bytes.toString() : null
+	}
+	assert.equal(bytes(4), 'TEST-ONLY-four')
+	assert.equal(bytes(3), 'TEST-ONLY-three')
+	assert.equal(bytes(5), 'TEST-ONLY-five')
+	// Named in text with no picture beside it, never sent, or not a number at all.
+	assert.equal(bytes(9), null)
+	assert.equal(bytes(6), null)
+	assert.equal(pastedImage(ID, 0), null)
+	assert.equal(pastedImage(ID, 1.5), null)
+})

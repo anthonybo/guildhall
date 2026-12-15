@@ -79,3 +79,32 @@ export function shownImage(sessionId: string, name: string): { file: string; typ
 	}
 	return null
 }
+
+/**
+ * A picture sent with a message, by the number Claude Code shows in its place:
+ * `[Image #N]`. On a terminal without kitty graphics (herdr, Windows) that tag is all the
+ * screen ever shows, while the record keeps the picture itself beside the message's text.
+ *
+ * The newest message whose text carries `[Image #N]` holds it; its K-th tag is its K-th
+ * pasted picture, in the order history numbers them. Returns the history reference for
+ * `imageAt`, so it is served by the same guarded reader the History screen uses.
+ */
+export function pastedImage(sessionId: string, n: number): string | null {
+	if (!Number.isInteger(n) || n < 1 || n > 999_999) return null
+	const tag = `[Image #${n}]`
+	let before: number | undefined
+	for (let i = 0; i < MAX_PAGES; i++) {
+		const page = historyPage(sessionId, before)
+		if (!page) return null
+		for (let j = page.entries.length - 1; j >= 0; j--) {
+			const e = page.entries[j]!
+			if (e.role !== 'user' || e.kind !== 'text' || e.line === undefined || !e.text.includes(tag)) continue
+			const k = [...e.text.matchAll(/\[Image #\d+\]/g)].map((m) => m[0]).indexOf(tag)
+			const ref = `${e.line}:${k}`
+			if (page.entries.some((x) => x.kind === 'image' && x.image === ref && !x.for)) return ref
+		}
+		if (page.cursor === null) return null
+		before = page.cursor
+	}
+	return null
+}
