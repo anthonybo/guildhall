@@ -18,6 +18,9 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-15 | pending@5a2e1c3 | Tap any picture in a chat or History to open it full screen: pinch zooms in, drag pans, double-tap zooms in and back out | B-24 |
+| V-14 | pending@5125727 | Open a PC session's chat where you sent a screenshot from the phone: the picture appears under your message (once, not again under Claude's echo), not only '[Image #N]' | B-23 |
+| V-13 | pending@280d108 | Tap a 'finished' notification from a PC session while the app is on the Mac: it opens that PC session (the computer menu switches to the PC), not 'no such session'. A Mac session's notification still opens on the Mac | B-22 |
 | V-12 | pending@6812f01 | On the PC (feature/qwen): switch `qwen` on in the `?` panel, start Qwen Code in a herdr pane. On the phone or browser its row has the violet star, its screen and history open, a message sent arrives once and is answered, and when it asks to allow a tool the row says it needs you and Enter answers it. Claude rows look as before | B-15 |
 | V-11 | pending@1fb75b4 | In the app: the computer menu on the home screen lists your Mac; Add computer… the PC (http://desktop-b8dbmqb:4319 + its codes). Your Mac's settings were carried over untouched. Switching shows the PC's sessions | B-19 |
 | V-10 | pending@34930af | PC: git pull, npm install, restart guildhall. When I request control from the Mac, a phone notification with a code arrives; tapping it opens Control requests in the app (after the app is reinstalled), the code matches, Approve works, and Revoke cuts it off | B-20 |
@@ -43,6 +46,9 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-24 | P2 | bug | verify | A picture opened full screen on the iPhone cannot be pinch-zoomed |
+| B-23 | P1 | bug | verify | iPhone chat for a Windows session shows a picture's name but not the picture, though History shows it |
+| B-22 | P1 | bug | verify | Tapping a "session finished" notification from another computer (the PC) opens it against the phone's current computer and errors "no such session" |
 | B-21 | P3 | feature | needs design | Type into a Qwen Code session running in the Qwen4 app's Web Shell (`qwen serve`), which has no terminal: over the Web Shell's own HTTP API on its port, with every control guard |
 | B-20 | P1 | feature | partly | Time-limited control grants: another computer requests access, the owner approves it on the target (browser, screen, or the iPhone app from the notification) with a matching code and a duration, and gets a key bound to that machine that expires |
 | B-19 | P1 | feature | verify | Multi-computer support: the iPhone app (and the browser view) keep a list of computers, each with its own address and codes, and switch between them or show every computer's sessions together |
