@@ -1,0 +1,90 @@
+import SwiftUI
+import UIKit
+
+/// A picture that pinches, pans and double-taps to zoom, as Photos does.
+///
+/// UIKit's scroll view rather than SwiftUI gestures: a SwiftUI `ScrollView` has no zoom at
+/// all (the full-screen view could not be pinched, B-24), and a hand-built
+/// MagnifyGesture + offset has to reinvent the bounce, the focal point and the pan limits
+/// that `UIScrollView` gets right for free.
+struct ZoomableImage: UIViewRepresentable {
+	let image: UIImage
+	/// How far past "fits the screen" a pinch can go. The picture is held at most
+	/// 1600 px on a side (HistoryImages.maxSide), so past ~5x it is only bigger pixels.
+	static let maxZoom: CGFloat = 5
+
+	func makeUIView(context: Context) -> ZoomScrollView {
+		let view = ZoomScrollView(image: image)
+		view.maximumZoomScale = Self.maxZoom
+		return view
+	}
+
+	func updateUIView(_ view: ZoomScrollView, context: Context) {}
+}
+
+final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
+	private let imageView: UIImageView
+
+	init(image: UIImage) {
+		imageView = UIImageView(image: image)
+		super.init(frame: .zero)
+		imageView.contentMode = .scaleAspectFit
+		addSubview(imageView)
+		delegate = self
+		minimumZoomScale = 1
+		showsVerticalScrollIndicator = false
+		showsHorizontalScrollIndicator = false
+		contentInsetAdjustmentBehavior = .never
+		backgroundColor = .black
+		let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+		doubleTap.numberOfTapsRequired = 2
+		addGestureRecognizer(doubleTap)
+		isAccessibilityElement = true
+		accessibilityTraits = .image
+		accessibilityHint = "Pinch or double-tap to zoom."
+	}
+
+	@available(*, unavailable)
+	required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+	private var laidOutFor: CGSize = .zero
+
+	/// At zoom 1 the image view is the picture fitted to the screen; zoom scales that.
+	/// Re-fitted only when the size changes (rotation), not on every scroll.
+	override func layoutSubviews() {
+		super.layoutSubviews()
+		guard bounds.size != laidOutFor, bounds.width > 0, let size = imageView.image?.size, size.width > 0 else {
+			center()
+			return
+		}
+		laidOutFor = bounds.size
+		zoomScale = 1
+		let fit = min(bounds.width / size.width, bounds.height / size.height)
+		imageView.frame = CGRect(x: 0, y: 0, width: size.width * fit, height: size.height * fit)
+		contentSize = imageView.frame.size
+		center()
+	}
+
+	/// Keeps a picture smaller than the screen in the middle rather than the top left.
+	private func center() {
+		let dx = max(0, (bounds.width - contentSize.width) / 2)
+		let dy = max(0, (bounds.height - contentSize.height) / 2)
+		contentInset = UIEdgeInsets(top: dy, left: dx, bottom: dy, right: dx)
+	}
+
+	func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+	func scrollViewDidZoom(_ scrollView: UIScrollView) { center() }
+
+	/// Double-tap zooms to 2.5x on the spot tapped, or back out when already in.
+	@objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
+		if zoomScale > minimumZoomScale {
+			setZoomScale(minimumZoomScale, animated: true)
+			return
+		}
+		let point = tap.location(in: imageView)
+		let scale: CGFloat = 2.5
+		let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+		zoom(to: CGRect(origin: CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2), size: size), animated: true)
+	}
+}

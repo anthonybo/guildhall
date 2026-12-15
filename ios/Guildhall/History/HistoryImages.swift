@@ -158,13 +158,9 @@ private struct ZoomedImage: View {
 
 	var body: some View {
 		NavigationStack {
-			ScrollView([.horizontal, .vertical]) {
-				Image(uiImage: image)
-					.resizable()
-					.scaledToFit()
-					.containerRelativeFrame([.horizontal, .vertical])
-			}
-			.background(.black)
+			ZoomableImage(image: image)
+				.ignoresSafeArea(edges: .bottom)
+				.background(.black)
 			.toolbar {
 				ToolbarItem(placement: .topBarTrailing) {
 					Button("Done") { dismiss() }
