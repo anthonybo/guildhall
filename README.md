@@ -693,6 +693,16 @@ fake Windows' tools, and CI runs the checks on Windows. Please report what break
    (`guildhall --share` prints the exact line for your port and choice).
 8. To serve at login: `node dist/main.mjs --set-serve on`. It adds a hidden launcher to
    your Startup folder (no admin needed) and logs to `%LOCALAPPDATA%\guildhall\logs`.
+9. For pictures in the phone's and browser's chat, install the
+   [image-preview](#typing-into-a-session-from-somewhere-else) plugin as on the Mac,
+   **and** tell Claude Code that herdr draws pictures. herdr passes them through, but
+   Claude Code's own check misses it and shows only the file name. In
+   `%USERPROFILE%\.claude\settings.json`:
+   `{ "env": { "CLAUDE_CODE_FORCE_TERMINAL_IMAGES": "1" } }`
+   Then start new sessions. Without this, a picture Claude reads is only in History.
+   Only set it if you run Claude Code only inside herdr on that machine; a terminal
+   without the kitty graphics protocol prints garbage instead of the file name. (The
+   plugin documents herdr support; this step has not yet been confirmed on Windows.)
 
 Mac-only pieces stay Mac-only: the menu bar app, the iPhone app's build (the phone
 itself talks to a Windows server like any other), and `npm run release`.
@@ -842,7 +852,11 @@ that cmux's Ghostty speaks:
 /plugin install image-preview@hedingerm
 ```
 
-Then start a new session. cmux hands guildhall only the cells a picture covers, never
+Then start a new session. In herdr (and so on Windows) also set
+`CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` in Claude Code's settings `env`: herdr passes
+pictures through, but Claude Code's check does not see it and prints only the file
+name, so the chat has nothing to draw (step 9 of
+[Running on Windows](#running-on-windows)). cmux hands guildhall only the cells a picture covers, never
 its pixels, so the browser finds the file from the name printed above the picture and
 the path the session's Read was given, and draws that. It serves only an image that
 session itself read. Pasted-image thumbnails and the plugin's `/img` viewer have no file
