@@ -10,6 +10,7 @@
  * and `reveal` (herdr sizes a pane itself and draws it whether or not it is on screen).
  */
 import { ansiGrid } from '../ansigrid.ts'
+import { threadIdByName } from '../../agents/codex/names.ts'
 import { type Host, type KeyName, type PaneRef, type Result, type Snapshot, emptySnapshot } from '../host.ts'
 import { type Out, type Runner, cliRunner, findHerdr, result } from './cli.ts'
 import { type HProcs, type HSession, type HWorkspace, type Memory, type Size, buildSnapshot, claudeHint, idleShell, newMemory } from './model.ts'
@@ -144,7 +145,8 @@ export function herdrHost(opts: HerdrOptions = {}): Host {
 				}),
 			)
 			for (const id of cache.keys()) if (!seen.has(id)) cache.delete(id)
-			const built = buildSnapshot(s, procs, mem)
+			// Codex panes are seated by their title's thread name (model.ts codexTitleName).
+			const built = buildSnapshot(s, procs, mem, (name) => threadIdByName(name))
 			current = built.snapshot
 			sizes = built.sizes
 			paneWorkspace = new Map((s.panes ?? []).map((p) => [p.pane_id, p.workspace_id]))

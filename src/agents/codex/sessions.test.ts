@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { codexSessions, resetCodexCache, resetCodexGhosts, sweepGhosts } from './sessions.ts'
+import { resetThreadNames, threadIdByName } from './names.ts'
 
 /**
  * Fixtures are written here, never copied from `~/.codex`.
@@ -379,4 +380,38 @@ test('a sweep that cannot run condemns nothing', () => {
 	rollout(ID.c, [meta(ID.c, '/x/gamma'), tokens(1000, 200_000)], { live: true, ageMs: 60_000 })
 	sweepGhosts('/nonexistent-directory-for-this-test')
 	assert.equal(read().length, 1, 'a failed sweep hid a live session')
+})
+
+// ---------------------------------------------------------------- Windows / herdr (B-26)
+
+test('a home-folder thread is named by Codex\'s own title for it', () => {
+	reset()
+	resetThreadNames()
+	const index = path.join(root, 'session_index.jsonl')
+	fs.writeFileSync(index, [{ id: ID.a, thread_name: 'Old name' }, { id: ID.a.toUpperCase(), thread_name: 'Enable background gameplay' }].map((j) => JSON.stringify(j)).join('\n') + '\n')
+	process.env.GUILDHALL_CODEX_INDEX = index
+	try {
+		rollout(ID.a, [meta(ID.a, os.homedir()), started, done], { live: true })
+		const s = read()[0]!
+		assert.equal(s.proj, 'Enable background gameplay', 'the later line wins, ids matched whatever their case')
+		assert.equal(s.title, 'Enable background gameplay')
+		assert.equal(threadIdByName('Enable background gameplay'), ID.a)
+		assert.equal(threadIdByName('Old name'), undefined)
+	} finally {
+		delete process.env.GUILDHALL_CODEX_INDEX
+		resetThreadNames()
+	}
+})
+
+test('a rollout that grows is recent even when its mtime does not move (Windows, an open file)', () => {
+	reset()
+	const hour = 60 * 60 * 1000
+	const file = rollout(ID.a, [meta(ID.a, '/x/projects/orchard'), started, tool('shell')], { live: true, ageMs: hour })
+	assert.ok(read()[0]!.stale > hour - 60_000, 'first sight goes by the mtime')
+	const old = fs.statSync(file).mtime
+	fs.appendFileSync(file, JSON.stringify(said('still going')) + '\n')
+	fs.utimesSync(file, old, old)
+	const s = read()[0]!
+	assert.ok(s.stale < 5_000, `a file that just grew read as ${s.stale} ms quiet`)
+	assert.equal(s.state, 'working')
 })

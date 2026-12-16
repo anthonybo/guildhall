@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { findHerdr, failure, result } from './cli.ts'
 import { ABSENT_MS, PROCS_MAX_AGE_MS, REFRESH_MS, herdrHost } from './index.ts'
-import { type HProcs, type HSession, buildSnapshot, claudeHint, idleShell, newMemory } from './model.ts'
+import { type HProcs, type HSession, buildSnapshot, claudeHint, codexTitleName, idleShell, newMemory } from './model.ts'
 
 const CLAUDE_PID = 48860
 const session = (over: Partial<HSession> = {}): HSession => ({
@@ -514,4 +514,17 @@ test('a Claude conversation that last ran in a pane keeps its remembered seat wh
 	assert.equal(snap.seats.get(qid)?.surface, 'w1:p1')
 	assert.equal(snap.seats.get(cid)?.surface, 'w1:p1', 'remembered, as before Qwen was read')
 	assert.equal(snap.seats.get(cid)?.live, undefined)
+})
+
+test('a Codex pane is seated by the thread its title names, and only when one thread has that name', () => {
+	const codexPane = { pane_id: 'w2:p3', workspace_id: 'w2', tab_id: 'w2:t2', revision: 2, cwd: '/q', agent: 'codex', agent_status: 'idle', terminal_title_stripped: 'Enable background gameplay | TEST-ONLY-user' }
+	const s = session({ panes: [session().panes![0]!, session().panes![1]!, codexPane] })
+	const byName = (n: string) => (n === 'Enable background gameplay' ? 'TEST-ONLY-thread' : undefined)
+	const seat = buildSnapshot(s, new Map(), newMemory(), byName).snapshot.seats.get('TEST-ONLY-thread')
+	assert.equal(seat?.surface, 'w2:p3')
+	assert.equal(seat?.live, true)
+	// No such thread, or no lookup at all: nothing is seated.
+	assert.equal(buildSnapshot(s, new Map(), newMemory(), () => undefined).snapshot.seats.size, 0)
+	assert.equal(buildSnapshot(s, new Map(), newMemory()).snapshot.seats.size, 0)
+	assert.equal(codexTitleName({ ...codexPane, agent: 'claude' } as never), undefined, 'only a pane herdr marks as Codex')
 })

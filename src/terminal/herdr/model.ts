@@ -97,7 +97,25 @@ function sizeOf(pane: HPane, layouts: HLayout[]): Size {
 	}
 }
 
-export function buildSnapshot(s: HSession, procs: Map<string, HProcs | undefined>, mem: Memory): { snapshot: Snapshot; sizes: Map<string, Size> } {
+/**
+ * The Codex thread a pane's title names. herdr marks a Codex pane `agent: "codex"` but,
+ * unlike Claude and Qwen, gives no `agent_session`, so the thread is found by its name:
+ * Codex titles the terminal "<thread name> | <folder>" (measured on the PC, 2026-12-15:
+ * "Enable background gameplay | ab089"). Only the part before the last " | " is the name.
+ */
+export function codexTitleName(pane: HPane): string | undefined {
+	if (pane.agent !== 'codex' || pane.agent_session) return undefined
+	const t = (pane.terminal_title_stripped ?? '').trim()
+	const bar = t.lastIndexOf(' | ')
+	return (bar > 0 ? t.slice(0, bar) : t).trim() || undefined
+}
+
+export function buildSnapshot(
+	s: HSession,
+	procs: Map<string, HProcs | undefined>,
+	mem: Memory,
+	codexByName: (name: string) => string | undefined = () => undefined,
+): { snapshot: Snapshot; sizes: Map<string, Size> } {
 	const panes = s.panes ?? []
 	const workspaces = new Map((s.workspaces ?? []).map((w) => [w.workspace_id, w]))
 	const snapshot: Snapshot = { seats: new Map(), byPid: new Map(), byTty: new Map(), shells: [] }
@@ -147,6 +165,10 @@ export function buildSnapshot(s: HSession, procs: Map<string, HProcs | undefined
 			snapshot.seats.set(live, { ...seat, live: true })
 		} else {
 			if (qwen) snapshot.seats.set(qwen, { ...seat, live: true, ...status })
+			// Seated while herdr shows it, never remembered, for the same reason as Qwen.
+			const named = codexTitleName(pane)
+			const thread = named ? codexByName(named) : undefined
+			if (thread) snapshot.seats.set(thread, { ...seat, live: true, ...status })
 			// Unchanged by a Qwen Code running here: a Claude conversation that last ran in
 			// this pane keeps its remembered seat, exactly as before Qwen was read at all.
 			if (mem.last.has(pane.pane_id)) remembered.push([mem.last.get(pane.pane_id)!, seat])

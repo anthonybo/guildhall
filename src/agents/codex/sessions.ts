@@ -3,7 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Session, State } from '../../data/types.ts'
 import { openFiles } from '../../platform/processes.ts'
-import { homeName } from '../name.ts'
+import { homeName, shortTitle } from '../name.ts'
+import { threadNames } from './names.ts'
 
 /**
  * Codex sessions, read from the rollout files it already writes.
@@ -429,6 +430,22 @@ function read(file: string, size: number, wantId: string): Rollout | null {
  * `task_started` against `task_complete`/`turn_aborted` is unambiguous wherever the
  * markers appear at all: measured over the corpus, 27 files decidable, 0 contradictory.
  */
+/**
+ * When a rollout was last written: its mtime, or the poll that first saw its size move,
+ * whichever is later. Windows does not update an open file's mtime on every write, and
+ * Codex keeps its rollout open: measured on the PC, records stamped 19:59:34 in a file
+ * whose mtime still said 19:49:02, so a session that had just answered read as ten
+ * minutes quiet. The size does move with every append.
+ */
+const grew = new Map<string, { size: number; at: number }>()
+function wroteAt(f: Found, now: number): number {
+	const was = grew.get(f.file)
+	const at = !was ? f.mtime : was.size !== f.size ? now : was.at
+	grew.set(f.file, { size: f.size, at: Math.max(at, f.mtime) })
+	if (grew.size > 512) grew.delete(grew.keys().next().value!)
+	return Math.max(at, f.mtime)
+}
+
 function stateOf(r: Rollout, stale: number): State {
 	if (r.decided) return r.busy ? (stale > IDLE_MS ? 'parked' : 'working') : 'done'
 	// No marker in the window: an older format, or a turn whose start is further back
@@ -523,10 +540,12 @@ export function codexSessions(now = Date.now(), at = dir(), locks = lockDir()): 
 		// to be constant per file today, so it does not currently cause a push per tick,
 		// but "the guard matches by arithmetic accident" is the exact shape of the 8KB
 		// every-two-seconds bug already in MISTAKES.md.
-		const stale = Math.round(now - f.mtime)
+		const stale = Math.round(now - wroteAt(f, now))
 		const state = stateOf(r, stale)
-		// A Codex session in the home folder is named for its chat, like the others (name.ts).
-		const proj = homeName(r.cwd, { title: firstSentence(r.text) }, path.basename(r.cwd) || 'codex')
+		// A Codex session in the home folder is named for its chat, like the others (name.ts):
+		// Codex's own title for it first, which is what its list and terminal title show.
+		const named = threadNames().get(r.id.toLowerCase())
+		const proj = homeName(r.cwd, { work: named ? shortTitle(named, 40) : undefined, title: firstSentence(r.text) }, path.basename(r.cwd) || 'codex')
 		// Monotonic: the tail-scoped count falls as the window slides.
 		const turns = Math.max(r.turns, seenTurns.get(r.id) ?? 0)
 		seenTurns.set(r.id, turns)
@@ -540,7 +559,7 @@ export function codexSessions(now = Date.now(), at = dir(), locks = lockDir()): 
 			cwd: r.cwd,
 			state,
 			stale,
-			title: firstSentence(r.text) || proj,
+			title: named || firstSentence(r.text) || proj,
 			doing: r.tool ? `running ${r.tool}` : state === 'working' ? 'working' : '',
 			short: r.tool || (state === 'working' ? 'working' : ''),
 			last: firstSentence(r.text),
@@ -587,5 +606,6 @@ export function resetCodexCache() {
 	seenTurns.clear()
 	pathOf.clear()
 	unfound.clear()
+	grew.clear()
 	listing = null
 }
