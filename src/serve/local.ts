@@ -44,6 +44,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { configPath } from '../config.ts'
+import { enlist, leave, newerRunning } from './succession.ts'
 
 const WIN = process.platform === 'win32'
 
@@ -205,12 +206,20 @@ export function answerLocally(payload: () => string, file = socketPath(), every 
 			.catch(() => {})
 			.finally(() => (claiming = false))
 	}
-	attempt()
+	// The newest guildhall answers (succession.ts): listed now, refreshed every tick, and
+	// never claiming while a newer one runs, so an old room cannot take back what it gave up.
+	const stale = every * 3
+	enlist()
+	if (!newerRunning(stale)) attempt()
 	retry = setInterval(() => {
+		enlist()
+		const newer = newerRunning(stale)
 		// Listening on a file that was replaced or deleted reaches nobody; let go, and
 		// the claim below either defers to whoever has it now or takes the path back.
-		if (server && !ours(file)) abandon()
-		if (!server) attempt()
+		// A newer guildhall is let in the same way: this one lets go, and the newer one's
+		// next retry claims the free path.
+		if (server && (!ours(file) || newer)) abandon()
+		if (!server && !newer) attempt()
 	}, every)
 	retry.unref()
 	// Synchronous, because 'exit' handlers cannot wait: remove the file only if it is
@@ -218,6 +227,7 @@ export function answerLocally(payload: () => string, file = socketPath(), every 
 	// A pipe leaves nothing behind to remove.
 	process.on('exit', () => {
 		if (!WIN && ours(file)) try { fs.unlinkSync(file) } catch {}
+		leave()
 	})
 }
 
@@ -229,6 +239,7 @@ export async function stopAnswering(file = socketPath()) {
 	const mine = ours(file)
 	server = null
 	ino = 0
+	leave()
 	if (!s) return
 	await new Promise<void>((done) => s.close(() => done()))
 	if (mine && !WIN) try { fs.unlinkSync(file) } catch {}

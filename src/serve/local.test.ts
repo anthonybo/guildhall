@@ -141,3 +141,21 @@ test('a snapshot that throws answers empty rather than crashing', FILE_ONLY, asy
 	assert.equal(await ask(socketPath()), '')
 	await stopAnswering()
 })
+
+test('a newer guildhall is answered for: this one lets go, and takes over again once it is gone (B-27)', async () => {
+	const file = socketPath()
+	answerLocally(() => 'TEST-ONLY-mine', file, 50)
+	await until(() => answeringLocally())
+	// A live process that "started" after this one: the parent, with a later start time and
+	// a refresh far enough ahead that it never goes stale during the test.
+	const roster = path.join(dir, 'answerers')
+	const newer = path.join(roster, `${process.ppid}.json`)
+	fs.writeFileSync(newer, JSON.stringify({ pid: process.ppid, at: Date.now() + 60_000, beat: Date.now() + 600_000 }))
+	await until(() => !answeringLocally())
+	await new Promise((r) => setTimeout(r, 200))
+	assert.equal(answeringLocally(), false, 'took the socket back while a newer guildhall runs')
+	fs.rmSync(newer)
+	await until(() => answeringLocally())
+	await stopAnswering()
+	assert.equal(fs.existsSync(path.join(roster, `${process.pid}.json`)), false, 'left its entry behind')
+})
