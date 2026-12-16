@@ -32,3 +32,6 @@ jobs:
       - run: npm run check
         env:
           GUILDHALL_PERF_TIMING: skip
+      # The Windows tray app, compiled with the C# compiler Windows ships, exactly as
+      # `guildhall --set-tray on` compiles it, then its self-test against a made-up room.
+      - run: npx tsx tools/check-tray.ts

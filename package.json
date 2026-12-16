@@ -37,6 +37,7 @@
 		"prepare": "npm run --silent build",
 		"check:swift": "node tools/check-swift.mjs",
 		"install:mac": "sh tools/install-mac.sh",
+		"install:win": "node tools/install-win.mjs",
 		"check:personal": "node tools/check-personal.mjs"
 	},
 	"dependencies": {

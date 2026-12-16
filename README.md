@@ -678,21 +678,27 @@ fake Windows' tools, and CI runs the checks on Windows. Please report what break
    (`claude` at a pane's prompt). Sessions started outside herdr are shown, but
    cannot be typed into.
 4. Get guildhall: `git clone`, then `npm install` (which builds it).
-5. Set the codes once: `node dist/main.mjs --set-passcode` (to view), and to type from
-   elsewhere `node dist/main.mjs --set-control-password` then
-   `node dist/main.mjs --set-control on`. Each asks for its value, hidden, and saves
-   on Enter.
-6. Run `node dist/main.mjs` for the room in the terminal, or
-   `node dist/main.mjs --headless` to serve the browser and the phone. Its second line
-   says who can reach it and the address to open (by default your Tailscale devices,
-   e.g. `http://your-pc:4319`). The `guildhall` command from `npm link` is a shell
-   script, so on Windows call node directly.
-7. Windows Firewall blocks other devices until node is allowed. If its prompt did not
+5. Set it up: `npm run install:win -- --serve`. That serves the browser and the phone
+   at every logon (a hidden launcher in your Startup folder, no admin needed, logging
+   to `%LOCALAPPDATA%\guildhall\logs`) and puts the **guildhall icon in the taskbar**,
+   built on your PC with the C# compiler Windows already has, so there is nothing else
+   to install. Leave out `-- --serve` for the icon alone. Run it again after a
+   `git pull` to rebuild and restart both.
+6. Set the codes from the icon's right-click menu: **Set the view passcode…** (to
+   view) and, to type from elsewhere, **Set the control password…** then **Let the
+   browser type into sessions**. The same from a terminal:
+   `node dist/main.mjs --set-passcode`, `--set-control-password`, `--set-control on`.
+7. The icon: left-click for your sessions (who needs you, who is working, the plan
+   quota), right-click for who can reach it, control, Codex and Qwen, keep-awake, and
+   starting or stopping the server. It turns orange with a count when a session needs
+   you, green while sessions work, and shows a dash when guildhall is not running.
+   Windows may tuck a new icon under the ^ by the clock; drag it onto the taskbar to
+   keep it in view. The browser address is `http://your-pc:4319` (your Tailscale
+   devices by default). `node dist/main.mjs` is the room in a terminal, for watching.
+8. Windows Firewall blocks other devices until node is allowed. If its prompt did not
    appear or was dismissed, run once in PowerShell as Administrator:
    `New-NetFirewallRule -DisplayName "guildhall" -Direction Inbound -Protocol TCP -LocalPort 4319 -RemoteAddress 100.64.0.0/10 -Action Allow`
    (`guildhall --share` prints the exact line for your port and choice).
-8. To serve at login: `node dist/main.mjs --set-serve on`. It adds a hidden launcher to
-   your Startup folder (no admin needed) and logs to `%LOCALAPPDATA%\guildhall\logs`.
 9. For pictures in the phone's and browser's chat, install the
    [image-preview](#typing-into-a-session-from-somewhere-else) plugin as on the Mac,
    **and** tell Claude Code that herdr draws pictures. herdr passes them through, but
@@ -704,7 +710,7 @@ fake Windows' tools, and CI runs the checks on Windows. Please report what break
    without the kitty graphics protocol prints garbage instead of the file name. (The
    plugin documents herdr support; this step has not yet been confirmed on Windows.)
 
-Mac-only pieces stay Mac-only: the menu bar app, the iPhone app's build (the phone
+Mac-only pieces stay Mac-only: the menu bar app (the taskbar icon is its Windows counterpart), the iPhone app's build (the phone
 itself talks to a Windows server like any other), and `npm run release`.
 
 ## Requirements

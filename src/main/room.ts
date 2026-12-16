@@ -13,6 +13,7 @@ import { BENCH, DEMO, GUARD, HEADLESS, IMAGES, ONCE, cfg, collect } from './run.
 import * as cfgStore from '../config.ts'
 import { snapshot } from '../serve.ts'
 import { answerLocally, answeringLocally } from '../serve/local.ts'
+import { writeBar } from '../serve/barfile.ts'
 import os from 'node:os'
 import { Notifier, fileLog, selfComputer } from '../notify.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
@@ -109,10 +110,16 @@ function start() {
  */
 const answerBar = () => {
 	if (DEMO) return
-	answerLocally(() => {
+	const payload = () => {
 		const { codex, qwen } = cfgStore.load()
 		return snapshot(false, codex, codex === cfg.codex && qwen === cfg.qwen ? sessions : undefined, undefined, qwen)
-	})
+	}
+	answerLocally(payload)
+	// Windows' pipe cannot be private, so the tray reads the same snapshot from a file in
+	// the config folder instead (serve/barfile.ts), kept by whichever guildhall answers.
+	// Every two seconds, as often as the rooms poll; a write happens only on change or for
+	// the heartbeat.
+	if (process.platform === 'win32') setInterval(() => answeringLocally() && writeBar(payload()), 2_000).unref()
 }
 
 /**

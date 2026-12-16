@@ -163,7 +163,7 @@ if (process.argv.includes('--set-passcode')) {
  * exit.
  */
 {
-	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|share|set-control|codex|no-codex|qwen|no-qwen|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach|on)$|^-[vh]$/
+	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|set-tray|share|set-control|codex|no-codex|qwen|no-qwen|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach|on)$|^-[vh]$/
 	const stray = process.argv.slice(2).filter((a) => a.startsWith('-') && !known.test(a))
 	if (stray.length) {
 		console.error(`guildhall: unknown option ${stray[0]} — see guildhall --help`)
@@ -329,6 +329,33 @@ if (process.argv.includes('--usage')) {
 	}
 }
 /**
+ * The Windows tray icon on or off: built from windows/tray with the C# compiler Windows
+ * ships, started now and at every logon (platform/tray-win32.ts). The Mac's menu bar app
+ * is installed by `npm run install:mac`; this is its Windows counterpart.
+ */
+{
+	const i = process.argv.indexOf('--set-tray')
+	if (i > 0) {
+		const want = process.argv[i + 1]
+		if (want !== 'on' && want !== 'off') {
+			console.error('guildhall --set-tray on|off')
+			process.exit(2)
+		}
+		if (process.platform !== 'win32') {
+			console.error('the tray icon is the Windows app; on a Mac the menu bar app is installed by npm run install:mac')
+			process.exit(1)
+		}
+		const { trayOn, trayOff } = await import('../platform/tray-win32.ts')
+		const r = want === 'on' ? trayOn() : trayOff()
+		if (!r.ok) {
+			console.error(r.why)
+			process.exit(1)
+		}
+		console.log(r.note)
+		process.exit(0)
+	}
+}
+/**
  * The resolved settings as JSON, then exit.
  *
  * So that nothing else has to re-implement the defaults or the validation. The
@@ -371,6 +398,7 @@ watching
   guildhall --sessions     print the room as JSON and exit
   guildhall --config       print the resolved settings as JSON and exit
   guildhall --set-serve on|off   serve the browser view at login, or stop
+  guildhall --set-tray on|off    Windows: the taskbar icon, built here and started at logon
   guildhall --share tailscale|network|local   who can reach it (default: your Tailscale devices)
   guildhall --set-control on|off   let a browser with the control password type into sessions
   guildhall --demo         a fictional office; never reads the real registry
