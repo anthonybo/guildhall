@@ -18,7 +18,7 @@
  * (agents/types.ts); `data.ts` now only deals looks and labels across all of them.
  */
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { ttyOf } from '../../platform/processes.ts'
 import { type Snapshots, placeOf, seatFields, snapshots } from '../../terminal/index.ts'
 import { KIND, doingText, firstSentence, shortText } from '../../data/describe.ts'
 import { digest } from '../../data/digest.ts'
@@ -329,12 +329,3 @@ export function pairByTty(list: Session[], snaps: Snapshots = snapshots()): Sess
 	return list
 }
 
-/** The terminal a process is attached to, or '' for one with none — a background
- *  job reports `??` and has no tab to find. */
-function ttyOf(pid: number): string {
-	try {
-		return execFileSync('ps', ['-o', 'tty=', '-p', String(pid)], { encoding: 'utf8' }).trim()
-	} catch {
-		return ''
-	}
-}

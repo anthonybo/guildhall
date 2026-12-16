@@ -89,6 +89,15 @@ export function describe(pid: number, since: number, deps?: Deps): ProcInfo | nu
 	return { tty, started: Date.parse(lstart), program: path.basename(bin), args: rest }
 }
 
+/** The terminal a process is attached to, or '' for one with none. Windows has no ttys,
+ *  and its `ps` is Git Bash's, which refuses `-o` and printed "unknown option" into the
+ *  server's log on every poll (seen on the PC, 2026-12-15). */
+export function ttyOf(pid: number, deps?: Deps): string {
+	const { os, run } = pick(deps)
+	if (os === 'win32') return ''
+	return quiet(run, 'ps', ['-o', 'tty=', '-p', String(pid)]).trim()
+}
+
 /** A process's working directory, where the OS will say. Windows keeps it in the
  *  process's own memory, readable only by a debugger-grade API, so it says nothing. */
 export function cwdOf(pid: number, deps?: Deps): string | undefined {

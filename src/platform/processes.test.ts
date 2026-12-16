@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Run } from './run.ts'
-import { commandLines, commandOf, cwdOf, describe, idleTtys, openFiles, parentOf, portListener, startTimes } from './processes.ts'
+import { commandLines, commandOf, cwdOf, describe, idleTtys, openFiles, parentOf, portListener, startTimes, ttyOf } from './processes.ts'
 import { LEAD, NETSTAT, RESUMED, T0, TASKLIST_NODE, fakeWin } from './fixtures.ts'
 
 /** A runner answering by command line, recording what it was asked. */
@@ -126,4 +126,12 @@ test('open files: lsof finding nothing is an answer; Windows cannot ask', () => 
 	assert.equal(openFiles('codex', mac({ '/usr/sbin/lsof -c codex -Fn': nothing }).deps), '')
 	assert.equal(openFiles('codex', mac({ '/usr/sbin/lsof -c codex -Fn': new Error('ENOENT') }).deps), null)
 	assert.equal(openFiles('codex', { os: 'win32', run: runner({}).run }), null)
+})
+
+test('tty: ps on darwin, none on Windows, where ps is not asked at all', () => {
+	const m = mac({ 'ps -o tty= -p 55': 'TEST-ONLY-tty\n' })
+	assert.equal(ttyOf(55, m.deps), 'TEST-ONLY-tty')
+	const win = runner({})
+	assert.equal(ttyOf(55, { os: 'win32', run: win.run }), '')
+	assert.deepEqual(win.asked, [], "Git Bash's ps refuses -o and prints it into the log")
 })
