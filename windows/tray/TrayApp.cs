@@ -52,8 +52,13 @@ namespace GuildhallTray
 		{
 			if (e.Button != MouseButtons.Left) return;
 			if (panel.Visible || panel.JustHid) { panel.Hide(); return; }
-			Refresh(false);
+			// Filled BEFORE it shows. Refresh(false) only fills a visible panel, so it opened
+			// empty (all dark) until the next poll tick.
+			var t = Stopwatch.StartNew();
+			Refresh(true);
 			panel.ShowNear(Cursor.Position);
+			panel.Update();
+			if (t.ElapsedMilliseconds > 500) log.Say(string.Format("slow open: {0} ms to fill and paint the panel", t.ElapsedMilliseconds));
 		}
 
 		/** Read the room, redraw the icon if it changed, refill the panel if it is open. */

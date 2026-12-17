@@ -293,6 +293,22 @@ namespace GuildhallTray
 
 		internal void Open(Session s) { app.OpenBrowserView(s); }
 
+		/** An unknown AI gets a neutral dot rather than being drawn as Claude, as the room does. */
+		internal static string Mark(string agent)
+		{
+			if (string.IsNullOrEmpty(agent) || agent == "claude") return "✳";
+			if (agent == "codex") return "◆";
+			if (agent == "qwen") return "✡";
+			return "·";
+		}
+
+		internal static Color MarkColor(string agent)
+		{
+			if (agent == "codex") return Color.FromArgb(110, 186, 196);
+			if (agent == "qwen") return Color.FromArgb(140, 132, 250);
+			return Color.FromArgb(226, 118, 96);
+		}
+
 		/** One session: emoji, name and badges; what it is doing; its state and context. */
 		class Row : Control
 		{
@@ -329,8 +345,18 @@ namespace GuildhallTray
 				using (var emoji = new Font("Segoe UI Emoji", 10f))
 				{
 					TextRenderer.DrawText(g, Words.Emoji(s.State), emoji, new Point(6, 6), Text1);
-					string name = s.Name + (s.Unread ? "  ●" : "") + (s.Agent == "codex" ? "  ◆" : s.Agent == "qwen" ? "  ✦" : "") + (s.Level > 0 ? string.Format("  lv{0}", s.Level) : "");
-					TextRenderer.DrawText(g, name, bold, new Rectangle(30, 5, w - 90, 20), Text1, TextFormatFlags.EndEllipsis);
+					// Every row says which AI it is, Claude included: the Mac panel learned that a
+					// mark on Codex rows only left Claude identified by absence. Same glyphs and
+					// colors as the room and the browser (src/screens.ts HARNESS / harnessMark).
+					string name = s.Name + (s.Unread ? "  ●" : "");
+					var fit = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
+					int room = w - 90 - 40;
+					int nameW = Math.Min(room, TextRenderer.MeasureText(g, name, bold, new Size(room, 20), fit).Width);
+					TextRenderer.DrawText(g, name, bold, new Rectangle(30, 5, nameW, 20), Text1, fit);
+					int x = 30 + nameW + 6;
+					using (var sym = new Font("Segoe UI Symbol", 9f, FontStyle.Bold))
+						TextRenderer.DrawText(g, Mark(s.Agent), sym, new Point(x, 6), MarkColor(s.Agent), TextFormatFlags.NoPadding);
+					if (s.Level > 0) TextRenderer.DrawText(g, string.Format("lv{0}", s.Level), small, new Point(x + 16, 7), Color.FromArgb(191, 90, 242), TextFormatFlags.NoPadding);
 					TextRenderer.DrawText(g, Words.Age(s.Stale), small, new Rectangle(w - 60, 6, 54, 18), Text2, TextFormatFlags.Right);
 					string doing = !string.IsNullOrEmpty(s.Doing) ? s.Doing : !string.IsNullOrEmpty(s.Title) ? s.Title : Words.State(s.State);
 					TextRenderer.DrawText(g, Words.Cut(doing, 90), small, new Rectangle(30, 24, w - 36, 18), Text2, TextFormatFlags.EndEllipsis);
