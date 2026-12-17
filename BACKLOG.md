@@ -49,6 +49,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-30 | P1 | bug | open | `install:win` restarts the login service, and in that gap an open guildhall room grabs port 4319, so the new headless keeps exiting while the room serves the old build |
 | B-29 | P1 | feature | in progress | A Windows taskbar (system tray) icon to control guildhall, like the Mac's menu bar app |
 | B-28 | P2 | bug | open | A notify setting guildhall reads as invalid is saved back as null, silently turning notifications off (the PC lost its setting this way, or similar) |
 | B-27 | P1 | bug | verify | On Windows the first guildhall to hold the local pipe stays the only notifier until it exits, so an old room keeps sending with old code (no computer in links, old names) after an update |

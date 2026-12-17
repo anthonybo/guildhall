@@ -30,6 +30,7 @@ namespace GuildhallTray
 		readonly Button openView, service;
 		readonly HashSet<string> folded = new HashSet<string>();
 		DateTime hiddenAt = DateTime.MinValue;
+		string lastShape, lastPlan;
 
 		public TrayPanel(TrayApp app)
 		{
@@ -51,7 +52,12 @@ namespace GuildhallTray
 			header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 			header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 34));
 			header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 34));
-			var logo = new PictureBox { Image = IconArt.Plate(28), SizeMode = PictureBoxSizeMode.CenterImage, Dock = DockStyle.Fill };
+			// One row that fills the header. Without it the row is AutoSize and takes the
+			// tallest preferred height in it, which for a PictureBox is its default 100x50,
+			// not its image: the row grew past the header and the logo sat low, cut off.
+			header.RowCount = 1;
+			header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+			var logo = new PictureBox { Image = IconArt.Plate(28), Size = new Size(28, 28), SizeMode = PictureBoxSizeMode.CenterImage, Anchor = AnchorStyles.None, Margin = Padding.Empty };
 			var titles = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(4, 0, 0, 0) };
 			titles.Controls.Add(new Label { Text = "guildhall", Font = new Font("Segoe UI Semibold", 11f), AutoSize = true, ForeColor = Text1, Margin = Padding.Empty });
 			summary = new Label { AutoSize = true, ForeColor = Text2, Margin = Padding.Empty };
@@ -116,9 +122,27 @@ namespace GuildhallTray
 		/** Redraw everything from the room. Cheap: a handful of rows, at the poll rate. */
 		public void Fill(Room room, Usage usage, ServiceState state)
 		{
-			summary.Text = room.Summary + (room.GrantsWaiting > 0 ? string.Format(" · {0} asking for control", room.GrantsWaiting) : "");
-			openView.Enabled = room.Reachable;
-			service.Text = state == ServiceState.NotInstalled ? "Serve at login" : state == ServiceState.Running ? "Stop the server" : "Start the server";
+			// Set only on a change: a label repaints when assigned, even the same text.
+			Put(summary, room.Summary + (room.GrantsWaiting > 0 ? string.Format(" · {0} asking for control", room.GrantsWaiting) : ""));
+			if (openView.Enabled != room.Reachable) openView.Enabled = room.Reachable;
+			Put(service, state == ServiceState.NotInstalled ? "Serve at login" : state == ServiceState.Running ? "Stop the server" : "Start the server");
+
+			// Same rows as last time: repaint them in place. Rebuilding every control at the
+			// 2 s poll made the whole panel flash; only a changed list is rebuilt.
+			string shape = Shape(room, state);
+			if (shape == lastShape)
+			{
+				int i = 0;
+				var order = room.Reachable ? Groups(room.Sessions).Where(g => !folded.Contains(g.Key)).SelectMany(g => Order(g)).ToList() : new List<Session>();
+				foreach (Control c in list.Controls)
+				{
+					var row = c as Row;
+					if (row != null && i < order.Count) row.Set(order[i++]);
+				}
+				FillPlan(usage);
+				return;
+			}
+			lastShape = shape;
 
 			list.SuspendLayout();
 			Clear(list);
@@ -138,6 +162,23 @@ namespace GuildhallTray
 			foreach (Control c in list.Controls) c.Width = RowWidth;
 			list.ResumeLayout();
 			FillPlan(usage);
+		}
+
+		static void Put(Control c, string text) { if (c.Text != text) c.Text = text; }
+
+		/** What decides which controls the list holds: not ages or text, which a repaint shows. */
+		string Shape(Room room, ServiceState state)
+		{
+			if (!room.Reachable) return "unreachable " + state;
+			if (room.Sessions.Count == 0) return "empty";
+			var b = new System.Text.StringBuilder();
+			foreach (var g in Groups(room.Sessions))
+			{
+				bool shut = folded.Contains(g.Key);
+				b.Append(g.Key).Append('|').Append(g.Count()).Append(shut ? "-" : "+").Append('\n');
+				if (!shut) foreach (var s in Order(g)) b.Append(s.Id).Append('\n');
+			}
+			return b.ToString();
 		}
 
 		static string Hint(ServiceState state)
@@ -189,22 +230,32 @@ namespace GuildhallTray
 			return p;
 		}
 
+		/** Rebuilt only when a line's words change, for the same reason as the list. */
 		void FillPlan(Usage usage)
 		{
-			plan.SuspendLayout();
-			Clear(plan);
-
+			string head = null, error = null;
+			var lines = new List<KeyValuePair<string, double>>();
 			if (usage != null && (usage.Limits.Any(l => l.Percent >= 0) || usage.Cost >= 0))
 			{
-				string head = "Plan" + (usage.Cost >= 0 ? string.Format("   today ${0:0.00}", usage.Cost) : "");
-				plan.Controls.Add(new Label { Text = head, Font = new Font("Segoe UI Semibold", 9f), ForeColor = Text2, AutoSize = true });
+				head = "Plan" + (usage.Cost >= 0 ? string.Format("   today ${0:0.00}", usage.Cost) : "");
 				foreach (var l in usage.Limits)
 				{
 					if (l.Percent < 0) continue;
-					var line = string.Format("{0}   {1:0}% used   {2}", Words.LimitTitle(l), l.Percent, Words.ResetsIn(l.ResetsAt, DateTime.Now));
-					plan.Controls.Add(new Label { Text = line, ForeColor = Level(l.Percent), AutoSize = true });
+					lines.Add(new KeyValuePair<string, double>(string.Format("{0}   {1:0}% used   {2}", Words.LimitTitle(l), l.Percent, Words.ResetsIn(l.ResetsAt, DateTime.Now)), l.Percent));
 				}
-				if (!string.IsNullOrEmpty(usage.Error)) plan.Controls.Add(new Label { Text = "quota may be stale: " + usage.Error, ForeColor = Orange, AutoSize = true, MaximumSize = new Size(360, 0) });
+				if (!string.IsNullOrEmpty(usage.Error)) error = "quota may be stale: " + usage.Error;
+			}
+			string key = head + "\n" + string.Join("\n", lines.Select(p => p.Key)) + "\n" + error;
+			if (key == lastPlan) return;
+			lastPlan = key;
+
+			plan.SuspendLayout();
+			Clear(plan);
+			if (head != null)
+			{
+				plan.Controls.Add(new Label { Text = head, Font = new Font("Segoe UI Semibold", 9f), ForeColor = Text2, AutoSize = true });
+				foreach (var p in lines) plan.Controls.Add(new Label { Text = p.Key, ForeColor = Level(p.Value), AutoSize = true });
+				if (error != null) plan.Controls.Add(new Label { Text = error, ForeColor = Orange, AutoSize = true, MaximumSize = new Size(360, 0) });
 			}
 			plan.ResumeLayout();
 		}
@@ -245,9 +296,12 @@ namespace GuildhallTray
 		/** One session: emoji, name and badges; what it is doing; its state and context. */
 		class Row : Control
 		{
-			readonly Session s;
+			Session s;
 			readonly TrayPanel owner;
 			bool hot;
+
+			/** Newer data for the same session: one double-buffered repaint, no flash. */
+			public void Set(Session next) { s = next; Invalidate(); }
 
 			public Row(Session s, TrayPanel owner)
 			{
