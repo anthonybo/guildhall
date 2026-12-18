@@ -52,6 +52,69 @@
 	--color-you: #ff79c6;
 	--color-you-soft: #ffc6e6;
 	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	/* The History view, where long replies are READ rather than glanced at. Atkinson
+	   Hyperlegible was drawn by the Braille Institute for legibility: I/l/1 and O/0
+	   cannot be confused, and the open shapes survive a dark ground. Its mono sibling
+	   sets code there so the two read as one family. Self-hosted (assets/fonts), never a
+	   CDN: the app runs on a tailnet and must not reach out to anyone. */
+	--font-read: 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, sans-serif;
+	--font-read-mono: 'Atkinson Hyperlegible Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	/* The History view's reading ground and text. The panel's purple made pale text
+	   shimmer at its edges; reading happens on a deeper, near-neutral dark with an
+	   off-white that is bright without glaring (about 14:1). */
+	--color-read-bg: #141319;
+	--color-read: #e6e4ec;
+}
+
+/* Variable faces: one file per subset carries every weight from 200 to 800. Paths are
+   relative to app.css, which is served from the root next to assets/. */
+@font-face {
+	font-family: 'Atkinson Hyperlegible Next';
+	font-style: normal;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url('fonts/atkinson-hyperlegible-next-latin.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Atkinson Hyperlegible Next';
+	font-style: normal;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url('fonts/atkinson-hyperlegible-next-latin-ext.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Atkinson Hyperlegible Next';
+	font-style: italic;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url('fonts/atkinson-hyperlegible-next-italic-latin.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Atkinson Hyperlegible Next';
+	font-style: italic;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url('fonts/atkinson-hyperlegible-next-italic-latin-ext.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Atkinson Hyperlegible Mono';
+	font-style: normal;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url('fonts/atkinson-hyperlegible-mono-latin.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Atkinson Hyperlegible Mono';
+	font-style: normal;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url('fonts/atkinson-hyperlegible-mono-latin-ext.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 /*

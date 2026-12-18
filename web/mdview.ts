@@ -31,7 +31,7 @@ function runs(list: Inline[]): DocumentFragment {
 		if (r.code) {
 			const code = document.createElement('code')
 			// A chip, not a block: this is a flag or a filename mid-sentence.
-			code.className = 'rounded-sm bg-bg/70 px-1 text-[0.72rem] text-newer'
+			code.className = 'rounded-sm bg-white/[0.07] px-1 font-mono text-[0.88em] text-newer'
 			code.textContent = r.text
 			frag.append(code)
 			continue
@@ -61,7 +61,7 @@ function runs(list: Inline[]): DocumentFragment {
 function one(b: Block): HTMLElement {
 	const el = document.createElement('div')
 	if (b.kind === 'code') {
-		el.className = 'mt-2 overflow-x-auto rounded border border-line bg-bg/70 px-2 py-1.5 text-[0.72rem] whitespace-pre text-muted'
+		el.className = 'mt-3 overflow-x-auto rounded border border-line bg-white/[0.035] px-3 py-2 font-mono text-[0.85rem] leading-[1.6] whitespace-pre text-label/85'
 		// Code does not wrap — it scrolls. Reflowing a command or a diff is how a line
 		// you meant to copy becomes two lines that are wrong.
 		el.textContent = b.text
@@ -84,7 +84,7 @@ function one(b: Block): HTMLElement {
 		return el
 	}
 	if (b.kind === 'heading') {
-		el.className = 'mt-4 font-bold whitespace-pre-wrap break-words'
+		el.className = 'mt-6 text-[1.08em] font-bold whitespace-pre-wrap break-words'
 		el.style.color = rgb(TINT.read)
 		el.append(runs(b.runs))
 		return el
@@ -93,9 +93,9 @@ function one(b: Block): HTMLElement {
 		// The conclusion, and the thing most often scrolled for. It gets a rule, a
 		// label and its own colour, because "where does this end up" is a different
 		// question from "what happened" and should not have to be read for.
-		el.className = 'mt-4 rounded-sm border-l-2 border-newer bg-bg/40 px-2 py-1.5 whitespace-pre-wrap break-words text-newer'
+		el.className = 'mt-4 rounded-sm border-l-2 border-newer bg-white/[0.03] px-2 py-1.5 whitespace-pre-wrap break-words text-newer'
 		const tag = document.createElement('span')
-		tag.className = 'mr-2 text-[0.66rem] font-bold tracking-wide text-newer/80'
+		tag.className = 'mr-2 text-[0.72rem] font-bold tracking-wide text-newer/80'
 		tag.textContent = 'TL;DR'
 		el.append(tag, runs(b.runs))
 		return el
@@ -118,7 +118,7 @@ function one(b: Block): HTMLElement {
 		// survives being read at an angle on a bright screen.
 		el.className = 'mt-3 overflow-x-auto overscroll-x-contain rounded border border-muted/25'
 		const table = document.createElement('table')
-		table.className = 'w-max border-collapse text-[0.72rem]'
+		table.className = 'w-max border-collapse text-[0.85rem]'
 		const cell = (kind: 'th' | 'td', runsIn: Inline[], align: Align) => {
 			const c = document.createElement(kind)
 			c.className =
@@ -134,14 +134,14 @@ function one(b: Block): HTMLElement {
 		const hr = document.createElement('tr')
 		// Its own ground and a rule in the header's colour, so the head reads as a head
 		// even once the table has been scrolled sideways.
-		hr.className = 'border-b-2 bg-bg/50'
+		hr.className = 'border-b-2 bg-white/[0.04]'
 		hr.style.borderBottomColor = rgb(TINT.read)
 		for (const [i, h] of b.head.entries()) hr.append(cell('th', h, b.align[i] ?? 'left'))
 		thead.append(hr)
 		const tbody = document.createElement('tbody')
 		for (const [n, row] of b.rows.entries()) {
 			const tr = document.createElement('tr')
-			if (n % 2) tr.className = 'bg-bg/35'
+			if (n % 2) tr.className = 'bg-white/[0.025]'
 			for (const [i, c] of row.entries()) tr.append(cell('td', c, b.align[i] ?? 'left'))
 			tbody.append(tr)
 		}
@@ -154,7 +154,7 @@ function one(b: Block): HTMLElement {
 		el.append(runs(b.runs))
 		return el
 	}
-	el.className = 'mt-2 whitespace-pre-wrap break-words text-label'
+	el.className = 'mt-3 whitespace-pre-wrap break-words text-label'
 	el.append(runs(b.runs))
 	return el
 }

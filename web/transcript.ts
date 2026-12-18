@@ -68,7 +68,7 @@ function prose(e: Entry): HTMLElement {
 	const row = document.createElement('div')
 	const notice = e.kind === 'text' && e.role === 'user' ? inserted(e.text) : null
 	if (notice !== null) {
-		row.className = 'mt-3 rounded border border-dashed border-line px-2 py-1 text-[0.68rem] text-muted break-words'
+		row.className = 'mt-3 rounded border border-dashed border-line px-2 py-1 font-mono text-[0.75rem] text-muted break-words'
 		row.textContent = notice
 		return row
 	}
@@ -95,7 +95,7 @@ function prose(e: Entry): HTMLElement {
 	if (e.kind === 'text' && e.role === 'user') {
 		// A label line, so the card names itself: "YOU · 3h".
 		const head = document.createElement('div')
-		head.className = 'mb-1 text-[0.64rem] font-bold tracking-[0.12em] text-you'
+		head.className = 'mb-1 text-[0.7rem] font-bold tracking-[0.12em] text-you'
 		const when = e.at ? Date.parse(e.at) : NaN
 		head.textContent = Number.isFinite(when) ? `YOU · ${ago(Math.max(0, Date.now() - when))}` : 'YOU'
 		// Typed during a long turn, it reached Claude between tool calls rather than as a
@@ -414,7 +414,22 @@ export function openTranscript(id: string, name: string, token: string) {
 	bar.append(title, tail)
 
 	body = document.createElement('div')
-	body.className = 'min-h-0 flex-1 overflow-auto overscroll-contain px-3 py-2 font-mono text-[0.78rem] leading-[1.5]'
+	// Prose in a proportional face at a reading size, the full width of the view. It was
+	// 0.78rem monospace, reported as "I have to squint". Code, tool steps and tables keep
+	// the mono face (mdview.ts, transcriptsteps.ts), where columns line up.
+	// NOT a centered reading column: a 70ch and then a 120ch cap were both tried, and the
+	// owner wants the text to fill the width. The ask was legibility, not line length.
+	// So the type carries it: 17px (1.0625rem, the web reading size; 15px still read small
+	// on a desktop), 1.75 leading because full-width lines are long and the eye needs room
+	// to find the next one, and light-on-dark compensation — one weight step up (450) and
+	// a hair of tracking, since pale text on a dark ground reads thinner than it is.
+	// The face is Atkinson Hyperlegible (src.css --font-read), and the ground under it is
+	// a deeper near-neutral dark (--color-read-bg) rather than the purple panel, which
+	// made pale text shimmer. Prose color comes from --color-read, set as this subtree's
+	// --color-label so every text-label inside it (paragraphs, bullets, bold) follows;
+	// --font-mono is likewise pointed at the family's mono for code and tool steps.
+	body.className =
+		'min-h-0 flex-1 overflow-auto overscroll-contain bg-read-bg px-5 py-3 font-read text-[1.0625rem] leading-[1.75] font-[420] [--color-label:var(--color-read)] [--font-mono:var(--font-read-mono)]'
 	body.textContent = 'reading…'
 	openToken = token
 	watchImages(body)

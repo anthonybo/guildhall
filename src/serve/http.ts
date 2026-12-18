@@ -59,6 +59,9 @@ export const MIME: Record<string, string> = {
 	'.png': 'image/png',
 	'.svg': 'image/svg+xml',
 	'.json': 'application/json; charset=utf-8',
+	// The History view's self-hosted faces (assets/fonts). Already compressed, so not in
+	// static.ts's COMPRESSIBLE set.
+	'.woff2': 'font/woff2',
 }
 
 /**

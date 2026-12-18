@@ -9,6 +9,10 @@ Character sprites in assets/characters/ are from pixel-agents
 (https://github.com/pixel-agents-hq/pixel-agents), used under the MIT License.
 Its notice is preserved in assets/characters/LICENSE-pixel-agents.txt.
 
+The History view's typefaces in assets/fonts/, Atkinson Hyperlegible Next and
+Atkinson Hyperlegible Mono (Braille Institute), are used under the SIL Open Font
+License 1.1. Their license texts are alongside them in assets/fonts/.
+
 The harness marks in src/logos.ts are pixel-art reductions of the Anthropic, OpenAI
 and Qwen logos, drawn for this project rather than copied — no vendor artwork is
 redistributed here. They identify which agent a session belongs to, which is what

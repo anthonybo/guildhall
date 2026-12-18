@@ -7,7 +7,7 @@ import { type Entry, toolName, toolTint, withLinks } from './transcripttools.ts'
 /** One tool call, with its result folded underneath until asked for. */
 export function step(call: Entry, result?: Entry): HTMLElement {
 	const wrap = document.createElement('div')
-	wrap.className = 'mt-1'
+	wrap.className = 'mt-1 font-mono text-[0.78rem]'
 	const line = document.createElement('button')
 	line.type = 'button'
 	// A whole-width target. These sit in a list of similar lines on a phone, and a
@@ -32,7 +32,7 @@ export function step(call: Entry, result?: Entry): HTMLElement {
 	const out = document.createElement('div')
 	// Given its own ground and a heavier rule, so it reads as belonging to the line
 	// above rather than as the next item in the list.
-	out.className = 'mt-0.5 hidden rounded-sm border-l-2 bg-bg/60 px-2 py-1.5 text-[0.72rem] text-muted'
+	out.className = 'mt-0.5 hidden rounded-sm border-l-2 bg-white/[0.03] px-2 py-1.5 text-[0.8rem] text-muted'
 	// The rule carries the call's colour, so an opened output is tied to the line it
 	// came from even when several are open at once.
 	out.style.borderLeftColor = result?.error ? 'var(--color-hot)' : toolTint(call.tool)
@@ -50,7 +50,7 @@ export function step(call: Entry, result?: Entry): HTMLElement {
 		// `whitespace-pre` belongs on the TEXT, not on the box. On the container it also
 		// preserves the whitespace between child elements, which shows up as blank bands
 		// above and below the code the moment anything appends a stray text node.
-		box.className = 'mt-1 overflow-x-auto rounded-sm border-l-2 bg-bg/70 px-2 py-1 text-[0.7rem]'
+		box.className = 'mt-1 overflow-x-auto rounded-sm border-l-2 bg-white/[0.03] px-2 py-1 text-[0.8rem]'
 		box.style.borderLeftColor = colour
 		box.style.color = colour
 		const tag = document.createElement('div')
@@ -96,7 +96,11 @@ export function step(call: Entry, result?: Entry): HTMLElement {
  */
 export function run(steps: { call: Entry; result?: Entry }[], open: boolean): HTMLElement {
 	const wrap = document.createElement('div')
-	wrap.className = 'mt-3'
+	// A quiet line between paragraphs, not a framed bar. Seen on a real History page, a
+	// bordered 44px box after nearly every paragraph broke each reply into fragments: the
+	// eye hit a frame every few lines. No border and a tighter rhythm; a hover tint
+	// still says it opens. 36px tall with a mouse, 44px on touch, where it is a target.
+	wrap.className = 'mt-1.5 font-mono'
 	const failed = steps.filter((s) => s.result?.error).length
 	const inner = document.createElement('div')
 	inner.className = 'mt-1 border-l border-line pl-2'
@@ -105,7 +109,7 @@ export function run(steps: { call: Entry; result?: Entry }[], open: boolean): HT
 	const toggle = document.createElement('button')
 	toggle.type = 'button'
 	toggle.className =
-		'flex min-h-11 w-full cursor-pointer items-center gap-2 rounded border border-line/70 px-2 text-left text-[0.72rem] text-muted hover:border-gold hover:text-gold'
+		'flex min-h-9 pointer-coarse:min-h-11 w-full cursor-pointer items-center gap-2 rounded px-2 text-left text-[0.78rem] text-muted hover:bg-white/[0.04] hover:text-gold focus-visible:outline-2 focus-visible:outline-gold'
 	const caret = document.createElement('span')
 	// One dot per class of work in the run. A folded run is the common case, so it has
 	// to say something without being opened: four blue dots is a stretch of editing,
