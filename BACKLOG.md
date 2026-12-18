@@ -18,6 +18,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-20 | pending@8c772bf | On the PC: the guildhall icon is in the taskbar; it turns orange/green with a count when sessions need you/work; left-click opens a steady panel that is already filled, logo not cut off, each row marked ✳ Claude / ◆ Codex / ✡ Qwen; clicking a row brings that session's herdr pane forward; right-click menu starts/stops the server | B-29 |
+| V-19 | pending@aaf63c8 | Open a session's History in the browser: the conversation is in a clear proportional font on a dark, near-neutral ground, full width; tool steps are quiet single lines between paragraphs, not boxes; code stands out in a light-washed mono | B-31 |
 | V-18 | pending@1d5d9cb | After an update and a restart of the login service, notifications come from the new code (links name the computer) even with an older guildhall room still open; closing and reopening the room does not take sending back to old code | B-27 |
 | V-17 | pending@927c1c4 | On the PC, a Codex CLI chat in herdr shows by its Codex title (not the home folder name), its row opens the terminal instead of a queue box, and it reads idle only when Codex has really stopped writing | B-26 |
 | V-16 | pending@3cbfc45 | Send a message from the phone ending in a word the keyboard is still suggesting for: once it arrives the box is empty. A message that truly fails still comes back with a note | B-25 |
@@ -49,9 +51,9 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-07 | P3 | feature | needs design | Remote desktop in the browser |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
-| B-31 | P1 | feature | in progress | The browser History view is hard to read: small monospace prose, a muddy gray on purple, and a framed tool-step bar after nearly every paragraph |
+| B-31 | P1 | feature | verify | The browser History view is hard to read: small monospace prose, a muddy gray on purple, and a framed tool-step bar after nearly every paragraph |
 | B-30 | P1 | bug | open | `install:win` restarts the login service, and in that gap an open guildhall room grabs port 4319, so the new headless keeps exiting while the room serves the old build |
-| B-29 | P1 | feature | in progress | A Windows taskbar (system tray) icon to control guildhall, like the Mac's menu bar app |
+| B-29 | P1 | feature | verify | A Windows taskbar (system tray) icon to control guildhall, like the Mac's menu bar app |
 | B-28 | P2 | bug | open | A notify setting guildhall reads as invalid is saved back as null, silently turning notifications off (the PC lost its setting this way, or similar) |
 | B-27 | P1 | bug | verify | On Windows the first guildhall to hold the local pipe stays the only notifier until it exits, so an old room keeps sending with old code (no computer in links, old names) after an update |
 | B-26 | P1 | bug | verify | Codex on Windows/herdr: chat named after the home folder instead of its thread name, not linked to its herdr pane, and shown "done" while working (Windows does not move an open file's mtime) |
