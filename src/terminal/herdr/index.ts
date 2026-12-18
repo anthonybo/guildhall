@@ -291,5 +291,20 @@ export function herdrHost(opts: HerdrOptions = {}): Host {
 			if (!ws || !ID.test(ws)) return fail(`no herdr workspace ${position}`)
 			return done(await run(['workspace', 'focus', ws]))
 		},
+
+		async focus(ref) {
+			const pane = ref.surface
+			if (!ID.test(ref.workspace) || (pane !== undefined && !ID.test(pane))) return fail('not a herdr pane')
+			const ws = await run(['workspace', 'focus', ref.workspace])
+			if (!ws.ok || !pane) return done(ws)
+			// The workspace alone shows whichever of its tabs was last up; a session in a
+			// second tab needs that tab too. herdr's CLI focuses a tab but not a pane
+			// (measured on the PC, herdr 0.9.x), so a pane split beside another is
+			// in view but may not hold the cursor.
+			const got = result<{ pane?: { tab_id?: string }; tab_id?: string }>(await run(['pane', 'get', pane]))
+			const tab = got.ok ? (got.result.pane?.tab_id ?? got.result.tab_id) : undefined
+			if (!tab || !ID.test(tab)) return done(ws)
+			return done(await run(['tab', 'focus', tab]))
+		},
 	}
 }

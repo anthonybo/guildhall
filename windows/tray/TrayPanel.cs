@@ -291,7 +291,7 @@ namespace GuildhallTray
 			}
 		}
 
-		internal void Open(Session s) { app.OpenBrowserView(s); }
+		internal void Open(Session s) { app.OpenSession(s); }
 
 		/** An unknown AI gets a neutral dot rather than being drawn as Claude, as the room does. */
 		internal static string Mark(string agent)
@@ -327,7 +327,7 @@ namespace GuildhallTray
 				Margin = new Padding(0, 2, 0, 2);
 				Cursor = Cursors.Hand;
 				DoubleBuffered = true;
-				new ToolTip().SetToolTip(this, "Open this session in the browser view");
+				new ToolTip().SetToolTip(this, "Open this session's terminal");
 			}
 
 			protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); base.OnMouseEnter(e); }

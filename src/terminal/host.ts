@@ -131,6 +131,9 @@ export interface Host {
 	reveal?(pane: PaneRef): Promise<string>
 	/** Bring the host's tab at a 1-based position to the front (the room's number keys). */
 	jump?(position: number): Promise<Result>
+	/** Bring this pane's workspace and tab to the front inside the host (a tray row click).
+	 *  Raising the host's WINDOW is the caller's job: only it holds the user's click. */
+	focus?(pane: PaneRef): Promise<Result>
 	/** Hold a pane at a client's size while it is looked at, and let it go. */
 	fit?: {
 		on(pane: PaneRef, client: string, cols: number, rows: number): Promise<Result>

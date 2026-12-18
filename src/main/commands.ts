@@ -163,7 +163,7 @@ if (process.argv.includes('--set-passcode')) {
  * exit.
  */
 {
-	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|set-tray|share|set-control|codex|no-codex|qwen|no-qwen|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach|on)$|^-[vh]$/
+	const known = /^--(once|bench|guard|headless|demo|serve|no-serve|no-awake|port|version|help|usage|sessions|config|set-serve|set-tray|focus|share|set-control|codex|no-codex|qwen|no-qwen|upgrade|set-control-password|set-passcode|pick-port|servers|stop-server|port-free|cmux-reach|on)$|^-[vh]$/
 	const stray = process.argv.slice(2).filter((a) => a.startsWith('-') && !known.test(a))
 	if (stray.length) {
 		console.error(`guildhall: unknown option ${stray[0]} — see guildhall --help`)
@@ -356,6 +356,26 @@ if (process.argv.includes('--usage')) {
 	}
 }
 /**
+ * Bring a session's pane forward in its terminal host: what a Windows tray row click runs
+ * before raising the herdr window. The ids come from bar.json, which the tray already reads,
+ * so this needs no server and no session lookup.
+ */
+{
+	const i = process.argv.indexOf('--focus')
+	if (i > 0) {
+		const [name, workspace, surface] = process.argv.slice(i + 1)
+		const { hostOf } = await import('../terminal/index.ts')
+		const host = hostOf(name as never)
+		if (!host?.focus || !workspace) {
+			console.error('guildhall --focus <host> <workspace> [pane]  (a host that can bring a pane forward: herdr)')
+			process.exit(2)
+		}
+		const r = await host.focus({ host: host.name, workspace, ...(surface ? { surface } : {}) })
+		if (!r.ok) console.error(r.error)
+		process.exit(r.ok ? 0 : 1)
+	}
+}
+/**
  * The resolved settings as JSON, then exit.
  *
  * So that nothing else has to re-implement the defaults or the validation. The
@@ -399,6 +419,7 @@ watching
   guildhall --config       print the resolved settings as JSON and exit
   guildhall --set-serve on|off   serve the browser view at login, or stop
   guildhall --set-tray on|off    Windows: the taskbar icon, built here and started at logon
+  guildhall --focus <host> <ws> [pane]  bring a session's pane forward in herdr (the tray's row click)
   guildhall --share tailscale|network|local   who can reach it (default: your Tailscale devices)
   guildhall --set-control on|off   let a browser with the control password type into sessions
   guildhall --demo         a fictional office; never reads the real registry

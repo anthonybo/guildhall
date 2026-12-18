@@ -124,6 +124,22 @@ namespace GuildhallTray
 			Process.Start(string.Format("http://127.0.0.1:{0}/", tools.Port()));
 		}
 
+		/**
+		 * A row click: that session's terminal, as the Mac panel jumps to its cmux tab. The
+		 * window is raised here and now, while this process still holds the user's click
+		 * (Windows lets only that process take the foreground); guildhall --focus then picks
+		 * the workspace and tab inside herdr. A session with no pane, or no herdr window to
+		 * raise, opens the browser view instead, so a click always lands somewhere.
+		 */
+		public void OpenSession(Session s)
+		{
+			if (string.IsNullOrEmpty(s.Workspace) || string.IsNullOrEmpty(s.Host) || !tools.Ready) { OpenBrowserView(s); return; }
+			panel.Hide();
+			if (!HostWindow.Raise(log)) { OpenBrowserView(s); return; }
+			var args = string.IsNullOrEmpty(s.Surface) ? new[] { "--focus", s.Host, s.Workspace } : new[] { "--focus", s.Host, s.Workspace, s.Surface };
+			tools.RunAsync(panel, delegate (Result r) { if (!r.Ok) log.Say("focus: " + First(r.Output)); }, null, args);
+		}
+
 		public void ToggleService()
 		{
 			var state = State;

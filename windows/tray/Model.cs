@@ -17,7 +17,7 @@ namespace GuildhallTray
 
 	class Session
 	{
-		public string Id, Name, Proj, State, Title, Doing, Workspace, Agent, ToolKind, Agents;
+		public string Id, Name, Proj, State, Title, Doing, Workspace, Surface, Host, Agent, ToolKind, Agents;
 		public double Stale, CtxUsed, CtxLimit;
 		public int Level, Tab;
 		public bool Unread;
@@ -105,7 +105,7 @@ namespace GuildhallTray
 				var s = new Session
 				{
 					Id = Str(d, "id"), Name = Str(d, "name") ?? "", Proj = Str(d, "proj"), State = Str(d, "state") ?? "",
-					Title = Str(d, "title"), Doing = Str(d, "doing"), Workspace = Str(d, "workspace"), Agent = Str(d, "agent"),
+					Title = Str(d, "title"), Doing = Str(d, "doing"), Workspace = Str(d, "workspace"), Surface = Str(d, "surface"), Host = Str(d, "host"), Agent = Str(d, "agent"),
 					ToolKind = Str(d, "toolKind"), Agents = Str(d, "agents"),
 					Stale = Num(d, "stale", 0), CtxUsed = Num(d, "ctxUsed", 0), CtxLimit = Num(d, "ctxLimit", 0),
 					Level = (int)Num(d, "level", 0), Tab = (int)Num(d, "tab", 0), Unread = Get(d, "unread") is bool && (bool)Get(d, "unread"),

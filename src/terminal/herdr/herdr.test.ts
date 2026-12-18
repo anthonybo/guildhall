@@ -448,6 +448,20 @@ test('jump focuses the workspace with that number, asked fresh', async () => {
 	assert.equal(h.reveal, undefined)
 })
 
+test("focus brings the pane's workspace and then its own tab forward", async () => {
+	const f = fake((a) => (a[0] === 'pane' && a[1] === 'get' ? { ok: true, out: JSON.stringify({ result: { pane: { pane_id: 'w2:p3', tab_id: 'w2:t4' } } }) } : a[0] === 'tab' && a[1] === 'focus' ? { ok: true, out: JSON.stringify({ result: { type: 'ok' } }) } : undefined))
+	const { h } = host(f)
+	assert.ok((await h.focus!({ host: 'herdr', workspace: 'w2', surface: 'w2:p3' })).ok)
+	assert.deepEqual(f.calls.slice(-3), [['workspace', 'focus', 'w2'], ['pane', 'get', 'w2:p3'], ['tab', 'focus', 'w2:t4']])
+})
+
+test('focus refuses an id herdr would not take, before running anything', async () => {
+	const { h, f } = host()
+	assert.equal((await h.focus!({ host: 'herdr', workspace: 'w2; rm', surface: 'w2:p1' })).ok, false)
+	assert.equal((await h.focus!({ host: 'herdr', workspace: 'w2', surface: '--all' })).ok, false)
+	assert.equal(f.calls.length, 0)
+})
+
 // --- the CLI -------------------------------------------------------------------------------
 
 test('finding herdr: the override, then PATH, then where its installer puts it', () => {
