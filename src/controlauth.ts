@@ -110,7 +110,21 @@ export function hasControlPass(): boolean {
 	}
 }
 
-/** Forget nothing cached — the file is read per check, so a change takes at once. */
+/**
+ * Passwords already proven against the stored hash, as SHA-256 digests (never the
+ * password), and which stored hash they were proven against.
+ *
+ * Every read a browser makes carries the password, and each check is a deliberate
+ * ~45 cpu-ms of scrypt (measured here: 89 ms at N=32768, so about half at N). A
+ * terminal polled every 2 s paid that continuously, and the desktop view (B-07),
+ * at two pictures a second, would have spent ~9% of a core on checking alone. The
+ * cost exists to slow a guesser, and a guess is never in this set, so remembering a
+ * success gives nothing away. Keyed by the stored line, so changing the password
+ * forgets every one at once, as before.
+ */
+let proven: { stored: string; digests: Set<string> } | undefined
+
+/** The file is read per check, so a changed password takes at once. */
 export function controlAllowed(offered: string | undefined): boolean {
 	if (!offered) return false
 	let stored: string
@@ -121,6 +135,8 @@ export function controlAllowed(offered: string | undefined): boolean {
 	}
 	const [tag, , saltHex, keyHex] = stored.split('$')
 	if (tag !== 'scrypt' || !saltHex || !keyHex) return false
+	const digest = crypto.createHash('sha256').update(offered).digest('hex')
+	if (proven?.stored === stored && proven.digests.has(digest)) return true
 	let want: Buffer
 	let got: Buffer
 	try {
@@ -129,7 +145,12 @@ export function controlAllowed(offered: string | undefined): boolean {
 	} catch {
 		return false
 	}
-	return want.length === got.length && crypto.timingSafeEqual(want, got)
+	const ok = want.length === got.length && crypto.timingSafeEqual(want, got)
+	if (ok) {
+		if (proven?.stored !== stored) proven = { stored, digests: new Set() }
+		proven.digests.add(digest)
+	}
+	return ok
 }
 
 /* ── throttle ──
@@ -198,8 +219,9 @@ export function controlLockedFor(addr: string, now = Date.now()) {
 export function controlAttempt(addr: string, offered: string | undefined, now = Date.now()): boolean {
 	if (controlLockedFor(addr, now) > 0) return false
 	if (controlAllowed(offered)) {
-		attempts().delete(addr)
-		saveThrottle()
+		// Written only when there was something to forget: a file write on every
+		// successful read was paid once per poll, forever.
+		if (attempts().delete(addr)) saveThrottle()
 		return true
 	}
 	const prior = attempts().get(addr)

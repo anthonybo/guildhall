@@ -33,6 +33,21 @@ test('the right passphrase is accepted and a wrong one is not', () => {
 	assert.ok(!controlAllowed(''))
 })
 
+test('a proven passphrase is not re-hashed on every read, and a new one forgets it', () => {
+	// Each read a browser makes carries the password; at the desktop view's two
+	// pictures a second, ~45 ms of scrypt per check was ~9% of a core.
+	setControlPass(GOOD)
+	assert.ok(controlAllowed(GOOD))
+	const t = process.cpuUsage()
+	for (let i = 0; i < 20; i++) assert.ok(controlAllowed(GOOD))
+	const ms = (process.cpuUsage(t).user + process.cpuUsage(t).system) / 1000
+	assert.ok(ms < 100, `20 repeat checks took ${ms.toFixed(0)} cpu-ms: they are being re-hashed`)
+	assert.ok(!controlAllowed(`${GOOD}x`), 'a wrong one is still checked, and refused')
+	setControlPass('TEST-ONLY-another-phrase') // allow-secret: a test fixture, and it says so
+	assert.ok(!controlAllowed(GOOD), 'the old password still works after a change')
+	assert.ok(controlAllowed('TEST-ONLY-another-phrase')) // allow-secret: a test fixture, and it says so
+})
+
 test('a phrase too short or too repetitive is refused', () => {
 	// Eight, because the throttle allows roughly 405 guesses a year and eight
 	// lowercase letters is 2.1e11 combinations. Online guessing is not the threat;
