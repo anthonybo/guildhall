@@ -18,7 +18,8 @@
 import { spawnSync } from 'node:child_process'
 import { hashes } from './hashes.mjs'
 
-const files = () => hashes(['web/app.js', 'web/app.css'])
+// desk.js: the desktop view, a second bundle loaded on demand (web/deskbutton.ts).
+const files = () => hashes(['web/app.js', 'web/desk.js', 'web/app.css'])
 const before = files()
 const npm = process.env.npm_execpath
 const r = npm

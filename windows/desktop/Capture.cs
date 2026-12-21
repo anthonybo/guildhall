@@ -11,7 +11,10 @@
 //   grab <screen> <width> <q>   -> I  a JPEG; S  nothing changed since the last grab
 //                                  of this screen and width; E  why it could not
 //                                  (screen -1 is every screen side by side)
-//   stats                       -> J  {"cpuMs":..}
+//   stats                       -> J  {"cpuMs":..,"grabs":..,"wallMs":{stage:ms}}
+//   procs                       -> J  this session's processes (Procs.cs)
+//   kill <pid> <name>           -> J  {"ok":true}; E  why not
+
 // Every reply is a type byte, a little-endian int32 length, then that many bytes.
 //
 // GDI (StretchBlt from the screen DC) rather than Desktop Duplication or
@@ -73,6 +76,13 @@ static class Capture {
 				if (a[0] == "screens") Reply('J', Encoding.UTF8.GetBytes(Screens()));
 				else if (a[0] == "grab" && a.Length >= 4) Grab(int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]), a.Length > 4 ? a[4] : "h");
 				else if (a[0] == "stats") Reply('J', Encoding.UTF8.GetBytes(Stats()));
+				else if (a[0] == "procs") Reply('J', Encoding.UTF8.GetBytes(Procs.List()));
+				else if (a[0] == "kill" && a.Length >= 3) {
+					// The name is the rest of the line: a process name can contain spaces.
+					string why = Procs.Kill(int.Parse(a[1]), line.Trim().Substring(line.Trim().IndexOf(' ', 5) + 1));
+					if (why == null) Reply('J', Encoding.UTF8.GetBytes("{\"ok\":true}"));
+					else Reply('E', Encoding.UTF8.GetBytes(why));
+				}
 				else Reply('E', Encoding.UTF8.GetBytes("unknown command"));
 			} catch (Exception e) {
 				Reply('E', Encoding.UTF8.GetBytes(e.Message));

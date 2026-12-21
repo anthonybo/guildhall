@@ -444,6 +444,9 @@
   .max-h-\[60\%\] {
     max-height: 60%;
   }
+  .max-h-\[60vh\] {
+    max-height: 60vh;
+  }
   .max-h-\[70vh\] {
     max-height: 70vh;
   }
@@ -761,8 +764,20 @@
       border-color: color-mix(in oklab, var(--color-hot) 40%, transparent);
     }
   }
+  .border-hot\/60 {
+    border-color: color-mix(in srgb, #ff5f5f 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-hot) 60%, transparent);
+    }
+  }
   .border-line {
     border-color: var(--color-line);
+  }
+  .border-line\/50 {
+    border-color: color-mix(in srgb, #302c40 50%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-line) 50%, transparent);
+    }
   }
   .border-line\/60 {
     border-color: color-mix(in srgb, #302c40 60%, transparent);
@@ -868,6 +883,9 @@
     @supports (color: color-mix(in lab, red, red)) {
       background-color: color-mix(in oklab, var(--color-gold) 10%, transparent);
     }
+  }
+  .bg-hot {
+    background-color: var(--color-hot);
   }
   .bg-hot\/10 {
     background-color: color-mix(in srgb, #ff5f5f 10%, transparent);
@@ -1335,6 +1353,9 @@
   .opacity-40 {
     opacity: 40%;
   }
+  .opacity-50 {
+    opacity: 50%;
+  }
   .opacity-70 {
     opacity: 70%;
   }
@@ -1658,6 +1679,9 @@
     }
     .min-\[560px\]\:py-2\.5 {
       padding-block: calc(var(--spacing) * 2.5);
+    }
+    .min-\[560px\]\:text-\[0\.8rem\] {
+      font-size: 0.8rem;
     }
     .min-\[560px\]\:text-\[0\.82rem\] {
       font-size: 0.82rem;

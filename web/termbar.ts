@@ -2,7 +2,7 @@
 import { tap } from './dom.ts'
 import { openTranscript } from './transcript.ts'
 import { fitButton } from './termfit.ts'
-import { DESK_ICON, desktopOpen, toggleDesktop } from './desktop.ts'
+import { DESK_ICON, desktopOpen, toggleDesktop } from './deskbutton.ts'
 import { hooks, repaintSoon, saveKeypad, saveWrap, term, token } from './termstate.ts'
 
 /**

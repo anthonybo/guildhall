@@ -12,7 +12,8 @@
 import type { Grid } from './grid.ts'
 import type { PaneInfo } from './panes.ts'
 
-export const KEY = 'guildhall.control'
+import { KEY, token } from './controlkey.ts'
+export { KEY, token }
 const WRAP = 'guildhall.terminal.wrap'
 const KEYPAD = 'guildhall.terminal.keys'
 
@@ -222,7 +223,6 @@ export function newKey(): string | null {
 	}
 }
 
-export const token = () => sessionStorage.getItem(KEY) ?? ''
 
 export async function api(path: string, init: RequestInit = {}, deadline = 20_000) {
 	// Every call gets a deadline. A fetch without one never settles — a phone

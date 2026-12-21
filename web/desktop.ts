@@ -8,12 +8,10 @@
  * The next picture is fetched only once the last one has arrived, so a slow phone
  * gets fewer pictures rather than a queue of them.
  */
-import { KEY, token } from './termstate.ts'
+import { KEY, token } from './controlkey.ts'
+import { mountProcs } from './processes.ts'
 
 const PLACE = 'guildhall.desktop'
-/** The monitor mark, as drawn in the page header (index.html #deskbtn). */
-export const DESK_ICON =
-	'<svg viewBox="0 0 16 16" width="15" height="15" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><rect x="1" y="2" width="14" height="1"/><rect x="1" y="10" width="14" height="1"/><rect x="1" y="2" width="1" height="9"/><rect x="14" y="2" width="1" height="9"/><rect x="7" y="11" width="2" height="2"/><rect x="4" y="13" width="8" height="1"/></svg>'
 /** Between pictures, from the arrival of one to the request for the next: about two a
  *  second in the corner, three full screen. The server caps it again (MIN_GAP_MS). */
 const GAP_MS = 500
@@ -35,6 +33,9 @@ let tag = ''
 let timer: ReturnType<typeof setTimeout> | undefined
 let running = false
 let busy = false
+/** The Processes tab is showing instead of the picture. */
+let listing = false
+let stopList = () => {}
 /** How many answers in a row were "unchanged". */
 let still = 0
 let url = ''
@@ -69,7 +70,7 @@ async function tick() {
 	timer = undefined
 	// One loop, ever: a screen switch or a tab coming back while a picture is on its
 	// way would otherwise start a second one beside it.
-	if (!running || document.hidden || busy) return
+	if (!running || document.hidden || busy || listing) return
 	busy = true
 	await fetchOne().finally(() => (busy = false))
 	const base = full() ? GAP_FULL_MS : GAP_MS
@@ -217,9 +218,41 @@ function build() {
 		}
 		tag = '' // a different size: the next picture must come, not a 304
 	})
+	// The process list (processes.ts) in the same window, so a frozen game can be seen
+	// and ended without leaving it. While the list shows, no pictures are taken.
+	const tab = button('Processes', 'Show the programs running on this computer')
+	tab.classList.add('px-1.5', 'border', 'border-line')
+	const list = document.createElement('div')
+	list.hidden = true
+	const procs = mountProcs(list, () => {
+		showList(false)
+		unlock()
+	})
+	const showList = (on: boolean) => {
+		listing = on
+		tab.textContent = on ? 'Screen' : 'Processes'
+		tab.title = on ? 'Back to the screen' : 'Show the programs running on this computer'
+		list.hidden = !on
+		body.hidden = on
+		pick.classList.toggle('invisible', on)
+		if (on) {
+			clearTimeout(timer)
+			timer = undefined
+			procs.start()
+		} else {
+			procs.stop()
+			tag = '' // the picture is stale by now: ask for a full one
+			if (running) void tick()
+		}
+	}
+	tab.addEventListener('click', () => showList(!listing))
+	stopList = () => {
+		procs.stop()
+		if (listing) showList(false)
+	}
 	const x = button('✕', 'Close the desktop view')
 	x.addEventListener('click', () => toggleDesktop(false))
-	bar.append(name, pick, max, x)
+	bar.append(name, tab, pick, max, x)
 	const body = document.createElement('div')
 	body.className = 'dt-body relative min-h-24 bg-black [.dt-max_&]:min-h-0 [.dt-max_&]:flex-1'
 	img = document.createElement('img')
@@ -236,7 +269,7 @@ function build() {
 	const grip = document.createElement('div')
 	grip.className = 'absolute right-0 bottom-0 h-5 w-5 cursor-nwse-resize touch-none [.dt-max_&]:hidden'
 	grip.style.background = 'linear-gradient(135deg, transparent 50%, rgb(255 255 255 / 0.25) 50%)'
-	el.append(bar, body, grip)
+	el.append(bar, body, list, grip)
 	drag(bar, (dx, dy, from) => {
 		place.x = from.x + dx
 		place.y = from.y + dy
@@ -267,6 +300,7 @@ export function toggleDesktop(open = !running) {
 		start()
 	} else if (el) {
 		stop()
+		stopList()
 		if (document.fullscreenElement) void document.exitFullscreen()
 		el.classList.remove('dt-max')
 		el.hidden = true

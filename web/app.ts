@@ -17,7 +17,7 @@ import { busy as terminalBusy, isOpen as terminalOpen, mountTerminal, show as sh
 import { closeTranscript, transcriptOpen } from './transcript.ts'
 import { mountSettings, settings } from './settings.ts'
 import { close as closePress, isOpen as pressOpen, mountPress, show as showPress } from './press.ts'
-import { toggleDesktop } from './desktop.ts'
+import { toggleDesktop } from './deskbutton.ts'
 import { isOpen as newOpen, mountNewSession, show as showNewSession } from './newsession.ts'
 import { grantsWaiting, mountGrants } from './grants.ts'
 

@@ -27,7 +27,7 @@ import { MIME, send } from './http.ts'
  */
 export function clientStamp(root: string) {
 	let stamp = ''
-	for (const name of ['app.js', 'app.css', 'index.html']) {
+	for (const name of ['app.js', 'desk.js', 'app.css', 'index.html']) {
 		try {
 			const s = fs.statSync(path.join(root, 'web', name))
 			stamp += `${s.size}:${Math.round(s.mtimeMs)};`

@@ -18,8 +18,6 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
-| V-22 | pending@58377f4 | On the PC's guildhall page (after its service restarts on feature/desktop-view): press 'desktop' in the header. A small window opens on your main screen showing it live, with the pointer. Drag it by its title, resize from the corner, pick another screen or All, and ⤢ / double-click for full screen. Close it, and within ~10 s no guildhall-desktop process is left in Task Manager | B-07 |
-| V-21 | pending@feb47ca | Nothing to try: commits and releases no longer fail when the open sessions happen to span only two rank colors | B-33 |
 | V-20 | pending@8c772bf | On the PC: the guildhall icon is in the taskbar; it turns orange/green with a count when sessions need you/work; left-click opens a steady panel that is already filled, logo not cut off, each row marked ✳ Claude / ◆ Codex / ✡ Qwen; clicking a row brings that session's herdr pane forward; right-click menu starts/stops the server | B-29 |
 | V-19 | pending@aaf63c8 | Open a session's History in the browser: the conversation is in a clear proportional font on a dark, near-neutral ground, full width; tool steps are quiet single lines between paragraphs, not boxes; code stands out in a light-washed mono | B-31 |
 | V-18 | pending@1d5d9cb | After an update and a restart of the login service, notifications come from the new code (links name the computer) even with an older guildhall room still open; closing and reopening the room does not take sending back to old code | B-27 |
@@ -50,10 +48,9 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-04 | P2 | tech | open | Perf gate "terminal frame" fails on a busy machine and blocks commits |
 | B-05 | P2 | tech | open | Try two iPhone flows by hand: reopen a closed session in its own tab; start one in a project's existing pane |
 | B-06 | P3 | feature | open | Let the arrow, Enter and Esc keys drive the backlog pane while it is on screen |
-| B-07 | P1 | feature | verify | Watch a computer's desktop from guildhall: a button (with or without a terminal open) opens a movable picture-in-picture view of one screen, a chosen screen or all of them, with a full-screen option; only for whoever may see that computer's terminals, over Tailscale; view-only for now (control later); browser first, iPhone app after |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
-| B-33 | P1 | bug | verify | The test "live sessions land on distinct levels" reads this Mac's open sessions and fails whenever fewer than 3 rank colors happen to be open (4 sessions at levels 17-19 and 44 blocked a commit), so commits and releases fail for reasons unrelated to the change |
+| B-34 | P1 | feature | in progress | A process list for a computer, with a way to end a stuck one (e.g. force-close Path of Exile 2 when a test hangs it); only for whoever may control that computer's terminals, over Tailscale |
 | B-32 | P2 | bug | open | On Windows, `--servers` lists the login service's own headless as `service:false`, and `--set-serve on` calls it "a guildhall room" before restarting it (the same detection gap behind B-30's misleading message) |
 | B-31 | P1 | feature | verify | The browser History view is hard to read: small monospace prose, a muddy gray on purple, and a framed tool-step bar after nearly every paragraph |
 | B-30 | P1 | bug | open | `install:win` restarts the login service, and in that gap an open guildhall room grabs port 4319, so the new headless keeps exiting while the room serves the old build |
@@ -128,4 +125,8 @@ item here, `backlog reopen B-07` moves it back.
 
 | ID | Closed | What |
 |----|--------|------|
+| V-21 | verified 2026-12-20: nothing to try; commits and the v0.17.1 release passed with two tiers open | Nothing to try: commits and releases no longer fail when the open sessions happen to span only two rank colors (for B-33) |
+| B-33 | verified 2026-12-20 (V-21) · P1 bug | The test "live sessions land on distinct levels" reads this Mac's open sessions and fails whenever fewer than 3 rank colors happen to be open (4 sessions at levels 17-19 and 44 blocked a commit), so commits and releases fail for reasons unrelated to the change |
+| V-22 | verified 2026-12-20: owner: working pretty well, tested from the Mac's browser | On the PC's guildhall page (after its service restarts on feature/desktop-view): press 'desktop' in the header. A small window opens on your main screen showing it live, with the pointer. Drag it by its title, resize from the corner, pick another screen or All, and ⤢ / double-click for full screen. Close it, and within ~10 s no guildhall-desktop process is left in Task Manager (for B-07) |
+| B-07 | verified 2026-12-20 (V-22) · P1 feature | Watch a computer's desktop from guildhall: a button (with or without a terminal open) opens a movable picture-in-picture view of one screen, a chosen screen or all of them, with a full-screen option; only for whoever may see that computer's terminals, over Tailscale; view-only for now (control later); browser first, iPhone app after |
 | B-03 | released 2026-12-05 as v0.16.2 (1489bea) · P1 tech · was open | Release the unreleased iPhone backlog work (Backlog key, backlog pane, pane grouping) |
