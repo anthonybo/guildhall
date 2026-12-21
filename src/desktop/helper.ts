@@ -69,12 +69,17 @@ async function build(): Promise<string> {
 	return exe
 }
 
-export async function startHelper(platform: NodeJS.Platform = process.platform): Promise<Helper | string> {
-	if (platform !== 'win32') return 'not on this computer yet: the desktop view and process list are Windows only for now'
+export async function startHelper(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): Promise<Helper | string> {
+	// A stand-in that speaks the same protocol (tools/fake-desktop-helper.mjs), so the
+	// desktop view and process list can be driven on a Mac: the iPhone app's UI tests,
+	// and anyone working on the browser side without a PC. Set only by whoever starts
+	// the server; it runs with the server's own rights, as the real helper does.
+	const fake = env.GUILDHALL_DESKTOP_HELPER
+	if (platform !== 'win32' && !fake) return 'not on this computer yet: the desktop view and process list are Windows only for now'
 	try {
-		const exe = await build()
+		const exe = fake ? process.execPath : await build()
 		// No `detached`: the helper belongs to this server, and its stdin is the leash.
-		const child = spawn(exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+		const child = spawn(exe, fake ? [fake] : [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
 		// An unhandled 'error' (antivirus deleting the .exe, say) would take the whole
 		// server down; as an exit, the feed just stops and the view says so.
 		child.on('error', () => child.emit('exit'))
