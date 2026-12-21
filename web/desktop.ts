@@ -11,6 +11,9 @@
 import { KEY, token } from './termstate.ts'
 
 const PLACE = 'guildhall.desktop'
+/** The monitor mark, as drawn in the page header (index.html #deskbtn). */
+export const DESK_ICON =
+	'<svg viewBox="0 0 16 16" width="15" height="15" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><rect x="1" y="2" width="14" height="1"/><rect x="1" y="10" width="14" height="1"/><rect x="1" y="2" width="1" height="9"/><rect x="14" y="2" width="1" height="9"/><rect x="7" y="11" width="2" height="2"/><rect x="4" y="13" width="8" height="1"/></svg>'
 /** Between pictures, from the arrival of one to the request for the next: about two a
  *  second in the corner, three full screen. The server caps it again (MIN_GAP_MS). */
 const GAP_MS = 500
@@ -268,5 +271,5 @@ export function toggleDesktop(open = !running) {
 		el.classList.remove('dt-max')
 		el.hidden = true
 	}
-	document.querySelector('#deskbtn')?.setAttribute('aria-expanded', String(open))
+	for (const b of document.querySelectorAll('#deskbtn, [data-desk]')) b.setAttribute('aria-expanded', String(open))
 }
