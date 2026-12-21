@@ -29,6 +29,7 @@ export type Helper = {
 	stdout: { on(ev: 'data', f: (b: Buffer) => void): unknown }
 	on(ev: 'exit', f: () => void): unknown
 	kill(): unknown
+	pid?: number
 }
 
 /** Stopped this long after the last request. Long enough to ride out a poll gap and a
@@ -75,6 +76,22 @@ export class Feed {
 
 	get running() {
 		return !!this.child
+	}
+
+	/** The helper's pid while it runs, so it can be refused as a target. */
+	get pid() {
+		return this.child?.pid
+	}
+
+	/** Any helper command that answers JSON: its parsed answer, or why not. */
+	async json<T>(line: string): Promise<{ ok: true; value: T } | { ok: false; why: string }> {
+		const r = await this.ask(line).catch((e: Error) => ({ type: 'E', body: Buffer.from(e.message) }))
+		if (r.type !== 'J') return { ok: false, why: r.body.toString() || 'the desktop helper failed' }
+		try {
+			return { ok: true, value: JSON.parse(r.body.toString()) as T }
+		} catch {
+			return { ok: false, why: 'the desktop helper sent an unreadable answer' }
+		}
 	}
 
 	async screens(): Promise<Screen[] | string> {

@@ -18,9 +18,10 @@ import { type Call, MIME, send } from './http.ts'
 
 let feed: Feed | undefined
 /** Made on first use, so a server nobody watches has not even constructed one. */
-const theFeed = () => (feed ??= new Feed(() => startHelper()))
+export const theFeed = () => (feed ??= new Feed(() => startHelper()))
 
-function refused(c: Call): boolean {
+/** The terminal gate. Sends the refusal and says so; also used by procs.ts. */
+export function refused(c: Call): boolean {
 	const { res, addr, opts } = c
 	if (!opts.control?.()) return send(res, 403, MIME['.json'], '{"error":"control is off"}'), true
 	if (!controlReachable(addr)) return send(res, 403, MIME['.json'], '{"error":"control is loopback or tailnet only"}'), true

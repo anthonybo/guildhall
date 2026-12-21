@@ -37,6 +37,7 @@ import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploa
 import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
 import { desktopFrameRoute, desktopScreensRoute } from './serve/desktop.ts'
+import { killRoute, procsRoute } from './serve/procs.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
 import { grantsHeld, revokeAll, waitingRequests } from './grants.ts'
 import { grantApproveRoute, grantDenyRoute, grantPollRoute, grantRequestRoute, grantRevokeRoute, grantsRoute, viewByGrant } from './serve/grants.ts'
@@ -57,6 +58,7 @@ const ACTS = new Map<string, (c: Call) => Promise<void>>([
 	['/api/key', keyRoute],
 	['/api/fit', fitRoute],
 	['/api/look', lookRoute],
+	['/api/desktop/kill', killRoute],
 	// Asking needs no credential (that is the point of asking), but each route makes its own
 	// checks: control on, loopback or tailnet, and for the other three the password only.
 	['/api/grant/request', grantRequestRoute],
@@ -78,6 +80,7 @@ const READS = new Map<string, (c: Call) => Promise<void>>([
 	['/api/grants', grantsRoute],
 	['/api/desktop/screens', desktopScreensRoute],
 	['/api/desktop/frame', desktopFrameRoute],
+	['/api/desktop/procs', procsRoute],
 ])
 
 /**

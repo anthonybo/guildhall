@@ -124,6 +124,14 @@ test('desktop: a computer without a helper says why instead of failing silently'
 	assert.equal(await feed.screens(), 'not on this computer yet')
 })
 
+test('desktop: a JSON command answers its value, and an E answer is the reason', async () => {
+	const h = fake((line) => (line === 'procs' ? frame('J', Buffer.from('[{"pid":5,"name":"game"}]')) : frame('E', Buffer.from('Windows refused'))))
+	const feed = new Feed(async () => h as unknown as Helper)
+	assert.deepEqual(await feed.json('procs'), { ok: true, value: [{ pid: 5, name: 'game' }] })
+	assert.deepEqual(await feed.json('kill 5 game'), { ok: false, why: 'Windows refused' })
+	feed.stop()
+})
+
 test('desktop: widths come in steps, within sane bounds', () => {
 	assert.equal(stepWidth(641), 800)
 	assert.equal(stepWidth(10), 320)

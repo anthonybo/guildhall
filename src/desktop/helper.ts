@@ -19,10 +19,18 @@ import { cacheDir } from '../platform/paths.ts'
 import { cscPath } from '../platform/tray-win32.ts'
 import type { Helper } from './feed.ts'
 
-const SOURCE = () => path.join(ROOT, 'windows', 'desktop', 'Capture.cs')
+/** The helper's sources (Capture.cs, Procs.cs), in a stable order so the build hash is. */
+export const sources = (root = ROOT) => {
+	const dir = path.join(root, 'windows', 'desktop')
+	return fs
+		.readdirSync(dir)
+		.filter((f) => f.endsWith('.cs'))
+		.sort()
+		.map((f) => path.join(dir, f))
+}
 
 /** csc's arguments: a console program (no window is ever shown: it is spawned hidden). */
-export const cscArgs = (out: string, file: string) => [
+export const cscArgs = (out: string, files: string[]) => [
 	'/nologo',
 	'/target:exe',
 	'/optimize+',
@@ -31,7 +39,7 @@ export const cscArgs = (out: string, file: string) => [
 	'/r:System.dll',
 	'/r:System.Drawing.dll',
 	'/r:System.Windows.Forms.dll',
-	file,
+	...files,
 ]
 
 /** Where the build for this exact source lives. */
@@ -49,20 +57,20 @@ const run = (cmd: string, args: string[]) =>
 	})
 
 async function build(): Promise<string> {
-	const file = SOURCE()
-	const exe = exeFor(fs.readFileSync(file, 'utf8'))
+	const files = sources()
+	const exe = exeFor(files.map((f) => fs.readFileSync(f, 'utf8')).join('\0'))
 	if (fs.existsSync(exe)) return exe
 	const csc = cscPath()
 	if (!csc) throw new Error('no C# compiler on this PC (.NET Framework 4 is missing)')
 	fs.mkdirSync(path.dirname(exe), { recursive: true })
-	const r = await run(csc, cscArgs(exe, file))
+	const r = await run(csc, cscArgs(exe, files))
 	if (!r.ok) throw new Error(`the capture helper did not build: ${r.out.split('\n').slice(-3).join(' ')}`)
 	// Older builds are left for a restart to stop using; they are a few KB each.
 	return exe
 }
 
 export async function startHelper(platform: NodeJS.Platform = process.platform): Promise<Helper | string> {
-	if (platform !== 'win32') return 'the desktop view is not on this computer yet (Windows only for now)'
+	if (platform !== 'win32') return 'not on this computer yet: the desktop view and process list are Windows only for now'
 	try {
 		const exe = await build()
 		// No `detached`: the helper belongs to this server, and its stdin is the leash.
