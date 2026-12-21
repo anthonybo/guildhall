@@ -18,6 +18,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-22 | pending@58377f4 | On the PC's guildhall page (after its service restarts on feature/desktop-view): press 'desktop' in the header. A small window opens on your main screen showing it live, with the pointer. Drag it by its title, resize from the corner, pick another screen or All, and ⤢ / double-click for full screen. Close it, and within ~10 s no guildhall-desktop process is left in Task Manager | B-07 |
 | V-21 | pending@feb47ca | Nothing to try: commits and releases no longer fail when the open sessions happen to span only two rank colors | B-33 |
 | V-20 | pending@8c772bf | On the PC: the guildhall icon is in the taskbar; it turns orange/green with a count when sessions need you/work; left-click opens a steady panel that is already filled, logo not cut off, each row marked ✳ Claude / ◆ Codex / ✡ Qwen; clicking a row brings that session's herdr pane forward; right-click menu starts/stops the server | B-29 |
 | V-19 | pending@aaf63c8 | Open a session's History in the browser: the conversation is in a clear proportional font on a dark, near-neutral ground, full width; tool steps are quiet single lines between paragraphs, not boxes; code stands out in a light-washed mono | B-31 |
@@ -49,7 +50,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-04 | P2 | tech | open | Perf gate "terminal frame" fails on a busy machine and blocks commits |
 | B-05 | P2 | tech | open | Try two iPhone flows by hand: reopen a closed session in its own tab; start one in a project's existing pane |
 | B-06 | P3 | feature | open | Let the arrow, Enter and Esc keys drive the backlog pane while it is on screen |
-| B-07 | P1 | feature | in progress | Watch a computer's desktop from guildhall: a button (with or without a terminal open) opens a movable picture-in-picture view of one screen, a chosen screen or all of them, with a full-screen option; only for whoever may see that computer's terminals, over Tailscale; view-only for now (control later); browser first, iPhone app after |
+| B-07 | P1 | feature | verify | Watch a computer's desktop from guildhall: a button (with or without a terminal open) opens a movable picture-in-picture view of one screen, a chosen screen or all of them, with a full-screen option; only for whoever may see that computer's terminals, over Tailscale; view-only for now (control later); browser first, iPhone app after |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
 | B-33 | P1 | bug | verify | The test "live sessions land on distinct levels" reads this Mac's open sessions and fails whenever fewer than 3 rank colors happen to be open (4 sessions at levels 17-19 and 44 blocked a commit), so commits and releases fail for reasons unrelated to the change |
