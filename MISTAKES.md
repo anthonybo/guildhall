@@ -1505,3 +1505,19 @@ composer, and the row said working for as long as anyone watched.
 **Rule:** a request with a `subagentId` is not the session's. And for a new harness, invented
 fixtures prove the parser, not the premise: watch one real session end before trusting a
 "working" rule.
+
+## Cheaper scaling to cut the desktop view's cost (B-07)
+
+**Status: not used.** The Windows capture helper scales the screen with GDI `StretchBlt`.
+The first PC measurement was 23 cpu-ms a picture at 640px and only 30 at 1920px, so the
+JPEG was not the cost. Timing each stage (cec7fb1, `stats`) put nearly all of it in the
+scale-copy, largely Windows reading the screen.
+
+| What was tried | What was measured | Why it was not kept |
+|---|---|---|
+| `COLORONCOLOR` instead of `HALFTONE` (drops pixels instead of averaging them) | One screen at 640px: 5.2 against 12.5 cpu-ms a picture | The taskbar clock is a smudge and terminal text breaks into dashes; "Task Manager" is unreadable. Fine for "is something moving", useless for watching tests |
+
+**What was done instead:** the browser asks less often while the screen is unchanged
+(500 ms doubling to 2 s on each 304, back to 500 ms on the first change), so a still
+desktop costs about a quarter as much. If it has to be cheaper still, the next step
+is Desktop Duplication (dirty rectangles, no read when nothing changed), not a rougher scaler.

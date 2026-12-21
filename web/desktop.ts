@@ -15,6 +15,11 @@ const PLACE = 'guildhall.desktop'
  *  second in the corner, three full screen. The server caps it again (MIN_GAP_MS). */
 const GAP_MS = 500
 const GAP_FULL_MS = 300
+/** A still screen is asked less and less often, up to this. Every ask costs the PC a
+ *  screen read (~12 cpu-ms for one screen at 640px, measured, nearly all of it the
+ *  scale-copy) even when the answer is "unchanged", so a desktop nobody is touching
+ *  drops from 2 reads a second to one every 2 s. The first change snaps it back. */
+const GAP_STILL_MAX_MS = 2_000
 
 type Place = { x: number; y: number; w: number; screen: number }
 
@@ -27,6 +32,8 @@ let tag = ''
 let timer: ReturnType<typeof setTimeout> | undefined
 let running = false
 let busy = false
+/** How many answers in a row were "unchanged". */
+let still = 0
 let url = ''
 
 const load = (): Place => {
@@ -62,7 +69,8 @@ async function tick() {
 	if (!running || document.hidden || busy) return
 	busy = true
 	await fetchOne().finally(() => (busy = false))
-	if (running && !timer) timer = setTimeout(tick, full() ? GAP_FULL_MS : GAP_MS)
+	const base = full() ? GAP_FULL_MS : GAP_MS
+	if (running && !timer) timer = setTimeout(tick, Math.min(GAP_STILL_MAX_MS, base * 2 ** still))
 }
 
 async function fetchOne() {
@@ -73,6 +81,7 @@ async function fetchOne() {
 			signal: AbortSignal.timeout(10_000),
 		})
 		if (!running) return
+		still = res.status === 304 ? Math.min(still + 1, 4) : 0
 		if (res.status === 200) {
 			tag = res.headers.get('etag') ?? ''
 			const next = URL.createObjectURL(await res.blob())
@@ -117,15 +126,20 @@ async function screens() {
 	if (list.length > 1) opts.push(new Option('All screens', '-1'))
 	pick.replaceChildren(...opts)
 	pick.hidden = list.length < 2
-	if (!opts.some((o) => o.value === String(place.screen))) place.screen = 0
+	// The main screen when nothing was chosen yet: Windows numbers screens in its own
+	// order, and on the PC screen 0 is not the main one (measured: it is 2).
+	if (!localStorage.getItem(PLACE) || !opts.some((o) => o.value === String(place.screen))) {
+		place.screen = list.find((s) => s.primary)?.i ?? 0
+		tag = ''
+	}
 	pick.value = String(place.screen)
 }
 
 function start() {
 	running = true
 	clearTimeout(timer)
-	void screens()
-	void tick()
+	// The list first, so the first picture is of the right screen rather than screen 0.
+	void screens().finally(() => void tick())
 }
 
 function stop() {
