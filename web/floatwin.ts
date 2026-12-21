@@ -29,6 +29,8 @@ type Opts = {
 	onClose: () => void
 	/** True while something (full screen) should freeze dragging. */
 	frozen?: () => boolean
+	/** After the size is reset, so a picture can be re-fetched at the new width. */
+	onReset?: () => void
 }
 
 export const iconButton = (label: string, title: string) => {
@@ -60,9 +62,14 @@ export function floatWin(o: Opts): FloatWin {
 	const name = document.createElement('span')
 	name.className = 'mr-auto truncate text-faint'
 	name.textContent = o.label
+	const back = iconButton('↺', 'Reset its size and place (or double-click the title)')
+	back.addEventListener('click', () => reset())
+	bar.addEventListener('dblclick', (e) => {
+		if (!(e.target as HTMLElement).closest('button,select,input')) reset()
+	})
 	const x = iconButton('✕', `Close ${o.label.toLowerCase()}`)
 	x.addEventListener('click', o.onClose)
-	bar.append(name, x)
+	bar.append(name, back, x)
 	const body = document.createElement('div')
 	body.className = 'relative flex min-h-0 flex-1 flex-col'
 	const grip = document.createElement('div')
@@ -72,12 +79,33 @@ export function floatWin(o: Opts): FloatWin {
 
 	/** Kept on screen: a window dragged half off, or remembered from a wider display,
 	 *  must never be unreachable. */
+	const apply = () =>
+		Object.assign(el.style, { left: `${place.x}px`, top: `${place.y}px`, width: `${place.w}px`, height: place.h === undefined ? '' : `${place.h}px` })
 	const fit = () => {
 		place.w = Math.max(200, Math.min(place.w, innerWidth - 8))
 		if (place.h !== undefined) place.h = Math.max(140, Math.min(place.h, innerHeight - 8))
 		place.x = Math.max(4 - place.w + 80, Math.min(place.x, innerWidth - 80))
 		place.y = Math.max(4, Math.min(place.y, innerHeight - 40))
-		Object.assign(el.style, { left: `${place.x}px`, top: `${place.y}px`, width: `${place.w}px`, height: place.h === undefined ? '' : `${place.h}px` })
+		apply()
+		// The whole window stays inside the page, its resize corner included: the
+		// desktop's height follows the screen's shape, so widening it used to push the
+		// bottom (and the corner) out of reach, with no way back. Up first, then smaller.
+		const r = el.getBoundingClientRect()
+		if (el.hidden || r.height === 0 || r.bottom <= innerHeight - 4) return
+		place.y = Math.max(4, innerHeight - 4 - r.height)
+		if (r.height > innerHeight - 8) {
+			if (place.h !== undefined) place.h = innerHeight - 8
+			else place.w = Math.max(200, Math.floor(place.w * ((innerHeight - 8) / r.height)))
+		}
+		apply()
+	}
+	/** Back to where and how big it first opened. */
+	const reset = () => {
+		localStorage.removeItem(o.key)
+		Object.assign(place, load())
+		fit()
+		save()
+		o.onReset?.()
 	}
 	const save = () => localStorage.setItem(o.key, JSON.stringify(place))
 
@@ -87,25 +115,36 @@ export function floatWin(o: Opts): FloatWin {
 			e.preventDefault()
 			handle.setPointerCapture(e.pointerId)
 			const from = { ...place }
+			let done = false
 			const go = (m: PointerEvent) => {
+				// No button held means the release was never delivered (let go outside the
+				// page, a trackpad gesture): end here. Relying on pointerup alone left the
+				// move handler attached, and then merely hovering over the corner resized
+				// the window — the owner's report, reproduced with a release the page
+				// never saw (360 -> 310 by the drag, then -> 286 by hovering alone).
+				if (m.buttons === 0) return end()
 				move(m.clientX - e.clientX, m.clientY - e.clientY, from)
 				fit()
 			}
 			const end = () => {
+				if (done) return
+				done = true
 				handle.removeEventListener('pointermove', go)
 				save()
 			}
 			handle.addEventListener('pointermove', go)
-			handle.addEventListener('pointerup', end, { once: true })
-			handle.addEventListener('pointercancel', end, { once: true })
+			for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) handle.addEventListener(ev, end, { once: true })
 		})
 	drag(bar, (dx, dy, from) => {
 		place.x = from.x + dx
 		place.y = from.y + dy
 	})
+	// Never past the page's right or bottom edge, so the corner stays under the pointer
+	// (measured: unclamped, a drag to the right grew it to 1196px from x=908, its corner
+	// 830px off a 1280px page).
 	drag(grip, (dx, dy, from) => {
-		place.w = from.w + dx
-		if (from.h !== undefined) place.h = from.h + dy
+		place.w = Math.min(from.w + dx, innerWidth - 4 - place.x)
+		if (from.h !== undefined) place.h = Math.min(from.h + dy, innerHeight - 4 - place.y)
 	})
 	document.body.append(el)
 	fit()

@@ -115,13 +115,14 @@ function stop() {
 }
 
 function build() {
-	const w = floatWin({ key: 'guildhall.desktop.place', label: 'Desktop', w: 360, corner: 'right', onClose: () => toggleDesktop(false), frozen: full })
+	const w = floatWin({ key: 'guildhall.desktop.place', label: 'Desktop', w: 360, corner: 'right', onClose: () => toggleDesktop(false), frozen: full, onReset: () => (tag = '') })
 	win = w
 	w.el.classList.add('[&.dt-max]:!inset-0', '[&.dt-max]:!w-auto', '[&.dt-max]:!h-auto', '[&.dt-max]:rounded-none', '[&.dt-max>div:last-child]:hidden')
 	pick = document.createElement('select')
 	pick.hidden = true
 	pick.className = 'min-h-7 max-w-[11rem] rounded border border-line bg-bg px-1 text-[0.75rem] text-label'
 	pick.addEventListener('change', () => {
+		img.hidden = true // a different shape: re-fit once the new picture lands
 		screenNo = Number(pick.value)
 		localStorage.setItem(SCREEN, pick.value)
 		tag = ''
@@ -147,7 +148,12 @@ function build() {
 	// Hidden until there is a picture: an empty <img> draws its alt text under the note.
 	img.alt = 'This computer’s screen'
 	img.hidden = true
-	img.addEventListener('load', () => (img.hidden = false))
+	img.addEventListener('load', () => {
+		const first = img.hidden
+		img.hidden = false
+		// The first picture gives the window its height; keep it inside the page.
+		if (first) w.fit()
+	})
 	img.className = 'block h-auto w-full [.dt-max_&]:h-full [.dt-max_&]:object-contain'
 	img.addEventListener('dblclick', () => max.click())
 	note = document.createElement('p')
