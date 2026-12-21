@@ -22,6 +22,20 @@ struct ZoomableImage: UIViewRepresentable {
 	func updateUIView(_ view: ZoomScrollView, context: Context) {}
 }
 
+/// A zoomable picture that is replaced as new ones arrive (the desktop view), without
+/// throwing away the zoom: `ZoomableImage` builds its view once and never updates it.
+struct LiveZoomableImage: UIViewRepresentable {
+	let image: UIImage
+
+	func makeUIView(context: Context) -> ZoomScrollView {
+		let view = ZoomScrollView(image: image)
+		view.maximumZoomScale = ZoomableImage.maxZoom
+		return view
+	}
+
+	func updateUIView(_ view: ZoomScrollView, context: Context) { view.show(image) }
+}
+
 final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
 	private let imageView: UIImageView
 
@@ -70,6 +84,17 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
 		let dx = max(0, (bounds.width - contentSize.width) / 2)
 		let dy = max(0, (bounds.height - contentSize.height) / 2)
 		contentInset = UIEdgeInsets(top: dy, left: dx, bottom: dy, right: dx)
+	}
+
+	/// A new picture of the same scene (the desktop view's next frame): swapped in place,
+	/// keeping the zoom and position the person chose. A different shape is re-fitted.
+	func show(_ image: UIImage) {
+		let reshaped = imageView.image?.size != image.size
+		imageView.image = image
+		if reshaped {
+			laidOutFor = .zero
+			setNeedsLayout()
+		}
 	}
 
 	func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }

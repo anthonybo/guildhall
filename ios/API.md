@@ -676,6 +676,39 @@ render as absent, not zero. Cached; refreshes behind the request (quota every 5 
 
 ---
 
+## Desktop (B-07, B-34)
+
+All behind the control gate exactly as `/api/screen` is (`src/serve/desktop.ts` `refused`).
+Windows only for now: another computer answers **503** `{"error": "not on this computer yet: …"}`,
+which `GuildhallAPI.control` raises as `cmuxUnavailable(reason)` — show the reason. The
+computer starts its capture helper on the first request and stops it 10 s after the last.
+
+### `GET /api/desktop/screens`
+
+`{ screens: { i, x, y, w, h, primary }[] }`. Windows' order; the main screen is not always 0.
+
+### `GET /api/desktop/frame?screen=<i|-1>&w=<px>` (`If-None-Match`)
+
+`image/jpeg` with an `ETag`, or **304** when the screen has not changed. `-1` is every screen
+side by side; `w` is rounded up to a step of 160 (320–3840). **503** `{"error":"locked"}` while
+the lock screen or an admin prompt is up — keep asking, it clears. Ask for the next picture
+only when the last has arrived; the server allows one capture per screen per 300 ms however
+many ask. The app waits 0.5 s (0.3 s full screen), doubling on each 304 up to 2 s.
+
+### `GET /api/desktop/procs`
+
+`{ procs: { pid, name, title: string|null, mb, cpu: number|null, locked: string|null }[] }`:
+the programs in the computer owner's own session. `cpu` is a share of the whole machine since
+the previous list (null on the first); `locked` is why the server will not end it.
+
+### `POST /api/desktop/kill` `{ pid, name }`
+
+**200** `{ok:true}`; **403** when protected; **409** `{"error": …}` when it had already exited,
+the pid is now a different program, or Windows refused. Never retry: the person presses again.
+Announced on the computer like a send.
+
+---
+
 ## Must not miss
 
 Stop control traffic on the first 401/403/429 (§0.3). A 401 on a control read is either

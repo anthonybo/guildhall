@@ -50,6 +50,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-06 | P3 | feature | open | Let the arrow, Enter and Esc keys drive the backlog pane while it is on screen |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-36 | P1 | feature | in progress | The desktop view and the process list in the iPhone app, made for the phone (a floating card, full screen with zoom, a half-height process sheet) |
 | B-32 | P2 | bug | open | On Windows, `--servers` lists the login service's own headless as `service:false`, and `--set-serve on` calls it "a guildhall room" before restarting it (the same detection gap behind B-30's misleading message) |
 | B-31 | P1 | feature | verify | The browser History view is hard to read: small monospace prose, a muddy gray on purple, and a framed tool-step bar after nearly every paragraph |
 | B-30 | P1 | bug | open | `install:win` restarts the login service, and in that gap an open guildhall room grabs port 4319, so the new headless keeps exiting while the room serves the old build |

@@ -158,6 +158,16 @@ struct SessionTerminal: View, Equatable {
 	var body: some View {
 		TerminalScreen(sessionID: id.rawValue, title: title, look: look, panes: panes, ownPane: ownPane, backend: ControlBackend(control: ControlAPI(api)))
 			.toolbar {
+				// The computer's desktop and programs, beside its session: watch a test run,
+				// end the game it hung. The browser's terminal bar has the same two.
+				ToolbarItem(placement: .topBarTrailing) {
+					Menu {
+						DesktopMenuItems()
+					} label: {
+						Label("Desktop and processes", systemImage: "display")
+					}
+					.accessibilityIdentifier("session-desktop-menu")
+				}
 				ToolbarItem(placement: .topBarTrailing) {
 					// The destination is built with the toolbar, before anyone taps; the
 					// wrapper defers the history's models until it is pushed.
