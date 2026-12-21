@@ -18,7 +18,6 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
-| V-24 | pending@1163a15 | On the PC's guildhall page: drag the desktop window's corner to resize, let go, then move the mouse around the corner: it no longer resizes by itself. Drag it as big as you can: it stops at the page edge. Press ↺ (or double-click the title) and it goes back to its first size | B-35 |
 | V-20 | pending@8c772bf | On the PC: the guildhall icon is in the taskbar; it turns orange/green with a count when sessions need you/work; left-click opens a steady panel that is already filled, logo not cut off, each row marked ✳ Claude / ◆ Codex / ✡ Qwen; clicking a row brings that session's herdr pane forward; right-click menu starts/stops the server | B-29 |
 | V-19 | pending@aaf63c8 | Open a session's History in the browser: the conversation is in a clear proportional font on a dark, near-neutral ground, full width; tool steps are quiet single lines between paragraphs, not boxes; code stands out in a light-washed mono | B-31 |
 | V-18 | pending@1d5d9cb | After an update and a restart of the login service, notifications come from the new code (links name the computer) even with an older guildhall room still open; closing and reopening the room does not take sending back to old code | B-27 |
@@ -51,7 +50,6 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-06 | P3 | feature | open | Let the arrow, Enter and Esc keys drive the backlog pane while it is on screen |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
-| B-35 | P1 | bug | verify | Resizing the desktop window is glitchy: hovering near its corner keeps resizing it, and once it grows past the page there is no way to shrink it back or reset it |
 | B-32 | P2 | bug | open | On Windows, `--servers` lists the login service's own headless as `service:false`, and `--set-serve on` calls it "a guildhall room" before restarting it (the same detection gap behind B-30's misleading message) |
 | B-31 | P1 | feature | verify | The browser History view is hard to read: small monospace prose, a muddy gray on purple, and a framed tool-step bar after nearly every paragraph |
 | B-30 | P1 | bug | open | `install:win` restarts the login service, and in that gap an open guildhall room grabs port 4319, so the new headless keeps exiting while the room serves the old build |
@@ -126,6 +124,8 @@ item here, `backlog reopen B-07` moves it back.
 
 | ID | Closed | What |
 |----|--------|------|
+| V-24 | verified 2026-12-20: owner: the issue is gone | On the PC's guildhall page: drag the desktop window's corner to resize, let go, then move the mouse around the corner: it no longer resizes by itself. Drag it as big as you can: it stops at the page edge. Press ↺ (or double-click the title) and it goes back to its first size (for B-35) |
+| B-35 | verified 2026-12-20 (V-24) · P1 bug | Resizing the desktop window is glitchy: hovering near its corner keeps resizing it, and once it grows past the page there is no way to shrink it back or reset it |
 | V-23 | verified 2026-12-20: owner: works (own button and small window), tested from the Mac's browser | On the Mac, reload the PC's guildhall page, open the desktop window, press Processes: the PC's programs list busiest first with window titles; the game shows by name. End on something harmless asks once by name, then it closes and the list says Ended. Screen returns to the picture (for B-34) |
 | B-34 | verified 2026-12-20 (V-23) · P1 feature | A process list for a computer, with a way to end a stuck one (e.g. force-close Path of Exile 2 when a test hangs it); only for whoever may control that computer's terminals, over Tailscale |
 | V-21 | verified 2026-12-20: nothing to try; commits and the v0.17.1 release passed with two tiers open | Nothing to try: commits and releases no longer fail when the open sessions happen to span only two rank colors (for B-33) |
