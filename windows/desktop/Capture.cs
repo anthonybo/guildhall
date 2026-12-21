@@ -52,7 +52,7 @@ static class Capture {
 	[DllImport("user32.dll")] static extern bool GetIconInfo(IntPtr icon, out ICONINFO info);
 	[DllImport("user32.dll")] static extern bool DrawIconEx(IntPtr dc, int x, int y, IntPtr icon, int w, int h, int step, IntPtr brush, int flags);
 
-	const int HALFTONE = 4, SRCCOPY = 0x00CC0020, DI_NORMAL = 3, CURSOR_SHOWING = 1;
+	const int HALFTONE = 4, COLORONCOLOR = 3, SRCCOPY = 0x00CC0020, DI_NORMAL = 3, CURSOR_SHOWING = 1;
 
 	static readonly Stream Out = Console.OpenStandardOutput();
 	static readonly Dictionary<string, ulong> Last = new Dictionary<string, ulong>();
@@ -71,8 +71,8 @@ static class Capture {
 			var a = line.Trim().Split(' ');
 			try {
 				if (a[0] == "screens") Reply('J', Encoding.UTF8.GetBytes(Screens()));
-				else if (a[0] == "grab" && a.Length == 4) Grab(int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]));
-				else if (a[0] == "stats") Reply('J', Encoding.UTF8.GetBytes("{\"cpuMs\":" + (long)Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds + "}"));
+				else if (a[0] == "grab" && a.Length >= 4) Grab(int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]), a.Length > 4 ? a[4] : "h");
+				else if (a[0] == "stats") Reply('J', Encoding.UTF8.GetBytes(Stats()));
 				else Reply('E', Encoding.UTF8.GetBytes("unknown command"));
 			} catch (Exception e) {
 				Reply('E', Encoding.UTF8.GetBytes(e.Message));
@@ -113,8 +113,29 @@ static class Capture {
 		} finally { CloseDesktop(desk); }
 	}
 
-	static void Grab(int screen, int maxWidth, int quality) {
+	/** Wall time per stage, summed over every grab, so a cost can be put on a line
+	 *  rather than guessed at: lock check, monitor list, scale-copy, pointer, bitmap
+	 *  conversion, hash, JPEG. Read with `stats`. */
+	static readonly string[] StageNames = { "locked", "screens", "stretch", "cursor", "convert", "hash", "jpeg" };
+	static readonly long[] StageTicks = new long[7];
+	static long grabs;
+	static readonly Stopwatch Clock = Stopwatch.StartNew();
+	static long mark;
+	static void Stage(int i) { long t = Clock.ElapsedTicks; StageTicks[i] += t - mark; mark = t; }
+
+	static string Stats() {
+		var sb = new StringBuilder("{\"cpuMs\":" + (long)Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds + ",\"grabs\":" + grabs + ",\"wallMs\":{");
+		for (int i = 0; i < StageNames.Length; i++) sb.AppendFormat("{0}\"{1}\":{2:0.0}", i > 0 ? "," : "", StageNames[i], StageTicks[i] * 1000.0 / Stopwatch.Frequency);
+		return sb.Append("}}").ToString();
+	}
+
+	/** mode: "h" HALFTONE (averages pixels, sharp text when shrunk) or "c" COLORONCOLOR
+	 *  (drops pixels: cheaper, rougher). Chosen by measurement, not taste — see B-07. */
+	static void Grab(int screen, int maxWidth, int quality, string mode) {
+		grabs++;
+		mark = Clock.ElapsedTicks;
 		if (Locked()) { Reply('E', Encoding.UTF8.GetBytes("locked")); return; }
+		Stage(0);
 		var all = Screen.AllScreens;
 		Rectangle src = screen < 0 ? SystemInformation.VirtualScreen : (screen < all.Length ? all[screen].Bounds : Rectangle.Empty);
 		if (src.Width <= 0) { Reply('E', Encoding.UTF8.GetBytes("no such screen")); return; }
@@ -122,25 +143,31 @@ static class Capture {
 		int h = Math.Max(16, (int)Math.Round(src.Height * (double)w / src.Width));
 		IntPtr screenDc = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screenDc), bmp = CreateCompatibleBitmap(screenDc, w, h);
 		IntPtr old = SelectObject(mem, bmp);
+		Stage(1);
 		try {
-			SetStretchBltMode(mem, HALFTONE);
+			SetStretchBltMode(mem, mode == "c" ? COLORONCOLOR : HALFTONE);
 			SetBrushOrgEx(mem, 0, 0, IntPtr.Zero);
 			if (!StretchBlt(mem, 0, 0, w, h, screenDc, src.X, src.Y, src.Width, src.Height, SRCCOPY)) {
 				Reply('E', Encoding.UTF8.GetBytes("locked"));
 				return;
 			}
+			Stage(2);
 			DrawCursor(mem, src, (double)w / src.Width);
 			SelectObject(mem, old);
+			Stage(3);
 			using (var image = Image.FromHbitmap(bmp)) {
+				Stage(4);
 				string key = screen + ":" + w;
 				ulong hash = Hash(image);
 				ulong prev;
+				Stage(5);
 				if (Last.TryGetValue(key, out prev) && prev == hash) { Reply('S', new byte[0]); return; }
 				Last[key] = hash;
 				var ps = new EncoderParameters(1);
 				ps.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)Math.Max(30, Math.Min(90, quality)));
 				using (var ms = new MemoryStream()) {
 					image.Save(ms, jpeg, ps);
+					Stage(6);
 					Reply('I', ms.ToArray());
 				}
 			}
