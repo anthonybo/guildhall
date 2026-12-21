@@ -176,10 +176,16 @@ static class Capture {
 		var r = new Rectangle(0, 0, image.Width, image.Height);
 		var data = image.LockBits(r, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
 		try {
-			var px = new int[data.Stride / 4 * image.Height];
-			Marshal.Copy(data.Scan0, px, 0, px.Length);
+			// Row by row: a bitmap from FromHbitmap is bottom-up, so its Stride is
+			// NEGATIVE and Scan0 is the top row with the rest below it in memory. The
+			// one-block copy sized from Stride threw "Array dimensions exceeded" on
+			// every frame (found on the PC, the first time it ran).
+			var row = new int[image.Width];
 			ulong h = 14695981039346656037UL;
-			for (int i = 0; i < px.Length; i++) { h ^= (uint)px[i]; h *= 1099511628211UL; }
+			for (int y = 0; y < image.Height; y++) {
+				Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride), row, 0, row.Length);
+				for (int i = 0; i < row.Length; i++) { h ^= (uint)row[i]; h *= 1099511628211UL; }
+			}
 			return h;
 		} finally { image.UnlockBits(data); }
 	}
