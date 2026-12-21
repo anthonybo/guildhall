@@ -2,6 +2,7 @@
 import { tap } from './dom.ts'
 import { openTranscript } from './transcript.ts'
 import { fitButton } from './termfit.ts'
+import { DESK_ICON, desktopOpen, toggleDesktop } from './desktop.ts'
 import { hooks, repaintSoon, saveKeypad, saveWrap, term, token } from './termstate.ts'
 
 /**
@@ -152,11 +153,25 @@ export function screenBar(name: string, refresh: () => void) {
 		if (term.openId) openTranscript(term.openId, term.openName, token())
 	})
 
+	// The desktop view (desktop.ts), here as well as in the page header: an open
+	// terminal covers the header, and watching the desktop beside a session is the
+	// point. Its window floats above this panel.
+	const deskBtn = document.createElement('button')
+	deskBtn.type = 'button'
+	deskBtn.dataset.desk = ''
+	deskBtn.title = "Watch this computer's screen"
+	deskBtn.setAttribute('aria-label', "Desktop — watch this computer's screen")
+	deskBtn.setAttribute('aria-expanded', String(desktopOpen()))
+	deskBtn.innerHTML = DESK_ICON
+	deskBtn.className =
+		'flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded border border-line bg-transparent px-2 text-muted aria-expanded:border-gold aria-expanded:text-gold'
+	tap(deskBtn, () => toggleDesktop())
+
 	// `shrink-0`, so the controls are never the thing that gives way. Everything in
 	// here is a target you have to be able to hit; the title above is not.
 	const tail = document.createElement('div')
 	tail.className = 'ml-auto flex shrink-0 items-center gap-2'
-	tail.append(fitButton(), mode, logBtn, keysBtn, x)
+	tail.append(fitButton(), mode, deskBtn, logBtn, keysBtn, x)
 	bar.append(title, live, tail)
 	return bar
 }

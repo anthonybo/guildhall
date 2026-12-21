@@ -36,6 +36,7 @@ import { type Call, MIME, type ServeOptions, addressOf, login, readBody, send, s
 import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploadRoute } from './serve/control.ts'
 import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
+import { desktopFrameRoute, desktopScreensRoute } from './serve/desktop.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
 import { grantsHeld, revokeAll, waitingRequests } from './grants.ts'
 import { grantApproveRoute, grantDenyRoute, grantPollRoute, grantRequestRoute, grantRevokeRoute, grantsRoute, viewByGrant } from './serve/grants.ts'
@@ -75,6 +76,8 @@ const READS = new Map<string, (c: Call) => Promise<void>>([
 	['/api/projects', projectsRoute],
 	['/api/closed', closedRoute],
 	['/api/grants', grantsRoute],
+	['/api/desktop/screens', desktopScreensRoute],
+	['/api/desktop/frame', desktopFrameRoute],
 ])
 
 /**

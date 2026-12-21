@@ -1,0 +1,78 @@
+/**
+ * Starting the desktop capture helper for this platform (feed.ts speaks to it).
+ *
+ * **Windows:** windows/desktop/Capture.cs, compiled on the machine with the C# compiler
+ * Windows ships, for the tray's reason (tray-win32.ts): a program built here from the
+ * checkout is the user's own, where a downloaded .exe is what antivirus is right to stop.
+ * The .exe is named for a hash of its source, so an update builds a new one and a
+ * restart never runs a stale one. Built on first use, off the event loop.
+ *
+ * **macOS:** not yet. `screencapture` needs a Screen Recording grant and which process
+ * macOS asks about under a LaunchAgent is still to be measured (B-07).
+ */
+import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { ROOT } from '../root.ts'
+import { cacheDir } from '../platform/paths.ts'
+import { cscPath } from '../platform/tray-win32.ts'
+import type { Helper } from './feed.ts'
+
+const SOURCE = () => path.join(ROOT, 'windows', 'desktop', 'Capture.cs')
+
+/** csc's arguments: a console program (no window is ever shown: it is spawned hidden). */
+export const cscArgs = (out: string, file: string) => [
+	'/nologo',
+	'/target:exe',
+	'/optimize+',
+	'/codepage:65001',
+	`/out:${out}`,
+	'/r:System.dll',
+	'/r:System.Drawing.dll',
+	'/r:System.Windows.Forms.dll',
+	file,
+]
+
+/** Where the build for this exact source lives. */
+export const exeFor = (source: string, dir = cacheDir()) =>
+	path.win32.join(dir, 'desktop', `guildhall-desktop-${crypto.createHash('sha256').update(source).digest('hex').slice(0, 12)}.exe`)
+
+const run = (cmd: string, args: string[]) =>
+	new Promise<{ ok: boolean; out: string }>((done) => {
+		const p = spawn(cmd, args, { windowsHide: true })
+		let out = ''
+		p.stdout.on('data', (b) => (out += b))
+		p.stderr.on('data', (b) => (out += b))
+		p.on('error', (e) => done({ ok: false, out: e.message }))
+		p.on('exit', (code) => done({ ok: code === 0, out: out.trim() }))
+	})
+
+async function build(): Promise<string> {
+	const file = SOURCE()
+	const exe = exeFor(fs.readFileSync(file, 'utf8'))
+	if (fs.existsSync(exe)) return exe
+	const csc = cscPath()
+	if (!csc) throw new Error('no C# compiler on this PC (.NET Framework 4 is missing)')
+	fs.mkdirSync(path.dirname(exe), { recursive: true })
+	const r = await run(csc, cscArgs(exe, file))
+	if (!r.ok) throw new Error(`the capture helper did not build: ${r.out.split('\n').slice(-3).join(' ')}`)
+	// Older builds are left for a restart to stop using; they are a few KB each.
+	return exe
+}
+
+export async function startHelper(platform: NodeJS.Platform = process.platform): Promise<Helper | string> {
+	if (platform !== 'win32') return 'the desktop view is not on this computer yet (Windows only for now)'
+	try {
+		const exe = await build()
+		// No `detached`: the helper belongs to this server, and its stdin is the leash.
+		const child = spawn(exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+		// An unhandled 'error' (antivirus deleting the .exe, say) would take the whole
+		// server down; as an exit, the feed just stops and the view says so.
+		child.on('error', () => child.emit('exit'))
+		child.stdin.on('error', () => {})
+		return child
+	} catch (e) {
+		return (e as Error).message
+	}
+}
