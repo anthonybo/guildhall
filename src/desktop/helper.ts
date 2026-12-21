@@ -70,7 +70,7 @@ async function build(): Promise<string> {
 }
 
 export async function startHelper(platform: NodeJS.Platform = process.platform): Promise<Helper | string> {
-	if (platform !== 'win32') return 'the desktop view is not on this computer yet (Windows only for now)'
+	if (platform !== 'win32') return 'not on this computer yet: the desktop view and process list are Windows only for now'
 	try {
 		const exe = await build()
 		// No `detached`: the helper belongs to this server, and its stdin is the leash.

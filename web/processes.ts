@@ -1,12 +1,14 @@
 /**
- * The process list in the desktop window (B-34): this computer's programs, busiest
- * first, with a way to end one that is stuck. Part of the on-demand desk.js bundle.
+ * The process list (B-34): this computer's programs, busiest first, with a way to end
+ * one that is stuck, in its own small floating window. Part of the on-demand desk.js
+ * bundle.
  *
- * Refreshed every 3 s while it is the shown tab and the page is visible, and not at
+ * Refreshed every 3 s while its window is open and the page is visible, and not at
  * all otherwise. Ending asks once, by name, and the server re-checks that the pid is
  * still that program before it acts.
  */
 import { token } from './controlkey.ts'
+import { type FloatWin, floatWin, passwordForm } from './floatwin.ts'
 
 type Proc = { pid: number; name: string; title: string | null; mb: number; cpu: number | null; locked: string | null }
 
@@ -32,7 +34,7 @@ export function mountProcs(host: HTMLElement, needsPassword: () => void) {
 	note.className = 'm-0 px-2 py-1 text-[0.75rem] text-gold'
 	note.hidden = true
 	const list = document.createElement('div')
-	list.className = 'max-h-[60vh] min-h-0 flex-1 overflow-auto overscroll-contain'
+	list.className = 'min-h-0 flex-1 overflow-auto overscroll-contain'
 	host.append(top, note, list)
 
 	const say = (text: string) => {
@@ -49,7 +51,8 @@ export function mountProcs(host: HTMLElement, needsPassword: () => void) {
 		if (!shown.length) {
 			const empty = document.createElement('p')
 			empty.className = 'm-0 p-3 text-faint'
-			empty.textContent = procs.length ? 'Nothing matches.' : 'Loading…'
+			// Not "Loading…" under an error that says it will not load.
+			empty.textContent = procs.length ? 'Nothing matches.' : note.hidden ? 'Loading…' : ''
 			list.append(empty)
 		}
 	}
@@ -134,7 +137,10 @@ export function mountProcs(host: HTMLElement, needsPassword: () => void) {
 		if (res?.ok) {
 			procs = ((await res.json()) as { procs: Proc[] }).procs
 			draw()
-		} else say(((await res?.json().catch(() => ({}))) as { error?: string } | undefined)?.error ?? 'Could not reach guildhall.')
+		} else {
+			say(((await res?.json().catch(() => ({}))) as { error?: string } | undefined)?.error ?? 'Could not reach guildhall.')
+			draw()
+		}
 		if (on) timer = setTimeout(refresh, EVERY_MS)
 	}
 
@@ -154,4 +160,32 @@ export function mountProcs(host: HTMLElement, needsPassword: () => void) {
 			timer = undefined
 		},
 	}
+}
+
+let win: FloatWin | undefined
+let list: ReturnType<typeof mountProcs> | undefined
+let open = false
+
+/** Opens or closes the process list's own small window; the buttons follow. Narrow
+ *  and short to start with, the owner's ask: a corner of the screen, not most of it. */
+export function toggleProcs(want = !open) {
+	open = want
+	if (want && !win) {
+		const w = floatWin({ key: 'guildhall.procs.place', label: 'Processes', w: 300, h: 360, corner: 'left', onClose: () => toggleProcs(false) })
+		win = w
+		const host = document.createElement('div')
+		w.body.append(host)
+		list = mountProcs(host, () => {
+			list?.stop()
+			host.hidden = true
+			passwordForm(w.body, 'The process list', () => {
+				host.hidden = false
+				list?.start()
+			})
+		})
+	}
+	if (!win || !list) return
+	win.el.hidden = !want
+	want ? list.start() : list.stop()
+	for (const b of document.querySelectorAll('#procbtn, [data-procs]')) b.setAttribute('aria-expanded', String(want))
 }
