@@ -2,7 +2,7 @@
 import { tap } from './dom.ts'
 import { openTranscript } from './transcript.ts'
 import { fitButton } from './termfit.ts'
-import { DESK_ICON, PROCS_ICON, desktopOpen, procsOpen, toggleDesktop, toggleProcs } from './deskbutton.ts'
+import { DESK_ICON, PROCS_ICON, USAGE_ICON, desktopOpen, procsOpen, toggleDesktop, toggleProcs, toggleUsage, usageOpen } from './deskbutton.ts'
 import { hooks, repaintSoon, saveKeypad, saveWrap, term, token } from './termstate.ts'
 
 /**
@@ -174,12 +174,20 @@ export function screenBar(name: string, refresh: () => void) {
 	procBtn.setAttribute('aria-expanded', String(procsOpen()))
 	procBtn.innerHTML = PROCS_ICON
 	tap(procBtn, () => toggleProcs())
+	const usageBtn = deskBtn.cloneNode() as HTMLButtonElement
+	delete usageBtn.dataset.desk
+	usageBtn.dataset.usage = ''
+	usageBtn.title = 'How busy this computer is'
+	usageBtn.setAttribute('aria-label', "Usage — how busy this computer's processor, memory and disks are")
+	usageBtn.setAttribute('aria-expanded', String(usageOpen()))
+	usageBtn.innerHTML = USAGE_ICON
+	tap(usageBtn, () => toggleUsage())
 
 	// `shrink-0`, so the controls are never the thing that gives way. Everything in
 	// here is a target you have to be able to hit; the title above is not.
 	const tail = document.createElement('div')
 	tail.className = 'ml-auto flex shrink-0 items-center gap-2'
-	tail.append(fitButton(), mode, deskBtn, procBtn, logBtn, keysBtn, x)
+	tail.append(fitButton(), mode, deskBtn, procBtn, usageBtn, logBtn, keysBtn, x)
 	bar.append(title, live, tail)
 	return bar
 }

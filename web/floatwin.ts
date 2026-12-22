@@ -24,8 +24,9 @@ type Opts = {
 	 *  without it the content sets the height (the desktop picture keeps its shape). */
 	w: number
 	h?: number
-	/** Which corner it first appears near, so two windows do not open on top of each other. */
-	corner: 'left' | 'right'
+	/** Which corner it first appears near, so two windows do not open on top of each
+	 *  other: bottom left, bottom right, or `top` (top left). */
+	corner: 'left' | 'right' | 'top'
 	onClose: () => void
 	/** True while something (full screen) should freeze dragging. */
 	frozen?: () => boolean
@@ -51,7 +52,7 @@ export function floatWin(o: Opts): FloatWin {
 		} catch {}
 		const w = Math.min(o.w, innerWidth - 24)
 		const h = o.h === undefined ? undefined : Math.min(o.h, innerHeight - 120)
-		return { x: o.corner === 'right' ? innerWidth - w - 12 : 12, y: Math.max(60, innerHeight - (h ?? w * 0.6) - 60), w, h }
+		return { x: o.corner === 'right' ? innerWidth - w - 12 : 12, y: o.corner === 'top' ? 60 : Math.max(60, innerHeight - (h ?? w * 0.6) - 60), w, h }
 	}
 	const place = load()
 	const el = document.createElement('section')
