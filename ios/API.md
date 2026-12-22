@@ -707,6 +707,14 @@ the previous list (null on the first); `locked` is why the server will not end i
 the pid is now a different program, or Windows refused. Never retry: the person presses again.
 Announced on the computer like a send.
 
+### `GET /api/desktop/usage` (B-37; browser only so far)
+
+`{ cpu, cores: number[], mem: {used, total}, disks: {name, used, total}[], load: number|null, uptime, model }`:
+`cpu` and each of `cores` are percent busy (0-100) since the previous reading; sizes are bytes;
+`load` is the 1-minute load average (null on Windows); `uptime` is seconds. Works on every
+platform, with no helper. Readings under a second apart are shared; ask every 2 s while a
+person is looking and not at all otherwise, as nothing is read between asks.
+
 ---
 
 ## Must not miss

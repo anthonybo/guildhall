@@ -38,6 +38,7 @@ import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
 import { desktopFrameRoute, desktopScreensRoute } from './serve/desktop.ts'
 import { killRoute, procsRoute } from './serve/procs.ts'
+import { usageRoute } from './serve/usage.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
 import { grantsHeld, revokeAll, waitingRequests } from './grants.ts'
 import { grantApproveRoute, grantDenyRoute, grantPollRoute, grantRequestRoute, grantRevokeRoute, grantsRoute, viewByGrant } from './serve/grants.ts'
@@ -81,6 +82,7 @@ const READS = new Map<string, (c: Call) => Promise<void>>([
 	['/api/desktop/screens', desktopScreensRoute],
 	['/api/desktop/frame', desktopFrameRoute],
 	['/api/desktop/procs', procsRoute],
+	['/api/desktop/usage', usageRoute],
 ])
 
 /**

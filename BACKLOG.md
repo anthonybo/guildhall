@@ -18,6 +18,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-27 | pending@710c3c6 | Open the Qwen session in the browser on a wide window: the input row is on its own line, the border under it runs the full width with the mode (YOLO mode…) at its end, and the status text below is readable with nothing drawn over it | B-38 |
+| V-26 | pending@780ce10 | On the PC's guildhall page (after it is updated): the new usage button (three bars) beside desktop and processes opens a small window showing CPU with a graph and a bar per thread, memory, and each drive; drag, resize and reset work like the other two; pointing at a graph shows that moment's value | B-37 |
 | V-25 | pending@fb2f8f4 | On the iPhone with the PC selected: computer icon > Desktop shows a floating card of the PC's screen; drag it to a corner, pinch to resize, tap for full screen and pinch-zoom to read text; pick another screen there. Computer icon (or a session's monitor icon) > Processes opens a half-height list; the card moves up; End on a program asks once and it closes | B-36 |
 | V-20 | pending@8c772bf | On the PC: the guildhall icon is in the taskbar; it turns orange/green with a count when sessions need you/work; left-click opens a steady panel that is already filled, logo not cut off, each row marked ✳ Claude / ◆ Codex / ✡ Qwen; clicking a row brings that session's herdr pane forward; right-click menu starts/stops the server | B-29 |
 | V-19 | pending@aaf63c8 | Open a session's History in the browser: the conversation is in a clear proportional font on a dark, near-neutral ground, full width; tool steps are quiet single lines between paragraphs, not boxes; code stands out in a light-washed mono | B-31 |
@@ -51,6 +53,9 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-06 | P3 | feature | open | Let the arrow, Enter and Esc keys drive the backlog pane while it is on screen |
 | B-09 | P2 | bug | verify | On the iPhone a backlog pane opens at its bottom (blank black), not its top |
 | B-08 | P2 | bug | verify | A backlog pane opened while its cmux tab is off screen is 99 columns wide, so the phone scrolls sideways |
+| B-37 | P1 | feature | verify | A system usage window in the browser (CPU, memory, disks) with its own button beside desktop and processes: floating, draggable and resizable like them, with clear visuals of the load |
+| B-39 | P2 | bug | open | In the browser at about 1100px wide with six counts in the header, the counts spill past their box and are drawn under the buttons ("your turn", "parked" unreadable); there before B-37, which only narrowed the three computer buttons to icons below 1200px |
+| B-38 | P1 | bug | verify | In the browser, a Qwen Code session's status bar is cut off and drawn over itself (the model name, mode and context text overlap on one line) |
 | B-36 | P1 | feature | verify | The desktop view and the process list in the iPhone app, made for the phone (a floating card, full screen with zoom, a half-height process sheet) |
 | B-32 | P2 | bug | open | On Windows, `--servers` lists the login service's own headless as `service:false`, and `--set-serve on` calls it "a guildhall room" before restarting it (the same detection gap behind B-30's misleading message) |
 | B-31 | P1 | feature | verify | The browser History view is hard to read: small monospace prose, a muddy gray on purple, and a framed tool-step bar after nearly every paragraph |

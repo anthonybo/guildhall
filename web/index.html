@@ -100,7 +100,7 @@
 				aria-label="Desktop — watch this computer's screen"
 				title="Watch this computer's screen"
 			>
-				<svg viewBox="0 0 16 16" width="13" height="13" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><rect x="1" y="2" width="14" height="1"/><rect x="1" y="10" width="14" height="1"/><rect x="1" y="2" width="1" height="9"/><rect x="14" y="2" width="1" height="9"/><rect x="7" y="11" width="2" height="2"/><rect x="4" y="13" width="8" height="1"/></svg><span class="hidden min-[560px]:inline">desktop</span>
+				<svg viewBox="0 0 16 16" width="13" height="13" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><rect x="1" y="2" width="14" height="1"/><rect x="1" y="10" width="14" height="1"/><rect x="1" y="2" width="1" height="9"/><rect x="14" y="2" width="1" height="9"/><rect x="7" y="11" width="2" height="2"/><rect x="4" y="13" width="8" height="1"/></svg><span class="hidden min-[1200px]:inline">desktop</span>
 			</button>
 			<!-- The process list (web/processes.ts), in its own small window, to end a
 			     program that is stuck. Beside desktop: you watch, then you act. -->
@@ -112,7 +112,22 @@
 				aria-label="Processes — the programs running on this computer, to end a stuck one"
 				title="Programs running on this computer"
 			>
-				<svg viewBox="0 0 16 16" width="13" height="13" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><rect x="2" y="3" width="2" height="2"/><rect x="6" y="3" width="8" height="2"/><rect x="2" y="7" width="2" height="2"/><rect x="6" y="7" width="8" height="2"/><rect x="2" y="11" width="2" height="2"/><rect x="6" y="11" width="8" height="2"/></svg><span class="hidden min-[560px]:inline">processes</span>
+				<svg viewBox="0 0 16 16" width="13" height="13" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><rect x="2" y="3" width="2" height="2"/><rect x="6" y="3" width="8" height="2"/><rect x="2" y="7" width="2" height="2"/><rect x="6" y="7" width="8" height="2"/><rect x="2" y="11" width="2" height="2"/><rect x="6" y="11" width="8" height="2"/></svg><span class="hidden min-[1200px]:inline">processes</span>
+			</button>
+			<!-- System usage (web/usage.ts): processor, memory and disks, in its own
+			     small window. The third of the "this computer" windows. With three of
+			     them, their words show only from 1200px: at 1100 the row was 70px wider
+			     than the header and drew over the counts (measured with six counts). -->
+
+			<button
+				id="usagebtn"
+				class="cursor-pointer rounded border border-line bg-transparent text-[0.74rem] whitespace-nowrap text-muted hover:border-gold hover:text-gold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold inline-flex items-center justify-center gap-1.5 min-h-8 min-w-8 px-1.5 min-[560px]:px-2 min-[560px]:py-0.5 aria-expanded:border-gold aria-expanded:text-gold"
+				type="button"
+				aria-expanded="false"
+				aria-label="Usage — how busy this computer's processor, memory and disks are"
+				title="How busy this computer is"
+			>
+				<svg viewBox="0 0 16 16" width="13" height="13" shape-rendering="crispEdges" aria-hidden="true" fill="currentColor"><rect x="2" y="9" width="3" height="5"/><rect x="7" y="3" width="3" height="11"/><rect x="12" y="6" width="3" height="8"/></svg><span class="hidden min-[1200px]:inline">usage</span>
 			</button>
 			<!-- Was the character ⚙, which is a different weight and baseline in every
 			     font it lands in. Drawn to match the other two. -->

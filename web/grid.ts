@@ -345,7 +345,11 @@ export function paint(pre: HTMLElement, g: Grid, wrap: boolean, picture: (name: 
 	const textOf = (r: number) => (rows.get(r) ?? []).map((sp) => sp.text).join('')
 	let footer = g.rows
 	for (let r = g.rows - 1; r >= 0; r--) {
-		if (/^\s*─{20,}\s*$/.test(textOf(r))) {
+		// A rule may carry words after it: Qwen Code writes its mode into the input box's
+		// lower border ("──────── YOLO mode (tab to cycle) ──"). Counted only as plain rules,
+		// the box's TOP rule was the last one, so the input row and that border were laid
+		// out as status pieces (B-38).
+		if (/^\s*─{20,}/.test(textOf(r))) {
 			footer = r + 1
 			break
 		}
@@ -430,7 +434,15 @@ export function paint(pre: HTMLElement, g: Grid, wrap: boolean, picture: (name: 
 			// the input box's lines frame the width the text now uses. Drawn as a border: the
 			// terminal only gave it 47 dashes, and a wider box around them is still 47 long.
 			const ruled = lines !== null && /^─+$/.test(sp.text.trim()) && [...sp.text.trim()].length >= 20
-			if (ruled) cell.style.cssText += ';display:inline-block;width:100%;height:0;vertical-align:middle;border-top:1px solid currentColor'
+			// A rule with words on its row (Qwen's lower border) takes the width the words
+			// leave, not all of it: at 100% the words were pushed off the row and drawn over
+			// whatever came next (B-38, the owner's screenshot).
+			const labeled = ruled && textOf(r).replace(/─/g, '').trim() !== ''
+			if (labeled) {
+				// The gap stands in for the spaces around the words: a flex row drops them.
+				line.style.cssText += ';display:flex;align-items:center;column-gap:1ch'
+				cell.style.cssText += ';flex:1;height:0;border-top:1px solid currentColor'
+			} else if (ruled) cell.style.cssText += ';display:inline-block;width:100%;height:0;vertical-align:middle;border-top:1px solid currentColor'
 			// nodes, never innerHTML: this is whatever the terminal is showing, and it
 			// must not be able to become markup
 			// Until the first visible character of a right-aligned row, its spaces are padding.

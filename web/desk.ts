@@ -2,3 +2,4 @@
  *  its own floating window. Loaded by deskbutton.ts the first time either is opened. */
 export { toggleDesktop } from './desktop.ts'
 export { toggleProcs } from './processes.ts'
+export { toggleUsage } from './usage.ts'
