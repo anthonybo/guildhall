@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
-import { Feed, IDLE_MS, MIN_GAP_MS, type Helper, stepWidth } from './feed.ts'
+import { Feed, IDLE_MS, MIN_GAP_MS, type Helper, parseCrop, stepWidth } from './feed.ts'
 
 const frame = (type: string, body = Buffer.alloc(0)) => {
 	const head = Buffer.alloc(5)
@@ -137,4 +137,26 @@ test('desktop: widths come in steps, within sane bounds', () => {
 	assert.equal(stepWidth(10), 320)
 	assert.equal(stepWidth(99999), 3840)
 	assert.equal(stepWidth(Number.NaN), 960)
+})
+
+test('desktop: a part of a screen is its own picture, and old parts are let go', async () => {
+	const h = fake(() => frame('I', Buffer.from('x')))
+	const feed = new Feed(async () => h as unknown as Helper, () => 0)
+	await feed.frame(2, 1440)
+	const at = (x: number) => feed.frame(2, 1440, { x, y: 0, w: 2500, h: 2500 })
+	await at(0)
+	assert.deepEqual(h.lines, ['grab 2 1440 70', 'grab 2 1440 85 h 0 0 2500 2500'])
+	for (const x of [1, 2, 3, 4]) await at(x)
+	await at(4)
+	assert.equal(h.lines.length, 6, 'the newest part is still kept')
+	await at(0)
+	assert.equal(h.lines.length, 7, 'the oldest was let go')
+	await feed.frame(2, 1440)
+	assert.equal(h.lines.length, 7, 'whole screens are not')
+	feed.stop()
+})
+
+test('desktop: only a real part of a screen is accepted', () => {
+	assert.deepEqual(parseCrop('2500,0,5000,10000'), { x: 2500, y: 0, w: 5000, h: 10_000 })
+	for (const bad of ['', '1,2,3', '0,0,0,5', '9000,0,1001,5', '-1,0,5,5', '0,0,5,5 kill', '1.5,0,5,5']) assert.equal(parseCrop(bad), undefined, bad)
 })

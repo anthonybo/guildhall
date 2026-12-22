@@ -35,6 +35,12 @@ final class LiveDesktopUITests: XCTestCase {
 		XCTAssertTrue(app.buttons["desktop-shrink"].waitForExistence(timeout: 10), "tapping the card did not open full screen")
 		sleep(2)
 		shot(app, "desktop full screen")
+		// Zoomed in, the part in sight is fetched at the computer's own pixels (B-40):
+		// the stand-in's text has to be as sharp here as a screenshot of it.
+		let picture = app.descendants(matching: .any)["desktop-picture"]
+		picture.pinch(withScale: 6, velocity: 4)
+		sleep(4)
+		shot(app, "desktop zoomed in")
 		app.buttons["desktop-shrink"].tap()
 		XCTAssertTrue(card.waitForExistence(timeout: 10), "the card did not come back")
 

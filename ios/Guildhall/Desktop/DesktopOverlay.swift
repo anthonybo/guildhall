@@ -174,7 +174,10 @@ struct DesktopFullScreen: View {
 				ZStack {
 					Color.black.ignoresSafeArea()
 					if let image = model.image {
-						LiveZoomableImage(image: image).ignoresSafeArea(edges: .bottom)
+						LiveZoomableImage(image: image, detail: model.detail) { part, points in
+							model.look(at: part, pixels: Int(points * scale))
+						}
+						.ignoresSafeArea(edges: .bottom)
 					} else {
 						ProgressView().tint(.white)
 					}
@@ -189,12 +192,11 @@ struct DesktopFullScreen: View {
 							.background(.black.opacity(0.7))
 					}
 				}
-				// The phone's longer side in pixels: zoomed in, the picture should still
-				// have the detail to read.
-				.onAppear {
-					model.width = Int(max(geo.size.width, geo.size.height) * scale)
-					model.refetch()
-				}
+				// The phone's longer side in pixels, so turning it needs no new picture.
+				// Zooming in fetches its own (`look`).
+				// Not onAppear: that runs before the cover has a size, so it asked for 0
+				// pixels, which the server rounds up to its smallest picture, 320 (B-40).
+				.onChange(of: geo.size, initial: true) { _, size in model.fill(size, scale: scale) }
 			}
 			.navigationTitle("Desktop")
 			.navigationBarTitleDisplayMode(.inline)
