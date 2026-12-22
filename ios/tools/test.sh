@@ -3,6 +3,7 @@
 #   ios/tools/test.sh                 all tests
 #   ios/tools/test.sh unit            unit tests only (GuildhallTests)
 #   ios/tools/test.sh ui              UI tests only (GuildhallUITests)
+#   ios/tools/test.sh unit desktop    several at once: one build and one simulator start
 # Never touches a real phone or a real guildhall server: the tests use blank,
 # separately named settings and hosts that do not exist.
 set -eu
@@ -39,41 +40,49 @@ EOF
 echo "simulator: $(xcrun simctl list devices | grep "$SIM" | sed 's/^ *//')"
 
 ONLY=""
-case "${1:-all}" in
-	unit) ONLY="-only-testing:GuildhallTests" ;;
-	ui) ONLY="-only-testing:GuildhallUITests" ;;
+[ $# -gt 0 ] || set -- all
+for WHICH in "$@"; do
+case "$WHICH" in
+	unit) ONLY="$ONLY -only-testing:GuildhallTests" ;;
+	ui) ONLY="$ONLY -only-testing:GuildhallUITests" ;;
 	# Against a live server: run through tools/e2e.sh, which starts a throwaway one.
-	e2e) ONLY="-only-testing:GuildhallUITests/LiveServerUITests" ;;
+	e2e) ONLY="$ONLY -only-testing:GuildhallUITests/LiveServerUITests" ;;
 	# Against a live server AND a scratch Claude session in a scratch cmux workspace;
 	# it types, so it is never pointed at anyone's real session.
-	terminal) ONLY="-only-testing:GuildhallUITests/LiveTerminalUITests" ;;
+	terminal) ONLY="$ONLY -only-testing:GuildhallUITests/LiveTerminalUITests" ;;
 	# A link on the scratch session's screen: copied from the menu, opened by a tap. Taps only.
-	links) ONLY="-only-testing:GuildhallUITests/LiveLinkUITests" ;;
+	links) ONLY="$ONLY -only-testing:GuildhallUITests/LiveLinkUITests" ;;
 	# The scratch session's backlog pane: its chip, a tap in it, the Backlog key. Taps only.
-	backlog) ONLY="-only-testing:GuildhallUITests/LiveBacklogUITests" ;;
+	backlog) ONLY="$ONLY -only-testing:GuildhallUITests/LiveBacklogUITests" ;;
 	# Screenshots of every screen against the same server and scratch session; types, never sends.
-	tour) ONLY="-only-testing:GuildhallUITests/LiveTourUITests" ;;
+	tour) ONLY="$ONLY -only-testing:GuildhallUITests/LiveTourUITests" ;;
 	# Approving a control request on a throwaway server with control on and one request
 	# waiting; set up by hand as LiveGrantsUITests says. Approves only the expected code.
-	grants) ONLY="-only-testing:GuildhallUITests/LiveGrantsUITests" ;;
+	grants) ONLY="$ONLY -only-testing:GuildhallUITests/LiveGrantsUITests" ;;
 	# Two throwaway servers, a request waiting on the second, approved from its link while
 	# the first is in use. Set up as LiveComputersUITests says.
-	computers) ONLY="-only-testing:GuildhallUITests/LiveComputersUITests" ;;
+	computers) ONLY="$ONLY -only-testing:GuildhallUITests/LiveComputersUITests" ;;
 	# The home screen's banner for a request waiting on a throwaway server; taps it, never
 	# approves. Set up as LiveBannerUITests says.
-	banner) ONLY="-only-testing:GuildhallUITests/LiveBannerUITests" ;;
+	banner) ONLY="$ONLY -only-testing:GuildhallUITests/LiveBannerUITests" ;;
 	# The desktop card and the process list against a throwaway server whose desktop
 	# helper is the stand-in. Set up as LiveDesktopUITests says. Ends only invented processes.
-	desktop) ONLY="-only-testing:GuildhallUITests/LiveDesktopUITests" ;;
-	all) ;;
+	desktop) ONLY="$ONLY -only-testing:GuildhallUITests/LiveDesktopUITests" ;;
+	all) ONLY=""; break ;;
 	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour|grants|computers|banner|desktop]"; exit 2 ;;
 esac
+done
+
+# The build is kept between runs, so a run compiles what changed instead of the whole app:
+# a new temp folder each time meant a clean build for every run. Safe to delete.
+DD="${GUILDHALL_TEST_DD:-$HOME/Library/Caches/guildhall-ios-tests}"
+mkdir -p "$DD"
 
 # The exit status is xcodebuild's own, not a pipe's: nothing is piped here, so a
 # failed build or test fails this script (see CLAUDE.md on `$?` after a pipe).
 # shellcheck disable=SC2086
 xcodebuild test -project Guildhall.xcodeproj -scheme Guildhall \
-	-destination "id=$SIM" -derivedDataPath "$TMP/dd" \
+	-destination "id=$SIM" -derivedDataPath "$DD" \
 	-resultBundlePath "$TMP/result.xcresult" \
 	-quiet $ONLY > "$TMP/log.txt" 2>&1 || STATUS=$?
 grep -E "error:|warning:" "$TMP/log.txt" || true

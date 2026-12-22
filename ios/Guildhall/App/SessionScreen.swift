@@ -160,14 +160,9 @@ struct SessionTerminal: View, Equatable {
 			.toolbar {
 				// The computer's desktop and programs, beside its session: watch a test run,
 				// end the game it hung. The browser's terminal bar has the same two.
-				ToolbarItem(placement: .topBarTrailing) {
-					Menu {
-						DesktopMenuItems()
-					} label: {
-						Label("Desktop and processes", systemImage: "display")
-					}
-					.accessibilityIdentifier("session-desktop-menu")
-				}
+				// A button each: behind one menu, the processes sat under the video's icon.
+				ToolbarItem(placement: .topBarTrailing) { DesktopButton() }
+				ToolbarItem(placement: .topBarTrailing) { ProcessesButton() }
 				ToolbarItem(placement: .topBarTrailing) {
 					// The destination is built with the toolbar, before anyone taps; the
 					// wrapper defers the history's models until it is pushed.
@@ -205,9 +200,11 @@ struct SessionTitle: View {
 	let id: String
 	/// Off while the screen is not on top, so a worker nobody sees does not tick.
 	var active = true
+	/// In a phone's bar beside buttons: the name on two small lines rather than one.
+	var compact = false
 
 	var body: some View {
-		HStack(spacing: 8) {
+		HStack(spacing: compact ? 6 : 8) {
 			if let look {
 				// Head and shoulders at the compact row's scale: 32 pt, inside the bar's 44.
 				// Capped, because it grows with Dynamic Type and the bar does not.
@@ -215,22 +212,69 @@ struct SessionTitle: View {
 					.opacity(look.receded ? 0.7 : 1)
 					.dynamicTypeSize(...DynamicTypeSize.large)
 			}
-			VStack(alignment: look == nil ? .center : .leading, spacing: 0) {
-				// Truncated in the middle: session names share their starts ("guildhall-…")
-				// and differ at the end, which is the part the default tail truncation cut.
+			// Cut in the middle: session names share their starts ("guildhall-…") and differ
+			// at the end, which is the part the default tail truncation cut.
+			if compact {
 				Text(title)
-					.font(.headline)
-					.lineLimit(1)
+					.font(.footnote.weight(.semibold))
+					.lineLimit(2)
 					.truncationMode(.middle)
-				if let caption {
-					Text(caption)
-						.font(.caption)
-						.foregroundStyle(.secondary)
+					.minimumScaleFactor(0.8)
+					.multilineTextAlignment(.leading)
+					.dynamicTypeSize(...DynamicTypeSize.large)
+			} else {
+				VStack(alignment: look == nil ? .center : .leading, spacing: 0) {
+					Text(title)
+						.font(.headline)
 						.lineLimit(1)
+						.truncationMode(.middle)
+					if let caption {
+						Text(caption)
+							.font(.caption)
+							.foregroundStyle(.secondary)
+							.lineLimit(1)
+					}
 				}
 			}
 		}
 		.accessibilityElement(children: .combine)
 		.accessibilityAddTraits(.isHeader)
+	}
+}
+
+/// A terminal's title, which is also its menu: the name with a small arrow, as the
+/// desktop view's screen picker has. The menu was a fourth button, and with four iOS 26
+/// had about 75 pt left on a 402 pt phone and drew no name at all.
+struct SessionTitleMenu<Items: View>: View {
+	let title: String
+	let look: CharacterLook?
+	let id: String
+	let active: Bool
+	/// The bar's width.
+	let bar: CGFloat
+	@ViewBuilder let items: Items
+
+	/// What the back button, three buttons and their gaps leave. Set exactly, because a
+	/// title wider than its room is left out by iOS, not shortened.
+	nonisolated static func room(bar: CGFloat) -> CGFloat { min(max(bar - 276, 80), 320) }
+
+	var body: some View {
+		let room = Self.room(bar: bar)
+		Menu {
+			items
+		} label: {
+			HStack(spacing: 4) {
+				SessionTitle(title: title, look: look, id: id, active: active, compact: room < 240)
+				Image(systemName: "chevron.down")
+					.font(.caption2.weight(.semibold))
+					.foregroundStyle(.secondary)
+			}
+			.frame(width: room)
+			.contentShape(Rectangle())
+		}
+		.tint(.primary)
+		.accessibilityLabel(title)
+		.accessibilityHint("Select text, copy the screen, change the character.")
+		.accessibilityIdentifier("terminal-more")
 	}
 }

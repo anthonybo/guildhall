@@ -12,13 +12,30 @@ struct HistoryRowView: View {
 	@Binding var selecting: SelectedText?
 
 	var body: some View {
+		if let day = row.day {
+			VStack(alignment: .leading, spacing: 12) {
+				Text(HistoryTime.day(day))
+					.font(.caption.weight(.semibold))
+					.foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity)
+					.padding(.top, 12)
+					.accessibilityAddTraits(.isHeader)
+					.accessibilityIdentifier("history-day")
+				content
+			}
+		} else {
+			content
+		}
+	}
+
+	@ViewBuilder private var content: some View {
 		switch row.content {
 		case .you(let text, let date, let queued):
 			YouBubble(text: text, date: date, queued: queued, selecting: $selecting)
 		case .notice(let words):
 			// Claude Code's words, not yours: a quiet centered line, as a messaging app
 			// marks something that happened rather than something said.
-			Text(words)
+			Text(row.date.map { "\(words) · \(HistoryTime.clock($0))" } ?? words)
 				.font(.footnote)
 				.foregroundStyle(.secondary)
 				.multilineTextAlignment(.center)
@@ -26,12 +43,15 @@ struct HistoryRowView: View {
 				.padding(.horizontal, 24)
 				.copyMenu(plain: words, codes: [], selecting: $selecting)
 		case .reply(let text):
-			MarkdownText(text: text)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				// The menu's preview is the reply itself, so it needs a shape to lift.
-				.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10))
-				.copyMenu(plain: MarkdownBlock.plainText(text), codes: MarkdownBlock.codeBlocks(text), selecting: $selecting)
-				.accessibilityIdentifier("history-reply")
+			VStack(alignment: .leading, spacing: 4) {
+				MarkdownText(text: text)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					// The menu's preview is the reply itself, so it needs a shape to lift.
+					.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 10))
+					.copyMenu(plain: MarkdownBlock.plainText(text), codes: MarkdownBlock.codeBlocks(text), selecting: $selecting)
+					.accessibilityIdentifier("history-reply")
+				HistoryStamp(date: row.date)
+			}
 		case .thinking(let text):
 			DisclosureGroup(isExpanded: $expanded.member(row.id)) {
 				Text(text)
@@ -41,24 +61,64 @@ struct HistoryRowView: View {
 					.padding(.top, 4)
 					.copyMenu(plain: text, codes: [], selecting: $selecting)
 			} label: {
-				Label("Thinking", systemImage: "brain")
-					.font(.subheadline)
-					.foregroundStyle(Color.secondary)
+				HStack {
+					Label("Thinking", systemImage: "brain")
+						.font(.subheadline)
+						.foregroundStyle(Color.secondary)
+					Spacer(minLength: 8)
+					HistoryStamp(date: row.date)
+				}
 			}
 			// A grey chevron: in the app's gold, one on every fold read as a column of
 			// buttons beside the conversation.
 			.tint(.secondary)
 		case .run(let steps):
-			RunView(id: row.id, steps: steps, expanded: $expanded)
+			RunView(id: row.id, steps: steps, date: row.date, expanded: $expanded)
 				.tint(.secondary)
 		case .image(let ref, let caption, let pasted):
-			HistoryImageView(ref: ref, caption: pasted ? "Pasted picture" : caption, images: images)
+			VStack(alignment: .leading, spacing: 4) {
+				HistoryImageView(ref: ref, caption: pasted ? "Pasted picture" : caption, images: images)
+				// One a tool read belongs to the run above it, which has the time.
+				if pasted { HistoryStamp(date: row.date) }
+			}
 		case .other(let text):
-			Text(text)
-				.font(.callout)
+			VStack(alignment: .leading, spacing: 4) {
+				Text(text)
+					.font(.callout)
+					.foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.copyMenu(plain: text, codes: [], selecting: $selecting)
+				HistoryStamp(date: row.date)
+			}
+		}
+	}
+}
+
+/// How the history says when: a clock time on each row and the day in a heading.
+/// Not "3 hr. ago": the rows are read against each other, and that goes stale on screen.
+enum HistoryTime {
+	static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
+	static func day(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+		if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+		if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: before) { return "Yesterday" }
+		let style = Date.FormatStyle(timeZone: calendar.timeZone).weekday(.wide).month(.abbreviated).day()
+		return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year())
+	}
+}
+
+/// A row's time, small and quiet; nothing when the server gave none.
+struct HistoryStamp: View {
+	let date: Date?
+
+	var body: some View {
+		if let date {
+			Text(HistoryTime.clock(date))
+				.font(.caption2)
+				.monospacedDigit()
 				.foregroundStyle(.secondary)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.copyMenu(plain: text, codes: [], selecting: $selecting)
+				.fixedSize()
+				.accessibilityIdentifier("history-time")
 		}
 	}
 }
@@ -78,6 +138,7 @@ fileprivate extension Binding where Value == Set<String> {
 private struct RunView: View {
 	let id: String
 	let steps: [HistoryStep]
+	let date: Date?
 	@Binding var expanded: Set<String>
 
 	var body: some View {
@@ -102,6 +163,8 @@ private struct RunView: View {
 				Text(summary)
 					.lineLimit(1)
 					.foregroundStyle(failed > 0 ? Color.red : Color.secondary)
+				Spacer(minLength: 8)
+				HistoryStamp(date: date)
 			}
 			.font(.subheadline)
 		}
