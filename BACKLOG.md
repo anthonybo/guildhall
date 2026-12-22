@@ -18,6 +18,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-30 | pending@1b5eaaa | On the iPhone, a session's bar has three buttons: live video (screen with a play mark), processes (list), History; the session's name is readable and tapping it opens the old … menu; Settings shows the app's real version, not 0.0.0 | B-42 |
+| V-29 | pending@1b5eaaa | On the iPhone, a session's History shows a time on every message, Thinking line and run of steps, and a heading (Today, Yesterday, a date) where the day changes | B-41 |
 | V-28 | pending@6a4da53 | On the iPhone with the PC selected: Desktop, tap the card for full screen: the picture is sharp at once; pinch in on small text and pause: it sharpens to readable, on one screen and on All screens | B-40 |
 | V-27 | pending@710c3c6 | Open the Qwen session in the browser on a wide window: the input row is on its own line, the border under it runs the full width with the mode (YOLO mode…) at its end, and the status text below is readable with nothing drawn over it | B-38 |
 | V-26 | pending@780ce10 | On the PC's guildhall page (after it is updated): the new usage button (three bars) beside desktop and processes opens a small window showing CPU with a graph and a bar per thread, memory, and each drive; drag, resize and reset work like the other two; pointing at a graph shows that moment's value | B-37 |
@@ -57,8 +59,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-37 | P1 | feature | verify | A system usage window in the browser (CPU, memory, disks) with its own button beside desktop and processes: floating, draggable and resizable like them, with clear visuals of the load |
 | B-39 | P2 | bug | open | In the browser at about 1100px wide with six counts in the header, the counts spill past their box and are drawn under the buttons ("your turn", "parked" unreadable); there before B-37, which only narrowed the three computer buttons to icons below 1200px |
 | B-38 | P1 | bug | verify | In the browser, a Qwen Code session's status bar is cut off and drawn over itself (the model name, mode and context text overlap on one line) |
-| B-42 | P1 | bug | in progress | On the iPhone the computer switcher and the desktop view share one monitor icon, and in a session the processes are hidden under the video's icon; each needs its own button |
-| B-41 | P1 | feature | in progress | Times in the iPhone's History: when each message, thought and run of tool work happened, with a heading where the day changes |
+| B-42 | P1 | bug | verify | On the iPhone the computer switcher and the desktop view share one monitor icon, and in a session the processes are hidden under the video's icon; each needs its own button |
+| B-41 | P1 | feature | verify | Times in the iPhone's History: when each message, thought and run of tool work happened, with a heading where the day changes |
 | B-40 | P1 | bug | verify | On the iPhone the desktop view's picture is blurry and hard to read, even zoomed in: full screen asked for a 320 px picture (its size was read before it was laid out), and zooming stretched that instead of fetching the part being looked at |
 | B-36 | P1 | feature | verify | The desktop view and the process list in the iPhone app, made for the phone (a floating card, full screen with zoom, a half-height process sheet) |
 | B-32 | P2 | bug | open | On Windows, `--servers` lists the login service's own headless as `service:false`, and `--set-serve on` calls it "a guildhall room" before restarting it (the same detection gap behind B-30's misleading message) |
