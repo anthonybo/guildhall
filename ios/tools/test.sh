@@ -62,8 +62,11 @@ case "${1:-all}" in
 	# The home screen's banner for a request waiting on a throwaway server; taps it, never
 	# approves. Set up as LiveBannerUITests says.
 	banner) ONLY="-only-testing:GuildhallUITests/LiveBannerUITests" ;;
+	# The desktop card and the process list against a throwaway server whose desktop
+	# helper is the stand-in. Set up as LiveDesktopUITests says. Ends only invented processes.
+	desktop) ONLY="-only-testing:GuildhallUITests/LiveDesktopUITests" ;;
 	all) ;;
-	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour|grants|computers|banner]"; exit 2 ;;
+	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour|grants|computers|banner|desktop]"; exit 2 ;;
 esac
 
 # The exit status is xcodebuild's own, not a pipe's: nothing is piped here, so a

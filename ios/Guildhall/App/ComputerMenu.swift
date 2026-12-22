@@ -16,6 +16,7 @@ struct ComputerMenu: View {
 					Text(computer.displayName).tag(computer.id)
 				}
 			}
+			DesktopMenuItems()
 			Divider()
 			Button {
 				router.show(.computer(settings.add().id))

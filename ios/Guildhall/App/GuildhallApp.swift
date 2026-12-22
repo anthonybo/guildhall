@@ -7,6 +7,8 @@ struct GuildhallApp: App {
 	@State private var connections: Connections
 	@State private var sessions: SessionStore
 	@State private var grants: GrantsWatcher
+	@State private var desktop = DesktopModel()
+	@State private var processes = ProcessesModel()
 
 	init() {
 		let settings = UITesting.active ? UITesting.settings() : SettingsStore()
@@ -25,6 +27,8 @@ struct GuildhallApp: App {
 				.environment(connections)
 				.environment(sessions)
 				.environment(grants)
+				.environment(desktop)
+				.environment(processes)
 				.onOpenURL { open($0) }
 				.task { if let link = UITesting.link { open(link) } }
 		}
@@ -67,5 +71,6 @@ struct RootView: View {
 		}
 		.modifier(SessionFeedDriver())
 		.modifier(GrantsWatchDriver())
+		.modifier(DesktopDriver())
 	}
 }
