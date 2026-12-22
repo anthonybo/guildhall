@@ -22,6 +22,19 @@ final class LiveDesktopUITests: XCTestCase {
 		app.launchArguments = ["-ui-testing"]
 		let seed = [["name": "Test PC", "address": url, "passcode": code, "control": control]]
 		app.launchEnvironment["GUILDHALL_UI_COMPUTERS"] = String(data: try JSONSerialization.data(withJSONObject: seed), encoding: .utf8)
+
+		// A session's top bar has a button for each (B-42), neither inside the other. By
+		// link: the demo's sessions have ids the app does not open from the list.
+		app.launchEnvironment["GUILDHALL_UI_LINK"] = "guildhall://session/00000000-0000-4000-8000-000000000001"
+		app.launch()
+		XCTAssertTrue(app.buttons["open-processes"].waitForExistence(timeout: 10), "no processes button in the session's bar")
+		XCTAssertTrue(app.buttons["open-desktop"].isHittable && app.buttons["open-processes"].isHittable && app.buttons["history"].isHittable && app.buttons["terminal-more"].isHittable, "a button does not fit in the bar")
+		sleep(1)
+		shot(app, "session bar")
+		app.buttons["open-processes"].tap()
+		XCTAssertTrue(app.staticTexts["PathOfExileSteam"].waitForExistence(timeout: 15), "the processes button did not open the list")
+		app.terminate()
+		app.launchEnvironment["GUILDHALL_UI_LINK"] = nil
 		app.launch()
 
 		app.buttons["computer-menu"].tap()
@@ -35,6 +48,12 @@ final class LiveDesktopUITests: XCTestCase {
 		XCTAssertTrue(app.buttons["desktop-shrink"].waitForExistence(timeout: 10), "tapping the card did not open full screen")
 		sleep(2)
 		shot(app, "desktop full screen")
+		// Zoomed in, the part in sight is fetched at the computer's own pixels (B-40):
+		// the stand-in's text has to be as sharp here as a screenshot of it.
+		let picture = app.descendants(matching: .any)["desktop-picture"]
+		picture.pinch(withScale: 6, velocity: 4)
+		sleep(4)
+		shot(app, "desktop zoomed in")
 		app.buttons["desktop-shrink"].tap()
 		XCTAssertTrue(card.waitForExistence(timeout: 10), "the card did not come back")
 

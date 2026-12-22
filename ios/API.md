@@ -687,13 +687,18 @@ computer starts its capture helper on the first request and stops it 10 s after 
 
 `{ screens: { i, x, y, w, h, primary }[] }`. Windows' order; the main screen is not always 0.
 
-### `GET /api/desktop/frame?screen=<i|-1>&w=<px>` (`If-None-Match`)
+### `GET /api/desktop/frame?screen=<i|-1>&w=<px>[&crop=<x,y,w,h>]` (`If-None-Match`)
 
 `image/jpeg` with an `ETag`, or **304** when the screen has not changed. `-1` is every screen
 side by side; `w` is rounded up to a step of 160 (320–3840). **503** `{"error":"locked"}` while
 the lock screen or an admin prompt is up — keep asking, it clears. Ask for the next picture
 only when the last has arrived; the server allows one capture per screen per 300 ms however
 many ask. The app waits 0.5 s (0.3 s full screen), doubling on each 304 up to 2 s.
+
+`crop` (B-40) is a part of the screen in ten-thousandths of its width and height; `w` is then
+the width of that part's picture, never more than its real pixels, and the answer carries
+`x-desktop-crop`. A server from before it ignores `crop` and sends the whole screen without that
+header. **400** when the part is empty or runs past the edge. Ask when a zoom or move settles.
 
 ### `GET /api/desktop/procs`
 

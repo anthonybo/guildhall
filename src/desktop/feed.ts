@@ -44,6 +44,21 @@ const REPLY_MS = 5_000
 /** Widths come in steps, so a resized window does not mint a new cache key per pixel. */
 export const stepWidth = (w: number) => Math.min(3840, Math.max(320, Math.ceil((Number.isFinite(w) ? w : 960) / 160) * 160))
 
+/** A part of a screen, in ten-thousandths of its width and height, so a viewer needs no
+ *  idea of the screen's size in pixels (B-40). */
+export type Crop = { x: number; y: number; w: number; h: number }
+
+/** `x,y,w,h` from a request, or undefined when it is not a part of a screen. */
+export function parseCrop(s: string): Crop | undefined {
+	if (!/^\d{1,5}(,\d{1,5}){3}$/.test(s)) return undefined
+	const [x, y, w, h] = s.split(',').map(Number)
+	return w > 0 && h > 0 && x + w <= 10_000 && y + h <= 10_000 ? { x, y, w, h } : undefined
+}
+
+/** Crops kept at once. Every pan is a new one, and each holds a JPEG, so they cannot
+ *  pile up the way the few whole-screen sizes safely can. */
+const CROPS_KEPT = 4
+
 /** Every feed, so one exit hook stops them all (one hook per feed would pile up in tests). */
 const live = new Set<Feed>()
 process.once('exit', () => {
@@ -104,9 +119,10 @@ export class Feed {
 		}
 	}
 
-	frame(screen: number, width: number): Promise<Frame> {
+	frame(screen: number, width: number, crop?: Crop): Promise<Frame> {
 		const w = stepWidth(width)
-		const key = `${Math.trunc(screen)}:${w}`
+		const part = crop && `${crop.x} ${crop.y} ${crop.w} ${crop.h}`
+		const key = `${Math.trunc(screen)}:${w}${part ? `:${part}` : ''}`
 		const hit = this.cache.get(key)
 		const t = this.now()
 		if (hit?.pending) return hit.pending
@@ -115,9 +131,10 @@ export class Feed {
 			return Promise.resolve(hit.frame)
 		}
 		// Quality falls with size less than bytes rise with it: a full-screen view gets a
-		// little more, a corner view as little as still reads.
-		const q = w <= 960 ? 60 : 70
-		const pending = this.ask(`grab ${Math.trunc(screen)} ${w} ${q}`).then(
+		// little more, a corner view as little as still reads. A crop is someone reading
+		// text, which is what JPEG smears first.
+		const q = part ? 85 : w <= 960 ? 60 : 70
+		const pending = this.ask(`grab ${Math.trunc(screen)} ${w} ${q}${part ? ` h ${part}` : ''}`).then(
 			(r): Frame => {
 				// "Same" is only an answer when there is a picture to repeat; the cache is
 				// cleared with the helper, so the pair cannot disagree.
@@ -127,7 +144,14 @@ export class Feed {
 			},
 			(e: Error): Frame => ({ ok: false, why: e.message }),
 		)
+		// Deleted first, so the map's order is oldest capture first. The helper remembers
+		// only its latest crop, so one dropped here can never be answered "same".
+		this.cache.delete(key)
 		this.cache.set(key, { at: t, frame: hit?.frame, pending })
+		if (part) {
+			const crops = [...this.cache].filter(([k, v]) => k.split(':').length > 2 && !v.pending)
+			for (const [k] of crops.slice(0, Math.max(0, crops.length + 1 - CROPS_KEPT))) this.cache.delete(k)
+		}
 		void pending.then((frame) => {
 			if (this.cache.get(key)?.pending === pending) this.cache.set(key, { at: t, frame })
 		})

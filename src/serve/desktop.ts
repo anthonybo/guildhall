@@ -11,7 +11,7 @@
  * gets fewer, never a backlog, and an unchanged screen is a 304 with no body.
  */
 import { controlLockedFor, controlReachable } from '../controlauth.ts'
-import { Feed } from '../desktop/feed.ts'
+import { Feed, parseCrop } from '../desktop/feed.ts'
 import { startHelper } from '../desktop/helper.ts'
 import { controlPasses } from './grants.ts'
 import { type Call, MIME, send } from './http.ts'
@@ -44,11 +44,17 @@ export async function desktopFrameRoute(c: Call) {
 	const screen = Number(url.searchParams.get('screen') ?? 0)
 	const width = Number(url.searchParams.get('w') ?? 960)
 	if (!Number.isInteger(screen) || screen < -1 || screen > 16) return send(res, 400, MIME['.json'], '{"error":"no such screen"}')
-	const f = await theFeed().frame(screen, width)
+	const part = url.searchParams.get('crop')
+	const crop = part === null ? undefined : parseCrop(part)
+	if (part !== null && !crop) return send(res, 400, MIME['.json'], '{"error":"no such part of the screen"}')
+	const f = await theFeed().frame(screen, width, crop)
 	if (!f.ok) return send(res, 503, MIME['.json'], JSON.stringify({ error: f.why }))
 	if (req.headers['if-none-match'] === f.tag) {
 		res.writeHead(304, { etag: f.tag, 'cache-control': 'no-store' }).end()
 		return
 	}
-	res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': f.jpeg.length, etag: f.tag, 'cache-control': 'no-store' }).end(f.jpeg)
+	// Said back, so an app can tell this from an older server, which ignores `crop` and
+	// answers with the whole screen.
+	const cropped = crop ? { 'x-desktop-crop': part ?? '' } : {}
+	res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': f.jpeg.length, etag: f.tag, 'cache-control': 'no-store', ...cropped }).end(f.jpeg)
 }

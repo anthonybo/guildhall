@@ -21,6 +21,8 @@ struct TerminalScreen: View {
 	@State private var snapshot: ScreenSnapshot?
 	/// On top of the navigation stack, between onAppear and onDisappear.
 	@State private var visible = false
+	/// This screen's width, which is its bar's: decides how the title fits (SessionTitle).
+	@State private var barWidth: CGFloat = 390
 	/// Wrapped is the default, as in the browser (`web/termstate.ts:29-42`): what you
 	/// open this to do is read what the session said.
 	@AppStorage("terminal.wrapped") private var wrapped = true
@@ -57,6 +59,7 @@ struct TerminalScreen: View {
 			TerminalKeyBar(model: model, backlog: BacklogKey.offered(commands: model.composer.commands, pane: backlogPane), backlogPane: backlogPane)
 			TerminalComposer(model: model)
 		}
+		.onGeometryChange(for: CGFloat.self, of: \.size.width) { barWidth = $0 }
 		// Once per screen: the list says whether this project has /backlog, for its key.
 		.task { await model.composer.loadCommands() }
 		// The pane that was on screen closed (the backlog quit): back to the chat.
@@ -82,10 +85,9 @@ struct TerminalScreen: View {
 		.toolbarColorScheme(chrome == nil ? nil : .dark, for: .navigationBar)
 		.toolbar {
 			ToolbarItem(placement: .principal) {
-				SessionTitle(title: title, look: model.titleLook(look), id: sessionID, active: visible)
+				SessionTitleMenu(title: title, look: model.titleLook(look), id: sessionID, active: visible, bar: barWidth) { menuItems }
 					.sensoryFeedback(.impact(weight: .light), trigger: model.looksChanged)
 			}
-			ToolbarItem(placement: .topBarTrailing) { more }
 		}
 		.sheet(item: $snapshot) { TerminalTextSheet(text: $0.text) }
 		.onAppear {
@@ -137,41 +139,36 @@ struct TerminalScreen: View {
 	///
 	/// The screen's items are disabled until there is a screen, not the whole menu: the
 	/// server picks a character without cmux, so it works while the screen cannot be read.
-	private var more: some View {
-		Menu {
-			Button("Select Text", systemImage: "text.cursor", action: selectText)
-				.disabled(model.grid == nil)
-				.accessibilityIdentifier("terminal-select-text")
-			Button("Copy Screen", systemImage: "doc.on.doc") {
-				if let grid = model.grid { UIPasteboard.general.string = TerminalLines.plainText(grid) }
-			}
+	@ViewBuilder private var menuItems: some View {
+		Button("Select Text", systemImage: "text.cursor", action: selectText)
 			.disabled(model.grid == nil)
-			.accessibilityIdentifier("terminal-copy-screen")
-			// Also here, not only in the long press: this menu is the one that can be seen.
-			LinkMenuItems(urls: model.grid == nil ? [] : links)
-			// Here because this is the one menu a session's own screen has; the character is
-			// the session's, not the terminal's. Dice rather than a person symbol: what it
-			// does is roll a random one, and "person with an arrow" read as switching accounts.
-			Button("New Character", systemImage: "dice") {
-				Task { await model.changeLook(from: look) }
-			}
-			// Halted means a refused password: pressing would only be refused again.
-			.disabled(model.changingLook || model.halted)
-			.accessibilityIdentifier("terminal-new-character")
-			if cramped {
-				Picker(selection: $wrapped) {
-					Label("Wrapped", systemImage: "text.alignleft").tag(true)
-					Label("True Grid", systemImage: "squareshape.split.3x3").tag(false)
-				} label: {
-					Text("Layout")
-				}
-				.pickerStyle(.inline)
-				.accessibilityIdentifier("terminal-mode")
-			}
-		} label: {
-			Label("More", systemImage: "ellipsis.circle")
+			.accessibilityIdentifier("terminal-select-text")
+		Button("Copy Screen", systemImage: "doc.on.doc") {
+			if let grid = model.grid { UIPasteboard.general.string = TerminalLines.plainText(grid) }
 		}
-		.accessibilityIdentifier("terminal-more")
+		.disabled(model.grid == nil)
+		.accessibilityIdentifier("terminal-copy-screen")
+		// Also here, not only in the long press: this menu is the one that can be seen.
+		LinkMenuItems(urls: model.grid == nil ? [] : links)
+		// Here because this is the one menu a session's own screen has; the character is
+		// the session's, not the terminal's. Dice rather than a person symbol: what it
+		// does is roll a random one, and "person with an arrow" read as switching accounts.
+		Button("New Character", systemImage: "dice") {
+			Task { await model.changeLook(from: look) }
+		}
+		// Halted means a refused password: pressing would only be refused again.
+		.disabled(model.changingLook || model.halted)
+		.accessibilityIdentifier("terminal-new-character")
+		if cramped {
+			Picker(selection: $wrapped) {
+				Label("Wrapped", systemImage: "text.alignleft").tag(true)
+				Label("True Grid", systemImage: "squareshape.split.3x3").tag(false)
+			} label: {
+				Text("Layout")
+			}
+			.pickerStyle(.inline)
+			.accessibilityIdentifier("terminal-mode")
+		}
 	}
 
 	/// The screen as it is now, held still for the text sheet.

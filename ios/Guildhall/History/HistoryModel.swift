@@ -216,7 +216,7 @@ final class HistoryModel {
 	}
 
 	private func rebuild() {
-		rows = pages.flatMap { TranscriptLayout.rows($0.entries, page: $0.key) }
+		rows = TranscriptLayout.marked(pages.flatMap { TranscriptLayout.rows($0.entries, page: $0.key) })
 	}
 
 	/// A read is over: let the next one in, and wake any `loadOlder` waiting for it.

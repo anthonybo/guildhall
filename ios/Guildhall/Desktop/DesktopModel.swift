@@ -15,8 +15,13 @@ import UIKit
 final class DesktopModel {
 	private(set) var open = false
 	/// Full screen, pinch-zoomable, instead of the floating card.
-	var expanded = false
+	var expanded = false {
+		didSet { if !expanded { part = nil; detail = nil } }
+	}
 	private(set) var image: UIImage?
+	/// The part being looked at while zoomed in, at the computer's own pixels, laid over
+	/// `image` (B-40). A zoom used to stretch the one picture, which is where the blur was.
+	private(set) var detail: ScreenDetail?
 	/// Why there is no picture, in words, or nil.
 	private(set) var note: String?
 	/// A refused or missing password: polling has stopped until Try again.
@@ -32,6 +37,13 @@ final class DesktopModel {
 	@ObservationIgnored private var active = true
 	/// Pixels wide to ask for: the card's or the full screen's, times the display scale.
 	@ObservationIgnored var width = 640
+	/// The part of the screen in sight while zoomed in; nil when all of it is.
+	@ObservationIgnored private var part: CGRect?
+	/// Pixels wide the phone can show of `part`.
+	@ObservationIgnored private var partWidth = 0
+	/// The server is older than parts of a screen: ask for all of it, as large as it goes.
+	@ObservationIgnored private var wholeOnly = false
+	nonisolated static let widest = 3840
 
 	nonisolated static let gap: Duration = .milliseconds(500)
 	nonisolated static let gapFull: Duration = .milliseconds(300)
@@ -51,6 +63,9 @@ final class DesktopModel {
 			screens = []
 			screen = nil
 			etag = nil
+			part = nil
+			detail = nil
+			wholeOnly = false
 		}
 		open = true
 		start()
@@ -70,7 +85,30 @@ final class DesktopModel {
 
 	func pick(_ screen: Int) {
 		self.screen = screen
+		// Another screen starts fitted, not zoomed into where the last one was.
+		image = nil
+		part = nil
+		detail = nil
 		UserDefaults.standard.set(screen, forKey: Self.screenKey)
+		refetch()
+	}
+
+	/// The person zoomed or moved: fetch that part in full detail, `pixels` wide. The last
+	/// part stays up until the new one arrives; nil (zoomed out) drops it.
+	func look(at part: CGRect?, pixels: Int) {
+		guard expanded, part != self.part else { return }
+		self.part = part
+		partWidth = pixels
+		if part == nil { detail = nil }
+		refetch()
+	}
+
+	/// Full screen is `size` points: ask for its longer side in pixels. A view not laid out
+	/// yet has no size, and is ignored rather than asked for as nothing.
+	func fill(_ size: CGSize, scale: CGFloat) {
+		let now = Int(max(size.width, size.height) * scale)
+		guard now > 0, now != width else { return }
+		width = now
 		refetch()
 	}
 
@@ -105,19 +143,31 @@ final class DesktopModel {
 	private func run(_ desktop: DesktopAPI) async {
 		if screens.isEmpty { await loadScreens(desktop) }
 		while !Task.isCancelled, open, active, !halted {
+			let part = wholeOnly ? nil : self.part
+			let width = part != nil ? partWidth : self.part != nil ? Self.widest : self.width
 			do {
-				switch try await desktop.frame(screen: screen ?? 0, width: width, etag: etag) {
+				let frame = try await desktop.frame(screen: screen ?? 0, width: width, part: part, etag: etag)
+				// Replaced while this was on its way (a new size, part or screen): its picture
+				// and etag belong to the old request.
+				if Task.isCancelled { return }
+				switch frame {
 				case .unchanged:
 					still += 1
-				case .changed(let data, let tag):
+				case .changed(let data, let tag, let cropped):
 					still = 0
 					etag = tag
-					if let picture = UIImage(data: data) { image = picture }
+					if part != nil, !cropped {
+						wholeOnly = true
+						etag = nil
+						continue
+					}
+					if let picture = UIImage(data: data) {
+						if let part { detail = ScreenDetail(image: picture, part: part) } else { image = picture }
+					}
 					note = nil
 				}
-			} catch is CancellationError {
-				break
 			} catch {
+				if Task.isCancelled { return }
 				note = DesktopAPI.reason(error)
 				if DesktopAPI.needsPerson(error) {
 					halted = true
@@ -126,7 +176,8 @@ final class DesktopModel {
 			}
 			try? await Task.sleep(for: Self.wait(still: still, full: expanded))
 		}
-		loop = nil
+		// A canceled loop has already been replaced; clearing it would orphan the new one.
+		if !Task.isCancelled { loop = nil }
 	}
 
 	private func loadScreens(_ desktop: DesktopAPI) async {

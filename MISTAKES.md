@@ -1521,3 +1521,16 @@ scale-copy, largely Windows reading the screen.
 (500 ms doubling to 2 s on each 304, back to 500 ms on the first change), so a still
 desktop costs about a quarter as much. If it has to be cheaper still, the next step
 is Desktop Duplication (dirty rectangles, no read when nothing changed), not a rougher scaler.
+
+## Fitting a session's name beside four bar buttons on the iPhone
+
+**Tried, twice, and the name disappeared.** Giving the processes their own button put
+four in the session's bar. A 402 pt phone then has about 97 pt between the back button and
+the group. `ViewThatFits` (name beside its worker, else two small lines) looked right and
+drew nothing for any name longer than "how"; a fixed 86 pt width drew nothing at all, "how"
+included. iOS 26 leaves out a principal toolbar item it thinks is too wide; it does not
+shorten it. All 359 tests passed both times: only a picture of the bar at 402 pt showed it.
+
+**What works: three buttons.** The "…" menu moved onto the name itself, and the title is
+set to exactly what is left (`SessionTitleMenu.room`). Before adding a fourth button, draw
+the bar at 402 pt and look.

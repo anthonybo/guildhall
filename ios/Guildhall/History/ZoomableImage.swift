@@ -22,28 +22,53 @@ struct ZoomableImage: UIViewRepresentable {
 	func updateUIView(_ view: ZoomScrollView, context: Context) {}
 }
 
+/// A sharp picture of `part` (0...1) of a larger one.
+struct ScreenDetail: Equatable {
+	let image: UIImage
+	let part: CGRect
+}
+
 /// A zoomable picture that is replaced as new ones arrive (the desktop view), without
 /// throwing away the zoom: `ZoomableImage` builds its view once and never updates it.
 struct LiveZoomableImage: UIViewRepresentable {
 	let image: UIImage
+	var detail: ScreenDetail?
+	/// Called when a zoom or a move settles: the part in sight (nil when all of it is) and
+	/// how many points wide it is drawn.
+	var onLook: (CGRect?, CGFloat) -> Void = { _, _ in }
+	/// Further than a still picture's: the detail is fetched, so on three monitors side by
+	/// side in portrait even 10x is still real pixels.
+	static let maxZoom: CGFloat = 10
 
 	func makeUIView(context: Context) -> ZoomScrollView {
 		let view = ZoomScrollView(image: image)
-		view.maximumZoomScale = ZoomableImage.maxZoom
+		view.maximumZoomScale = Self.maxZoom
+		view.accessibilityIdentifier = "desktop-picture"
+		view.onLook = onLook
+		view.show(detail)
 		return view
 	}
 
-	func updateUIView(_ view: ZoomScrollView, context: Context) { view.show(image) }
+	func updateUIView(_ view: ZoomScrollView, context: Context) {
+		view.onLook = onLook
+		view.show(image)
+		view.show(detail)
+	}
 }
 
 final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
 	private let imageView: UIImageView
+	private let detailView = UIImageView()
+	private var detail: ScreenDetail?
+	var onLook: ((CGRect?, CGFloat) -> Void)?
 
 	init(image: UIImage) {
 		imageView = UIImageView(image: image)
 		super.init(frame: .zero)
 		imageView.contentMode = .scaleAspectFit
 		addSubview(imageView)
+		detailView.isHidden = true
+		imageView.addSubview(detailView)
 		delegate = self
 		minimumZoomScale = 1
 		showsVerticalScrollIndicator = false
@@ -77,6 +102,8 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
 		imageView.frame = CGRect(x: 0, y: 0, width: size.width * fit, height: size.height * fit)
 		contentSize = imageView.frame.size
 		center()
+		placeDetail()
+		settled()
 	}
 
 	/// Keeps a picture smaller than the screen in the middle rather than the top left.
@@ -87,14 +114,56 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
 	}
 
 	/// A new picture of the same scene (the desktop view's next frame): swapped in place,
-	/// keeping the zoom and position the person chose. A different shape is re-fitted.
+	/// keeping the zoom and position the person chose. A different shape is re-fitted; a
+	/// different size of the same shape is not, or the sharper picture that follows
+	/// opening full screen would undo a zoom already made.
 	func show(_ image: UIImage) {
-		let reshaped = imageView.image?.size != image.size
+		let old = imageView.image?.size ?? .zero
+		let reshaped = abs(old.width * image.size.height - image.size.width * old.height) > 0.01 * old.width * image.size.height
 		imageView.image = image
 		if reshaped {
 			laidOutFor = .zero
 			setNeedsLayout()
 		}
+	}
+
+	/// Lays the sharp part over the picture, where it belongs; it zooms and pans with it.
+	func show(_ detail: ScreenDetail?) {
+		guard detail != self.detail else { return }
+		self.detail = detail
+		detailView.image = detail?.image
+		detailView.isHidden = detail == nil
+		placeDetail()
+	}
+
+	private func placeDetail() {
+		guard let part = detail?.part else { return }
+		let size = imageView.bounds.size
+		detailView.frame = CGRect(x: part.minX * size.width, y: part.minY * size.height, width: part.width * size.width, height: part.height * size.height)
+	}
+
+	/// The part of the picture in sight, 0...1, with a little around it so a small move
+	/// needs no new picture; nil when not zoomed in.
+	nonisolated static func part(offset: CGPoint, bounds: CGSize, content: CGSize, zoom: CGFloat) -> CGRect? {
+		guard zoom > 1.05, content.width > 0, content.height > 0 else { return nil }
+		let seen = CGRect(origin: offset, size: bounds).insetBy(dx: -bounds.width * 0.1, dy: -bounds.height * 0.1)
+		let all = seen.intersection(CGRect(origin: .zero, size: content))
+		guard !all.isNull, all.width > 0, all.height > 0 else { return nil }
+		return CGRect(x: all.minX / content.width, y: all.minY / content.height, width: all.width / content.width, height: all.height / content.height)
+	}
+
+	private func settled() {
+		guard let onLook else { return }
+		let part = Self.part(offset: contentOffset, bounds: bounds.size, content: contentSize, zoom: zoomScale)
+		// Not during a SwiftUI update, which is when a layout can land here.
+		let points = (part?.width ?? 1) * contentSize.width
+		Task { onLook(part, points) }
+	}
+
+	func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { settled() }
+	func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settled() }
+	func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+		if !decelerate { settled() }
 	}
 
 	func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }

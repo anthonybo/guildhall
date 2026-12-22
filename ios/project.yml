@@ -62,6 +62,10 @@ targets:
       # sixteen releases. Runs before signing, which is always the last step.
       - name: Stamp the version
         basedOnDependencyAnalysis: false
+        # Named so Xcode runs this after writing it. Without that, a build that reused an
+        # earlier one could write the plist again after the stamp: the app said 0.0.0.
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
         script: |
           version="$(sed -n 's/^[[:space:]]*"version": "\(.*\)",$/\1/p' "$SRCROOT/../package.json" | head -1)"
           commit="$(git -C "$SRCROOT" rev-parse --short=7 HEAD 2>/dev/null || true)"

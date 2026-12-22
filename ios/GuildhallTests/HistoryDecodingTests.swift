@@ -127,6 +127,30 @@ struct HistoryDecodingTests {
 		])
 	}
 
+	@Test func everyRowSaysWhenAndEachDayIsMarkedOnce() throws {
+		var utc = Calendar(identifier: .gregorian)
+		utc.timeZone = try #require(TimeZone(identifier: "UTC"))
+		func at(_ s: String, _ kind: TranscriptEntry.Kind) -> TranscriptEntry {
+			TranscriptEntry(at: s, role: .assistant, kind: kind, text: "x", tool: "Bash")
+		}
+		let older = TranscriptLayout.rows([at("2026-12-20T23:50:00.000Z", .text)], page: "a")
+		let newer = TranscriptLayout.rows([
+			at("2026-12-20T23:58:00.000Z", .thinking),
+			at("2026-12-20T23:59:00.000Z", .tool),
+			at("2026-12-21T00:01:00.000Z", .tool),
+			at("", .thinking),
+			at("2026-12-21T00:02:00Z", .text),
+		], page: "b")
+		let rows = TranscriptLayout.marked(older + newer, calendar: utc)
+		let first = try #require(ISO8601DateFormatter().date(from: "2026-12-20T23:59:00Z"))
+		#expect(rows[2].date == first, "a run is timed by its first step")
+		#expect(rows.map { $0.day != nil } == [true, false, false, false, true], "a day spanning pages is marked once; a row with no time marks nothing")
+
+		let now = try #require(ISO8601DateFormatter().date(from: "2026-12-21T12:00:00Z"))
+		#expect(HistoryTime.day(now, now: now, calendar: utc) == "Today")
+		#expect(HistoryTime.day(first, now: now, calendar: utc) == "Yesterday")
+	}
+
 	@Test func mcpToolNamesLoseThePlumbing() {
 		#expect(TranscriptText.toolName("mcp__claude-in-chrome__javascript_tool") == "javascript tool")
 		#expect(TranscriptText.toolName("Bash") == "Bash")

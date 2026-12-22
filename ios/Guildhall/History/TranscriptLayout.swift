@@ -37,6 +37,12 @@ struct HistoryRow: Identifiable, Equatable, Sendable {
 	/// throw away which runs are open or where the reader is.
 	let id: String
 	let content: Content
+	/// When it was written; for a run, when its first step was called.
+	var date: Date?
+	/// On the first row of each day: that day, drawn as a heading above it. Part of the
+	/// row rather than a row of its own, because the list holds the reader's place by the
+	/// first row's id, and a heading moves up when an older page of the same day arrives.
+	var day: Date?
 }
 
 /// Turns a page of entries into rows, folding each stretch of tool work into a run —
@@ -46,6 +52,20 @@ struct HistoryRow: Identifiable, Equatable, Sendable {
 /// 46.6% of the text and tool calls 19.4%, while your own messages — the thing you
 /// navigate by — were 1.9%. Drawn flat, a conversation was "a bunch of useless info".
 enum TranscriptLayout {
+	/// Marks the first row of each day. Over every page at once: a day can span pages.
+	static func marked(_ rows: [HistoryRow], calendar: Calendar = .current) -> [HistoryRow] {
+		var last: Date?
+		return rows.map { row in
+			var row = row
+			row.day = nil
+			guard let date = row.date else { return row }
+			let day = calendar.startOfDay(for: date)
+			if day != last { row.day = day }
+			last = day
+			return row
+		}
+	}
+
 	static func rows(_ entries: [TranscriptEntry], page: String) -> [HistoryRow] {
 		// Results are matched to their call by id, never by position, so a result cannot
 		// land under the wrong call if the file ever interleaves them.
@@ -63,14 +83,14 @@ enum TranscriptLayout {
 		var steps: [HistoryStep] = []
 		// Pictures a tool read go under the run that read them, as the terminal draws
 		// them under the Read, and stay visible when the run is folded.
-		var read: [HistoryRow.Content] = []
-		func add(_ content: HistoryRow.Content) {
-			rows.append(HistoryRow(id: "\(page)-\(rows.count)", content: content))
+		var read: [(HistoryRow.Content, Date?)] = []
+		func add(_ content: HistoryRow.Content, _ date: Date?) {
+			rows.append(HistoryRow(id: "\(page)-\(rows.count)", content: content, date: date))
 		}
 		func flush() {
-			if !steps.isEmpty { add(.run(steps)) }
+			if !steps.isEmpty { add(.run(steps), steps[0].call.date) }
 			steps = []
-			read.forEach(add)
+			for (content, date) in read { add(content, date) }
 			read = []
 		}
 
@@ -79,10 +99,10 @@ enum TranscriptLayout {
 			case .image:
 				guard let ref = e.image, !ref.isEmpty else { continue }
 				if let id = e.for {
-					read.append(.image(ref: ref, caption: caption(calls[id]), pasted: false))
+					read.append((.image(ref: ref, caption: caption(calls[id]), pasted: false), e.date))
 				} else {
 					flush()
-					add(.image(ref: ref, caption: nil, pasted: true))
+					add(.image(ref: ref, caption: nil, pasted: true), e.date)
 				}
 			case .tool:
 				let result: TranscriptEntry? =
@@ -93,22 +113,22 @@ enum TranscriptLayout {
 			case .thinking:
 				guard !e.text.isEmpty else { continue }
 				flush()
-				add(.thinking(e.text))
+				add(.thinking(e.text), e.date)
 			case .text:
 				flush()
 				if e.role == .user {
 					if let notice = TranscriptText.inserted(e.text) {
-						add(.notice(notice))
+						add(.notice(notice), e.date)
 					} else {
-						add(.you(text: TranscriptText.typed(e.text), date: e.date, queued: e.queued))
+						add(.you(text: TranscriptText.typed(e.text), date: e.date, queued: e.queued), e.date)
 					}
 				} else {
-					add(.reply(e.text))
+					add(.reply(e.text), e.date)
 				}
 			case .other:
 				guard !e.text.isEmpty else { continue }
 				flush()
-				add(.other(e.text))
+				add(.other(e.text), e.date)
 			}
 		}
 		flush()

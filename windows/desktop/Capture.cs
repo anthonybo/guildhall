@@ -11,6 +11,9 @@
 //   grab <screen> <width> <q>   -> I  a JPEG; S  nothing changed since the last grab
 //                                  of this screen and width; E  why it could not
 //                                  (screen -1 is every screen side by side)
+//   grab <screen> <width> <q> h <x> <y> <w> <h>
+//                               -> the same for a part of the screen, given in
+//                                  ten-thousandths of it; S only for the latest part
 //   stats                       -> J  {"cpuMs":..,"grabs":..,"wallMs":{stage:ms}}
 //   procs                       -> J  this session's processes (Procs.cs)
 //   kill <pid> <name>           -> J  {"ok":true}; E  why not
@@ -74,7 +77,7 @@ static class Capture {
 			var a = line.Trim().Split(' ');
 			try {
 				if (a[0] == "screens") Reply('J', Encoding.UTF8.GetBytes(Screens()));
-				else if (a[0] == "grab" && a.Length >= 4) Grab(int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]), a.Length > 4 ? a[4] : "h");
+				else if (a[0] == "grab" && a.Length >= 4) Grab(int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]), a.Length > 4 ? a[4] : "h", a.Length >= 9 ? new Rectangle(int.Parse(a[5]), int.Parse(a[6]), int.Parse(a[7]), int.Parse(a[8])) : Rectangle.Empty);
 				else if (a[0] == "stats") Reply('J', Encoding.UTF8.GetBytes(Stats()));
 				else if (a[0] == "procs") Reply('J', Encoding.UTF8.GetBytes(Procs.List()));
 				else if (a[0] == "kill" && a.Length >= 3) {
@@ -141,7 +144,7 @@ static class Capture {
 
 	/** mode: "h" HALFTONE (averages pixels, sharp text when shrunk) or "c" COLORONCOLOR
 	 *  (drops pixels: cheaper, rougher). Chosen by measurement, not taste — see B-07. */
-	static void Grab(int screen, int maxWidth, int quality, string mode) {
+	static void Grab(int screen, int maxWidth, int quality, string mode, Rectangle part) {
 		grabs++;
 		mark = Clock.ElapsedTicks;
 		if (Locked()) { Reply('E', Encoding.UTF8.GetBytes("locked")); return; }
@@ -149,6 +152,12 @@ static class Capture {
 		var all = Screen.AllScreens;
 		Rectangle src = screen < 0 ? SystemInformation.VirtualScreen : (screen < all.Length ? all[screen].Bounds : Rectangle.Empty);
 		if (src.Width <= 0) { Reply('E', Encoding.UTF8.GetBytes("no such screen")); return; }
+		bool cropped = part.Width > 0 && part.Height > 0;
+		if (cropped) {
+			int left = (int)((long)src.Width * part.X / 10000), top = (int)((long)src.Height * part.Y / 10000);
+			int right = (int)((long)src.Width * part.Right / 10000), bottom = (int)((long)src.Height * part.Bottom / 10000);
+			src = new Rectangle(src.X + left, src.Y + top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+		}
 		int w = Math.Max(16, Math.Min(maxWidth, src.Width));
 		int h = Math.Max(16, (int)Math.Round(src.Height * (double)w / src.Width));
 		IntPtr screenDc = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screenDc), bmp = CreateCompatibleBitmap(screenDc, w, h);
@@ -167,8 +176,11 @@ static class Capture {
 			Stage(3);
 			using (var image = Image.FromHbitmap(bmp)) {
 				Stage(4);
-				string key = screen + ":" + w;
+				// Every pan is a new part, so all parts share one entry and the part is mixed
+				// into the hash: "same" then means the same part, unchanged.
+				string key = cropped ? "part" : screen + ":" + w;
 				ulong hash = Hash(image);
+				if (cropped) foreach (int v in new[] { screen, w, part.X, part.Y, part.Width, part.Height }) { hash ^= (uint)v; hash *= 1099511628211UL; }
 				ulong prev;
 				Stage(5);
 				if (Last.TryGetValue(key, out prev) && prev == hash) { Reply('S', new byte[0]); return; }

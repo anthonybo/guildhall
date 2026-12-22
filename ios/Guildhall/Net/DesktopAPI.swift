@@ -33,20 +33,31 @@ struct DesktopAPI: Sendable {
 	enum Frame: Sendable, Equatable {
 		/// `304`: the screen has not changed since `etag`.
 		case unchanged
-		case changed(Data, etag: String?)
+		/// `cropped` is false when the server sent the whole screen: an older one, which
+		/// does not know `crop`.
+		case changed(Data, etag: String?, cropped: Bool)
 	}
 
 	/// A picture of `screen` (-1 for every screen side by side), `width` pixels wide.
 	/// Pass the last `etag` to get `.unchanged` for a still screen: the server then sends
-	/// no picture at all.
-	func frame(screen: Int, width: Int, etag: String?) async throws -> Frame {
-		let query = [URLQueryItem(name: "screen", value: String(screen)), URLQueryItem(name: "w", value: String(width))]
+	/// no picture at all. `part` (0...1 of the screen) asks for only that much of it, so
+	/// `width` pixels are spent on what is being looked at (B-40).
+	func frame(screen: Int, width: Int, part: CGRect? = nil, etag: String?) async throws -> Frame {
+		var query = [URLQueryItem(name: "screen", value: String(screen)), URLQueryItem(name: "w", value: String(width))]
+		if let part { query.append(URLQueryItem(name: "crop", value: Self.crop(part))) }
 		let reply = try await api.control("/api/desktop/frame", query: query, timeout: 15, headers: etag.map { ["If-None-Match": $0] } ?? [:])
 		switch reply.status {
 		case 304: return .unchanged
-		case 200: return .changed(reply.data, etag: reply.header("etag"))
+		case 200: return .changed(reply.data, etag: reply.header("etag"), cropped: reply.header("x-desktop-crop") != nil)
 		default: throw APIError.server(status: reply.status, message: reply.errorText)
 		}
+	}
+
+	/// `part` as the server takes it: ten-thousandths, never past the edge.
+	static func crop(_ part: CGRect) -> String {
+		func whole(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 10_000).rounded()) }
+		let x = min(whole(part.minX), 9_999), y = min(whole(part.minY), 9_999)
+		return [x, y, max(1, whole(part.maxX) - x), max(1, whole(part.maxY) - y)].map(String.init).joined(separator: ",")
 	}
 
 	struct Process: Decodable, Sendable, Equatable, Identifiable {

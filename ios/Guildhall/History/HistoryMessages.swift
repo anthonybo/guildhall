@@ -20,13 +20,11 @@ struct YouBubble: View {
 				// under 3:1, and primary text on a 15% wash reads in both modes.
 				.background(Theme.you.opacity(0.16), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 				.copyMenu(plain: text, codes: [], selecting: $selecting)
-			// When, on your messages only: against a landmark, "3 hr. ago" is what turns a
-			// wall of conversation into somewhere you can navigate. On every reply it would
-			// be noise — they are all within a minute of the message above them.
+			// The clock time, as on every other row (B-41); the day is in the heading above.
 			if date != nil || queued {
 				HStack(spacing: 4) {
 					if queued { Text("Sent while Claude was working ·") }
-					if let date { Text(date, format: .relative(presentation: .named)) }
+					if let date { Text(HistoryTime.clock(date)) }
 				}
 				.font(.caption2)
 				.foregroundStyle(.secondary)
@@ -45,7 +43,7 @@ struct YouBubble: View {
 	private var spoken: String {
 		var parts = ["You", text]
 		if queued { parts.append("sent while Claude was working") }
-		if let date { parts.append(date.formatted(.relative(presentation: .named))) }
+		if let date { parts.append(HistoryTime.clock(date)) }
 		return parts.joined(separator: ", ")
 	}
 }

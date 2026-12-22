@@ -13,7 +13,7 @@ struct DesktopTests {
 		          StubServer.Reply(status: 304, headers: ["ETag": "\"d1-1\""]))
 		let (api, _) = server.api(sid: "TEST-ONLY-sid")
 		let desktop = DesktopAPI(api)
-		#expect(try await desktop.frame(screen: 2, width: 640, etag: nil) == .changed(Data([0xFF, 0xD8, 0xFF]), etag: "\"d1-1\""))
+		#expect(try await desktop.frame(screen: 2, width: 640, etag: nil) == .changed(Data([0xFF, 0xD8, 0xFF]), etag: "\"d1-1\"", cropped: false))
 		#expect(try await desktop.frame(screen: 2, width: 640, etag: "\"d1-1\"") == .unchanged)
 		let seen = server.requests("GET /api/desktop/frame")
 		#expect(seen.count == 2)
@@ -70,6 +70,23 @@ struct DesktopTests {
 		let list = [p(1, "idle", nil, 10, 0), p(2, "game", "Path of Exile 2", 5000, 40), p(3, "new", nil, 900, nil), p(4, "chrome", nil, 800, 40)]
 		#expect(ProcessesModel.shown(list, matching: "").map(\.pid) == [2, 4, 1, 3], "cpu, then memory; unknown cpu last")
 		#expect(ProcessesModel.shown(list, matching: "exile").map(\.pid) == [2], "found by its window title")
+	}
+
+	@Test func theZoomedPartIsAskedForWithinTheEdges() {
+		#expect(DesktopAPI.crop(CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.25)) == "2500,5000,5000,2500")
+		#expect(DesktopAPI.crop(CGRect(x: 0.9, y: -0.1, width: 0.3, height: 1.4)) == "9000,0,1000,10000")
+		let bounds = CGSize(width: 400, height: 800)
+		#expect(ZoomScrollView.part(offset: .zero, bounds: bounds, content: CGSize(width: 400, height: 225), zoom: 1) == nil, "not zoomed: the whole picture will do")
+		let part = ZoomScrollView.part(offset: CGPoint(x: 800, y: -100), bounds: bounds, content: CGSize(width: 2000, height: 1000), zoom: 5)
+		#expect(part == CGRect(x: 0.38, y: 0, width: 0.24, height: 0.78), "what is in sight and a tenth around it, inside the picture")
+	}
+
+	@MainActor @Test func fullScreenNeverAsksForAPictureOfNoSize() {
+		let model = DesktopModel()
+		model.fill(.zero, scale: 3)
+		#expect(model.width == 640, "a view with no size yet changes nothing")
+		model.fill(CGSize(width: 400, height: 800), scale: 3)
+		#expect(model.width == 2400)
 	}
 
 	@Test func aStillScreenIsAskedLessOften() {
