@@ -5,6 +5,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 process.env.GUILDHALL_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-claim-'))
 const { HOLD_MS, claimPort, claimed, dropClaim } = await import('./claim.ts')
@@ -34,7 +35,7 @@ test('claim: a headless service waits for a guildhall to let go of its port, the
 	const old = spawn(process.execPath, [holder], { stdio: ['ignore', 'pipe', 'ignore'] })
 	const port = Number(await new Promise<string>((r) => old.stdout.once('data', (b) => r(String(b)))))
 	fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ host: '127.0.0.1', port }))
-	const root = new URL('../../', import.meta.url).pathname
+	const root = fileURLToPath(new URL('../../', import.meta.url))
 	const service = spawn(process.execPath, ['--import', 'tsx', 'src/main.ts', '--headless', '--demo', '--no-awake'], { cwd: root, env: { ...process.env, GUILDHALL_CONFIG_DIR: dir }, stdio: ['ignore', 'pipe', 'pipe'] })
 	let log = ''
 	service.stdout.on('data', (b) => (log += b))
