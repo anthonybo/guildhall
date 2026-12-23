@@ -793,7 +793,7 @@ are the guards, and the scenarios that produced them:
 | a non-guildhall program holds it (a collector, a database, somebody's dev server) | Apply refuses before saving, naming the holder — that port can never work, so committing to it is the mistake |
 | the port is changed while the service is running | Apply pre-flights it; the old order was save, restart, hope |
 | a port below 1024 | already refused by the range check |
-| boot order — a room takes the port first | left alone deliberately. That is a handover: the service retries and wins when the room stops, which is the behavior service.ts already argues for |
+| boot order — a room takes the port first | **was** left alone deliberately ("the service wins when the room stops"), and that was wrong: nobody knows to stop a room, so an update left the PC on the old code until somebody did (2026-12-22). The service now claims its port and a room lets go within one poll (`src/serve/claim.ts`, B-30) |
 
 **Still open, and both need a hand-edited config to reach.** A `host` that no longer
 exists on the machine gives EADDRNOTAVAIL and the same silent retry; the UI only offers

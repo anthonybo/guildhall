@@ -14,7 +14,8 @@ import { approveFromRoom, onGrantEnd, waitingRequests } from '../grants.ts'
 import { HOSTS, type Share, bindAddress, shareOf } from '../sharing.ts'
 import { isGuildhall, portHolder } from '../service.ts'
 import { announce, withdraw } from '../servers.ts'
-import { AWAKE_PINNED, CODEX_PINNED, DEMO, PORT_PINNED, QWEN_PINNED, cfg } from './run.ts'
+import { claimed } from '../serve/claim.ts'
+import { AWAKE_PINNED, CODEX_PINNED, DEMO, HEADLESS, PORT_PINNED, QWEN_PINNED, cfg } from './run.ts'
 import { OUT } from './screen.ts'
 import { draw } from './draw.ts'
 import { applyAwake } from './toggles.ts'
@@ -122,6 +123,31 @@ function grantLine(e: GrantEvent): string {
 	return `${e.from} ${e.kind}${says(e)}`
 }
 
+/**
+ * A room gives way to the login service: lets go of the port when the service has claimed
+ * it, and does not take it while the claim stands (serve/claim.ts). True when it gave way.
+ */
+function gaveWay(): boolean {
+	if (HEADLESS || !claimed(cfg.port)) return false
+	if (server) {
+		const old = server
+		server = null
+		withdraw()
+		old.close()
+		// Its open streams too, or a browser stays connected to this older code.
+		old.closeAllConnections()
+	}
+	serveHandover = true
+	serveError = `port ${cfg.port} belongs to the login service`
+	return true
+}
+
+/** Every poll: hand the port to the service, or take it up once nobody else will. */
+export function settlePort() {
+	if (!cfg.serve || gaveWay()) return
+	if (!server && serveHandover) syncServe()
+}
+
 /** Start or stop the listener to match the setting. Returns what happened. */
 export function syncServe() {
 	if (cfg.serve === !!server) return
@@ -131,6 +157,7 @@ export function syncServe() {
 		withdraw()
 		return
 	}
+	if (gaveWay()) return
 	try {
 		server = createServer({
 			port: cfg.port,

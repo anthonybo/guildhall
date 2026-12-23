@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dropClaim } from './serve/claim.ts'
 import { DEFAULT_PORT } from './port.ts'
 import { commandOf, portListener } from './platform/processes.ts'
 import { sleepSync } from './platform/run.ts'
@@ -99,7 +100,8 @@ export function serviceOn(): ServiceResult {
 	// program. The agent is installed either way, and launchd's retry is what makes it
 	// take over the moment the room lets go.
 	const before = portHolder(port())
-	const handover = before !== null && isGuildhall(before.pid)
+	// Not our own service being restarted: that was called "a guildhall room" (B-32).
+	const handover = before !== null && before.pid !== b.pid() && isGuildhall(before.pid)
 	if (before && !handover && !b.loaded()) {
 		return {
 			ok: false,
@@ -123,25 +125,24 @@ export function serviceOn(): ServiceResult {
 	//
 	// The port holder's pid MATCHING the job's pid is the one unambiguous answer, and
 	// it is the last step of the chain — what a browser would actually reach.
-	if (handover) {
-		// Installed and loaded; it simply cannot bind yet. Waiting for our pid to become
-		// the listener would time out and report a failure over an arrangement that is
-		// working — the browser view IS reachable, served by the room.
-		return {
-			ok: true,
-			note: `installed. A guildhall room (pid ${before.pid}) is serving port ${port()} right now, so the browser view already works; the service takes over when that room stops.`,
-		}
-	}
 	const deadline = Date.now() + b.waitMs
 	for (let i = 0; i < 40 && Date.now() < deadline; i++) {
 		const code = b.lastExit()
-		if (code !== null && code !== 0) {
+		if (!handover && code !== null && code !== 0) {
 			const tail = logTail(b)
 			return { ok: false, why: `it starts and immediately exits (code ${code})${tail ? `: ${tail}` : ''}` }
 		}
 		const holder = portHolder(port())
 		if (holder && holder.pid === b.pid()) return { ok: true, note: 'serving' }
 		sleepSync(250)
+	}
+	if (handover && portHolder(port())?.pid === before.pid) {
+		// A room lets go within seconds (serve/claim.ts), but one opened before it learned to
+		// does not. Not a failure: the browser view is reachable, served by that room.
+		return {
+			ok: true,
+			note: `installed, but a guildhall room (pid ${before.pid}) from an older version still has port ${port()}, so the browser view runs its old code. Close that room and the service takes over within a minute.`,
+		}
 	}
 	const tail = logTail(b)
 	// Forty quarter-second polls is the ten seconds; a bounded backend says its own bound.
@@ -176,5 +177,7 @@ export function serviceOff(): ServiceResult {
 		return { ok: false, why: `stopped it, but could not remove ${b.file()}: ${(e as Error).message}` }
 	}
 	if (b.loaded()) return { ok: false, why: `${b.what} still reports the job as loaded` }
+	// Off for good, so an open room may serve at once rather than wait for it to come back.
+	dropClaim(port())
 	return { ok: true, note: 'stopped' }
 }

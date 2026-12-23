@@ -18,6 +18,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-31 | pending@cd80636 | Leave a guildhall window open on the PC while it is updated: afterwards the phone and browser show the new version, without closing the window (needs a window opened on v0.21.1 or later) | B-30 |
 | V-30 | pending@1b5eaaa | On the iPhone, a session's bar has three buttons: live video (screen with a play mark), processes (list), History; the session's name is readable and tapping it opens the old … menu; Settings shows the app's real version, not 0.0.0 | B-42 |
 | V-29 | pending@1b5eaaa | On the iPhone, a session's History shows a time on every message, Thinking line and run of steps, and a heading (Today, Yesterday, a date) where the day changes | B-41 |
 | V-28 | pending@6a4da53 | On the iPhone with the PC selected: Desktop, tap the card for full screen: the picture is sharp at once; pinch in on small text and pause: it sharpens to readable, on one screen and on All screens | B-40 |
@@ -59,13 +60,14 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-37 | P1 | feature | verify | A system usage window in the browser (CPU, memory, disks) with its own button beside desktop and processes: floating, draggable and resizable like them, with clear visuals of the load |
 | B-39 | P2 | bug | open | In the browser at about 1100px wide with six counts in the header, the counts spill past their box and are drawn under the buttons ("your turn", "parked" unreadable); there before B-37, which only narrowed the three computer buttons to icons below 1200px |
 | B-38 | P1 | bug | verify | In the browser, a Qwen Code session's status bar is cut off and drawn over itself (the model name, mode and context text overlap on one line) |
+| B-43 | P1 | bug | open | On the iPhone a session's screen sometimes stops short of the bottom: an empty gap of about 200 pt under the message box with no keyboard showing (screenshot 2026-12-22 11:46, v0.21.0) |
 | B-42 | P1 | bug | verify | On the iPhone the computer switcher and the desktop view share one monitor icon, and in a session the processes are hidden under the video's icon; each needs its own button |
 | B-41 | P1 | feature | verify | Times in the iPhone's History: when each message, thought and run of tool work happened, with a heading where the day changes |
 | B-40 | P1 | bug | verify | On the iPhone the desktop view's picture is blurry and hard to read, even zoomed in: full screen asked for a 320 px picture (its size was read before it was laid out), and zooming stretched that instead of fetching the part being looked at |
 | B-36 | P1 | feature | verify | The desktop view and the process list in the iPhone app, made for the phone (a floating card, full screen with zoom, a half-height process sheet) |
-| B-32 | P2 | bug | open | On Windows, `--servers` lists the login service's own headless as `service:false`, and `--set-serve on` calls it "a guildhall room" before restarting it (the same detection gap behind B-30's misleading message) |
+| B-32 | P2 | bug | in progress | On Windows, `--servers` lists the login service's own headless as `service:false`, and `--set-serve on` calls it "a guildhall room" before restarting it (the same detection gap behind B-30's misleading message) |
 | B-31 | P1 | feature | verify | The browser History view is hard to read: small monospace prose, a muddy gray on purple, and a framed tool-step bar after nearly every paragraph |
-| B-30 | P1 | bug | open | `install:win` restarts the login service, and in that gap an open guildhall room grabs port 4319, so the new headless keeps exiting while the room serves the old build |
+| B-30 | P1 | bug | verify | `install:win` restarts the login service, and in that gap an open guildhall room grabs port 4319, so the new headless keeps exiting while the room serves the old build |
 | B-29 | P1 | feature | verify | A Windows taskbar (system tray) icon to control guildhall, like the Mac's menu bar app |
 | B-28 | P2 | bug | open | A notify setting guildhall reads as invalid is saved back as null, silently turning notifications off (the PC lost its setting this way, or similar) |
 | B-27 | P1 | bug | verify | On Windows the first guildhall to hold the local pipe stays the only notifier until it exits, so an old room keeps sending with old code (no computer in links, old names) after an update |

@@ -50,6 +50,8 @@ export function launcher(node: string, main: string, log: string): string {
 		'Dim sh, fso',
 		'Set sh = CreateObject("WScript.Shell")',
 		'Set fso = CreateObject("Scripting.FileSystemObject")',
+		// How the server knows it is the login service (servers.ts).
+		'sh.Environment("PROCESS")("GUILDHALL_SERVICE") = "1"',
 		'Do',
 		// 0 = hidden window, True = wait for it to exit
 		`  sh.Run ${vbs(cmd)}, 0, True`,

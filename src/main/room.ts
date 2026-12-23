@@ -18,7 +18,8 @@ import os from 'node:os'
 import { Notifier, fileLog, selfComputer } from '../notify.ts'
 import { OUT, eraseDisplay, prev, resetPrev, setAlt, setQuiet } from './screen.ts'
 import { imageIds, sent } from './images.ts'
-import { adoptDiskSettings, adoptNotify, serveError, serveHandover, server, setGrantReport, syncServe } from './serving.ts'
+import { BEAT_MS, claimPort } from '../serve/claim.ts'
+import { adoptDiskSettings, adoptNotify, serveError, serveHandover, server, setGrantReport, settlePort, syncServe } from './serving.ts'
 import { animate, layout, sessions, setSessions } from './state.ts'
 import { draw } from './draw.ts'
 import { cleanup, onInput } from './keys.ts'
@@ -72,9 +73,10 @@ function start() {
 			 * change the port. A guildhall will — when the daemon is stopped, or the port
 			 * moves — and without this the room stayed dark until it was restarted.
 			 *
-			 * A failed bind costs microseconds, so once per poll is free.
+			 * A failed bind costs microseconds, so once per poll is free. The other way too: the
+			 * login service gets the port back from this room when it starts (B-30).
 			 */
-			if (cfg.serve && !server && serveHandover) syncServe()
+			settlePort()
 			setSessions(collect())
 			notifier.observe(sessions)
 			// hold the machine open while anyone is mid-task, and let go when they stop
@@ -135,9 +137,14 @@ const answerBar = () => {
  * file said `serve: false` would be a trap.
  */
 
+/** How long a starting service waits for another guildhall to let go of its port. */
+const GIVE_WAY_MS = 10_000
+
 function headless() {
 	const stamp = () => new Date().toLocaleString('sv-SE').slice(0, 19)
 	cfg.serve = true
+	// Before the first try, so a room holding the port sees it on its next poll.
+	claimPort(cfg.port)
 	syncServe()
 	answerBar()
 	console.log(`${stamp()}  guildhall headless on ${cfg.host}:${cfg.port} (pid ${process.pid}) — ${BUILD}`)
@@ -171,16 +178,28 @@ function headless() {
 	//
 	// `server` rather than `serveError` is the real signal — the error handler nulls
 	// it — so this covers a refused bind for any reason, not only a busy port.
-	setTimeout(() => {
-		if (server) return
-		console.log(`${stamp()}  serve failed: ${serveError || 'no listener'} — exiting so it gets retried`)
-		process.exit(1)
-	}, 500)
+	//
+	// A guildhall in the way is given GIVE_WAY_MS first: a room lets go within one 2 s poll
+	// of seeing the claim. Exiting straight away left the port with the room for a minute.
+	const from = Date.now()
+	const settle = () => {
+		if (server?.listening) return
+		if (!server && serveHandover && Date.now() - from < GIVE_WAY_MS) syncServe()
+		else if (!server) {
+			console.log(`${stamp()}  serve failed: ${serveError || 'no listener'} — exiting so it gets retried`)
+			process.exit(1)
+		}
+		setTimeout(settle, 1000)
+	}
+	setTimeout(settle, 500)
+	timers.push(setInterval(() => claimPort(cfg.port), BEAT_MS))
 	logLine = (l) => console.log(`${stamp()}  ${l}`)
 	// No screen here, so every grant event and everything done with a grant is logged.
 	setGrantReport({ alert: (title, text, click) => notifier.alert(title, text, click), log: (l) => logLine(l) })
+	let port = cfg.port
 	const tick = () => {
 		adoptDiskSettings()
+		if (cfg.port !== port) claimPort((port = cfg.port))
 		setSessions(collect())
 		notifier.observe(sessions)
 		awake.sync(sessions)
