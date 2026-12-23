@@ -27,11 +27,12 @@ actor FakeTerminalBackend: TerminalBackend {
 	private var sendErrors: [TerminalError]
 	private var sendNote: String?
 
-	init(screen: Data = FakeTerminalBackend.fixture, screenError: TerminalError? = nil, sendErrors: [TerminalError] = [], sendNote: String? = nil) {
+	init(screen: Data = FakeTerminalBackend.fixture, screenError: TerminalError? = nil, sendErrors: [TerminalError] = [], sendNote: String? = nil, sendDelay: Duration? = nil) {
 		self.body = screen
 		self.screenError = screenError
 		self.sendErrors = sendErrors
 		self.sendNote = sendNote
+		self.sendDelay = sendDelay
 	}
 
 	func screen(sessionID: String, pane: String?, ifNoneMatch: String?) async throws -> ScreenRead {

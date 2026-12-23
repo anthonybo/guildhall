@@ -1534,3 +1534,33 @@ shorten it. All 359 tests passed both times: only a picture of the bar at 402 pt
 **What works: three buttons.** The "…" menu moved onto the name itself, and the title is
 set to exactly what is left (`SessionTitleMenu.room`). Before adding a fourth button, draw
 the bar at 402 pt and look.
+
+## The gap under the iPhone's message box, and the message that would not leave it
+
+**The gap (B-43): three theories were wrong first.** A session's screen was left about 208 pt
+short of the bottom with no keyboard showing.
+
+| Theory | What was measured |
+|---|---|
+| Dragging the keyboard away leaves it half counted | 12 drags at 4 lengths and 3 speeds: always back at the bottom |
+| Reduce Motion with Prefer Cross-Fade (a forum report) | Same, with both set in the simulator |
+| Putting it away in the middle of a turn | 0 to 700 ms into the turn: always back at the bottom |
+
+The number was the clue: 208 is a SIDEWAYS keyboard. Coming back upright after a turn made
+while the app was away, the last thing iOS announces is that keyboard, on the upright screen.
+The gap itself was never seen in the simulator; a covered screen losing count in the other
+direction (keyboard over the box) was, and so was that announcement. The app now measures the
+keyboard itself (`KeyboardLift.swift`).
+
+- **Letting go of the box in the terminal's `onDisappear` is too late:** iOS still brings the
+  keyboard back. It has to happen as History appears.
+- **Listening to `keyboardDidShow` put the box under the keyboard:** that is how the stale one comes.
+- **Holding the title menu's items still did not stop the crash on turning (B-45).** The
+  paperclip's menu, whose items never change, crashed too. An open menu hides the keyboard but
+  leaves the box selected, and iOS reloads the keyboard mid-turn.
+
+**The message (B-44): B-25 fixed the wrong side.** It emptied the app's text again after a
+send. In the screenshot Send was gray and the clear button gone, so the app's text was ALREADY
+empty and only the field on screen was not; emptying it again changes nothing. What makes iOS do
+that was not reproduced (10 sends with a correction pending all cleared). The test forces the
+state, and `TextFieldSync` checks the field itself.

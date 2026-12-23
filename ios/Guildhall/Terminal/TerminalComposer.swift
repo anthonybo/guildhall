@@ -29,6 +29,13 @@ struct TerminalComposer: View {
 			model.composing = now
 			if !now { toolsOpen = false }
 		}
+		.onChange(of: model.draft) { old, now in
+			guard now.isEmpty, !old.isEmpty else { return }
+			#if DEBUG
+			UITesting.handBack(old)
+			#endif
+			Task { await TextFieldSync.emptied(of: old) { model.draft.isEmpty } }
+		}
 		.onChange(of: model.composing) { _, now in if !now { focused = false } }
 	}
 

@@ -155,8 +155,15 @@ struct SessionTerminal: View, Equatable {
 		a.id == b.id && a.title == b.title && a.look == b.look && a.panes == b.panes && a.ownPane == b.ownPane && a.api === b.api
 	}
 
+	private var backend: any TerminalBackend {
+		#if DEBUG
+		if UITesting.fakeTerminal { return FakeTerminalBackend(sendDelay: .milliseconds(700)) }
+		#endif
+		return ControlBackend(control: ControlAPI(api))
+	}
+
 	var body: some View {
-		TerminalScreen(sessionID: id.rawValue, title: title, look: look, panes: panes, ownPane: ownPane, backend: ControlBackend(control: ControlAPI(api)))
+		TerminalScreen(sessionID: id.rawValue, title: title, look: look, panes: panes, ownPane: ownPane, backend: backend)
 			.toolbar {
 				// The computer's desktop and programs, beside its session: watch a test run,
 				// end the game it hung. The browser's terminal bar has the same two.
@@ -187,6 +194,10 @@ private struct LazyHistory: View {
 
 	var body: some View {
 		HistoryView(sessionID: id.rawValue, api: TranscriptAPI(api), title: title, look: look)
+			// Now, while the session's screen is still there to let go of it: on return iOS
+			// brought the keyboard back, and if the phone had been turned meanwhile it
+			// announced the wrong height (318 for 345) and the box ended up behind it (B-43).
+			.onAppear { KeyboardSpace.letGo() }
 	}
 }
 

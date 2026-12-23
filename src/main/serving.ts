@@ -210,7 +210,10 @@ export function syncServe() {
 			if (e.code === 'EADDRINUSE') {
 				const holder = portHolder(cfg.port)
 				const mine = holder ? isGuildhall(holder.pid) : false
-				serveHandover = mine
+				// Nobody found is not "not guildhall": on a busy machine the lookup comes back empty,
+				// or the holder let go in between. The starting service tries again either way
+				// (room.ts gives it ten seconds); giving up cost it a minute.
+				serveHandover = mine || (HEADLESS && !holder)
 				serveError = holder
 					? mine
 						? `port ${cfg.port} is held by another guildhall (pid ${holder.pid}) — waiting for it to let go`

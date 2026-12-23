@@ -11,6 +11,8 @@ struct GuildhallApp: App {
 	@State private var processes = ProcessesModel()
 
 	init() {
+		// Listening from the start, so it has never missed the keyboard.
+		_ = KeyboardSpace.shared
 		let settings = UITesting.active ? UITesting.settings() : SettingsStore()
 		let connections = Connections(keychain: settings.keychain)
 		_settings = State(initialValue: settings)
@@ -30,6 +32,9 @@ struct GuildhallApp: App {
 				.environment(desktop)
 				.environment(processes)
 				.onOpenURL { open($0) }
+				#if DEBUG
+				.task { UITesting.blurOnTurn() }
+				#endif
 				.task { if let link = UITesting.link { open(link) } }
 		}
 	}
