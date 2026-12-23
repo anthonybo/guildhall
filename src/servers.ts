@@ -76,6 +76,14 @@ export type Serving = {
 	service?: boolean
 }
 
+/**
+ * Windows has no launchd to be the parent of: its launcher says so in the environment
+ * (service-win32.ts). Read once and removed, or every session this service starts would
+ * inherit it and a room opened in one would call itself the service.
+ */
+const LAUNCHED = process.env.GUILDHALL_SERVICE === '1'
+delete process.env.GUILDHALL_SERVICE
+
 const file = (pid: number) => path.join(dir(), `${pid}.json`)
 
 /**
@@ -98,7 +106,7 @@ export function announce(port: number, host: string, pid = process.pid): void {
 				port,
 				host,
 				at: Date.now(),
-				service: process.ppid === 1,
+				service: process.ppid === 1 || LAUNCHED,
 				cmux: r.ok,
 				...(r.ok ? {} : { cmuxNote: `${r.why}. ${r.fix}` }),
 			}),
