@@ -68,8 +68,12 @@ case "$WHICH" in
 	# The desktop card and the process list against a throwaway server whose desktop
 	# helper is the stand-in. Set up as LiveDesktopUITests says. Ends only invented processes.
 	desktop) ONLY="$ONLY -only-testing:GuildhallUITests/LiveDesktopUITests" ;;
+	# The message box returns to the bottom however the keyboard goes away. Needs no server.
+	keyboard) ONLY="$ONLY -only-testing:GuildhallUITests/KeyboardGapUITests" ;;
+	# A sent message leaves the box, whatever the keyboard still held. Needs no server.
+	sending) ONLY="$ONLY -only-testing:GuildhallUITests/SentMessageUITests" ;;
 	all) ONLY=""; break ;;
-	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour|grants|computers|banner|desktop]"; exit 2 ;;
+	*) echo "usage: $0 [unit|ui|e2e|terminal|links|backlog|tour|grants|computers|banner|desktop|keyboard|sending]"; exit 2 ;;
 esac
 done
 

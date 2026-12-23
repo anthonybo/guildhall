@@ -59,6 +59,7 @@ struct TerminalScreen: View {
 			TerminalKeyBar(model: model, backlog: BacklogKey.offered(commands: model.composer.commands, pane: backlogPane), backlogPane: backlogPane)
 			TerminalComposer(model: model)
 		}
+		.modifier(KeyboardLift())
 		.onGeometryChange(for: CGFloat.self, of: \.size.width) { barWidth = $0 }
 		// Once per screen: the list says whether this project has /backlog, for its key.
 		.task { await model.composer.loadCommands() }
