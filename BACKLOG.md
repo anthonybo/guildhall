@@ -18,6 +18,9 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-35 | pending@9e9dea0 | On the iPhone, with the keyboard up tap the session's name, then turn the phone: the app stays open | B-45 |
+| V-34 | pending@9e9dea0 | On the iPhone, send messages as usual for a day: the box is empty after each one | B-44 |
+| V-33 | pending@9e9dea0 | On the iPhone, type in a session with the phone sideways, go to the home screen, turn it upright, open the app again and put the keyboard away: the message box is at the bottom, no gap | B-43 |
 | V-32 | pending@cd80636 | On the PC, node dist/main.mjs --set-serve on answers 'serving', not 'a guildhall room' (seen there 2026-12-23 with v0.21.1) | B-32 |
 | V-31 | pending@cd80636 | Leave a guildhall window open on the PC while it is updated: afterwards the phone and browser show the new version, without closing the window (needs a window opened on v0.21.1 or later) | B-30 |
 | V-30 | pending@1b5eaaa | On the iPhone, a session's bar has three buttons: live video (screen with a play mark), processes (list), History; the session's name is readable and tapping it opens the old … menu; Settings shows the app's real version, not 0.0.0 | B-42 |
@@ -61,9 +64,9 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-37 | P1 | feature | verify | A system usage window in the browser (CPU, memory, disks) with its own button beside desktop and processes: floating, draggable and resizable like them, with clear visuals of the load |
 | B-39 | P2 | bug | open | In the browser at about 1100px wide with six counts in the header, the counts spill past their box and are drawn under the buttons ("your turn", "parked" unreadable); there before B-37, which only narrowed the three computer buttons to icons below 1200px |
 | B-38 | P1 | bug | verify | In the browser, a Qwen Code session's status bar is cut off and drawn over itself (the model name, mode and context text overlap on one line) |
-| B-44 | P1 | bug | open | On the iPhone, a sent message stays in the message box after the session already has it (screenshot 2026-12-23, v0.21.0); B-25 was meant to fix this |
-| B-45 | P1 | bug | open | The iPhone app crashes when the phone is turned while a session's title menu is open and the keyboard is up (found by the B-43 tests, 2026-12-23) |
-| B-43 | P1 | bug | in progress | On the iPhone a session's screen sometimes stops short of the bottom: an empty gap of about 200 pt under the message box with no keyboard showing (screenshot 2026-12-22 11:46, v0.21.0) |
+| B-44 | P1 | bug | verify | On the iPhone, a sent message stays in the message box after the session already has it (screenshot 2026-12-23, v0.21.0); B-25 was meant to fix this |
+| B-45 | P1 | bug | verify | The iPhone app crashes when the phone is turned while a session's title menu is open and the keyboard is up (found by the B-43 tests, 2026-12-23) |
+| B-43 | P1 | bug | verify | On the iPhone a session's screen sometimes stops short of the bottom: an empty gap of about 200 pt under the message box with no keyboard showing (screenshot 2026-12-22 11:46, v0.21.0) |
 | B-42 | P1 | bug | verify | On the iPhone the computer switcher and the desktop view share one monitor icon, and in a session the processes are hidden under the video's icon; each needs its own button |
 | B-41 | P1 | feature | verify | Times in the iPhone's History: when each message, thought and run of tool work happened, with a heading where the day changes |
 | B-40 | P1 | bug | verify | On the iPhone the desktop view's picture is blurry and hard to read, even zoomed in: full screen asked for a 320 px picture (its size was read before it was laid out), and zooming stretched that instead of fetching the part being looked at |
