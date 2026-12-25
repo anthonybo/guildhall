@@ -111,6 +111,11 @@ struct HistoryImageView: View {
 	@State private var image: UIImage?
 	@State private var failed = false
 	@State private var zoomed = false
+	/// Within a couple of screens of view: only then is it fetched and held, since the
+	/// history builds every row it has (`HistoryView.list`).
+	@State private var near = false
+	/// How tall it was drawn, kept once it is let go so nothing on screen moves.
+	@State private var height: CGFloat = 160
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 4) {
@@ -129,6 +134,7 @@ struct HistoryImageView: View {
 							.clipShape(RoundedRectangle(cornerRadius: 8))
 					}
 					.buttonStyle(.plain)
+					.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
 					.accessibilityLabel(caption ?? "Picture")
 					.accessibilityHint("Opens it full screen.")
 				} else if failed {
@@ -138,13 +144,25 @@ struct HistoryImageView: View {
 				} else {
 					RoundedRectangle(cornerRadius: 8)
 						.fill(.quaternary)
-						.frame(height: 160)
-						.overlay { ProgressView() }
+						.frame(height: height)
+						.overlay { if near { ProgressView() } }
 				}
 			}
 		}
-		.task(id: ref) {
-			do { image = try await images.image(ref) } catch { failed = true }
+		.onGeometryChange(for: Bool.self) { HistoryView.nearScreen($0, within: 1200) } action: { near = $0 }
+		.task(id: near) {
+			guard near else {
+				if !zoomed { image = nil }
+				return
+			}
+			guard image == nil else { return }
+			do {
+				image = try await images.image(ref)
+				failed = false
+			} catch {
+				// Scrolled away while it was coming: asked again on the way back.
+				if !Task.isCancelled { failed = true }
+			}
 		}
 		.fullScreenCover(isPresented: $zoomed) {
 			if let image { ZoomedImage(image: image) }

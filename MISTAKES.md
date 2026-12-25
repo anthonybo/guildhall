@@ -1564,3 +1564,19 @@ send. In the screenshot Send was gray and the clear button gone, so the app's te
 empty and only the field on screen was not; emptying it again changes nothing. What makes iOS do
 that was not reproduced (10 sends with a correction pending all cleared). The test forces the
 state, and `TextFieldSync` checks the field itself.
+
+## The iPhone's History that opened to a black screen
+
+**B-47.** The rows had arrived and the scroll view was at the bottom, where it should be; the
+lazy stack had simply drawn no rows there. It guesses the heights of rows it has not drawn, and
+one long reply threw the guess off (17,258 pt guessed, 10,161 pt real).
+
+- **Changing how the scroll is anchored is not a fix.** Four settings of `defaultScrollAnchor`
+  all opened fine in one run, and so did the shipped one, on pages it had opened black in the
+  run before. It depends on timing: one good run says nothing.
+- **A made-up conversation of short and long rows opened fine every time.** The test uses the
+  row kinds and line lengths of a page that really failed.
+- **The first test passed against the broken view** because its stub server had been let go of,
+  and the "something is drawn" it saw was the error message.
+- **Putting the reader back right after an older page is read did nothing** (also in the shipped
+  version): the rows had not been laid out yet. It has to happen in `onChange`.

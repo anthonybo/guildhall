@@ -94,6 +94,10 @@ final class StubServer: @unchecked Sendable {
 	private var routes: [String: [Reply]] = [:]
 	private var seen: [Seen] = []
 
+	/// Answers by the whole request, before the queued routes; for a route whose answer
+	/// depends on its query, such as a page of history by its cursor.
+	var respond: (@Sendable (URLRequest) -> Reply?)?
+
 	init() { StubProtocol.register(self) }
 	deinit { StubProtocol.unregister(host) }
 
@@ -114,6 +118,7 @@ final class StubServer: @unchecked Sendable {
 			headers: request.allHTTPHeaderFields ?? [:], body: body, timeout: request.timeoutInterval)
 		return lock.withLock {
 			seen.append(entry)
+			if let answer = respond?(request) { return answer }
 			let key = "\(entry.method) \(entry.path)"
 			guard var queue = routes[key], let first = queue.first else { return .json(404, #"{"error":"no stub"}"#) }
 			if queue.count > 1 {

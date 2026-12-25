@@ -21,6 +21,8 @@ struct HistoryView: View {
 	/// Whether the last row is on screen, so new replies are followed only by someone
 	/// already at the bottom; someone reading further up stays where they are.
 	@State private var atBottom = true
+	/// The first row when an older page was asked for, to put back once it is in.
+	@State private var keep: String?
 	/// On top of the navigation stack, between onAppear and onDisappear.
 	@State private var visible = false
 	@Environment(\.scenePhase) private var scenePhase
@@ -104,7 +106,11 @@ struct HistoryView: View {
 	private func list(_ model: HistoryModel, _ images: HistoryImages) -> some View {
 		ScrollViewReader { proxy in
 			ScrollView {
-				LazyVStack(alignment: .leading, spacing: 12) {
+				// Every row at its real height, not a lazy stack. A lazy one guesses the heights
+				// of rows it has not drawn, one long reply throws the guess far off, and opening
+				// at the bottom then often drew no rows at all: a black screen (B-47). Pictures,
+				// the costly part, still load only near the screen (`HistoryImageView`).
+				VStack(alignment: .leading, spacing: 12) {
 					top(model, proxy)
 					ForEach(model.rows) { row in
 						HistoryRowView(row: row, images: images, expanded: $expanded, selecting: $selecting)
@@ -113,8 +119,8 @@ struct HistoryView: View {
 					Color.clear
 						.frame(height: 1)
 						.id(Self.bottom)
-						.onAppear { atBottom = true }
-						.onDisappear { atBottom = false }
+						// Where it is, not `onAppear`: outside a lazy stack that comes once.
+						.onGeometryChange(for: Bool.self) { Self.nearScreen($0, within: 40) } action: { atBottom = $0 }
 				}
 				.padding(.horizontal, 16)
 				.padding(.vertical, 8)
@@ -125,6 +131,13 @@ struct HistoryView: View {
 			.onChange(of: model.pages.last?.key) { _, _ in
 				proxy.scrollTo(Self.bottom, anchor: .bottom)
 			}
+			// An older page is in: the reader's row back at the top. From here and not right
+			// after the read, when the row had not moved yet: the scroll did nothing, and the
+			// new page then pushed what was being read far down.
+			.onChange(of: model.pages.first?.key) { old, _ in
+				guard old != nil, let keep, !atBottom else { return }
+				proxy.scrollTo(keep, anchor: .top)
+			}
 			.onChange(of: model.appended) { _, _ in
 				guard atBottom else { return }
 				withAnimation { proxy.scrollTo(Self.bottom, anchor: .bottom) }
@@ -133,6 +146,12 @@ struct HistoryView: View {
 	}
 
 	private static let bottom = "history-bottom"
+
+	/// Whether a row is on the scroll view's screen, or within `margin` points of it.
+	nonisolated static func nearScreen(_ row: GeometryProxy, within margin: CGFloat) -> Bool {
+		guard let screen = row.bounds(of: .scrollView) else { return false }
+		return screen.insetBy(dx: 0, dy: -margin).intersects(CGRect(origin: .zero, size: row.size))
+	}
 
 	/// The top of what has been read: the start of the conversation, or the trigger
 	/// that reads the page before it.
@@ -153,16 +172,16 @@ struct HistoryView: View {
 				// (`web/transcript.ts:219-223`). A failed read keeps the cursor, so it does
 				// not turn into a retry loop.
 				.id("history-top-\(model.cursor.map(String.init) ?? "none")")
-				.onAppear {
+				// On nearing the screen, not `onAppear`: with every row drawn, that comes on
+				// opening, and would read the whole conversation back page by page.
+				.onGeometryChange(for: Bool.self) { Self.nearScreen($0, within: 0) } action: { near in
+					guard near else { return }
 					// The row the reader is looking at, put back at the top once the page
 					// above it lands — or reading upward would jump on every page. Not when
 					// the bottom is on screen too: then the whole history fits, there is no
 					// place to hold, and scrolling to the top row would leave the bottom.
-					let keep = model.rows.first?.id
-					Task {
-						await model.loadOlder()
-						if let keep, !atBottom { proxy.scrollTo(keep, anchor: .top) }
-					}
+					keep = model.rows.first?.id
+					Task { await model.loadOlder() }
 				}
 		}
 	}
