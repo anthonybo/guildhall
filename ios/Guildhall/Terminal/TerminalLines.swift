@@ -22,6 +22,8 @@ struct TerminalLine: Equatable, Identifiable, Sendable {
 		/// A picture the terminal draws with kitty placeholders. Drawn as a chip naming
 		/// it; the picture itself is a later phase.
 		case picture(name: String?)
+		/// Claude Code's own thumbnails that share these rows, by id (`#RRGGBB`), left to right.
+		case thumbs([String])
 	}
 
 	/// The first terminal row this line comes from; a picture covers several.
@@ -58,15 +60,25 @@ enum TerminalLines {
 		let byRow = grid.spansByRow()
 		let texts = byRow.map { $0.map(\.text).joined() }
 		let footer = footerStart(texts)
-		let shown = pictures(byRow)
+		let shown = pictures(byRow, styles: grid.styles)
 		var out: [TerminalLine] = []
 		var pasted = Set<String>()
 		let inputTop = inputBoxTop(texts)
 		var r = 0
 		while r < grid.rows {
-			if let pic = shown.first(where: { $0.top == r }) {
-				out.append(TerminalLine(id: r, kind: .picture(name: pic.name), runs: [], used: pic.right + 1))
-				r = pic.bottom + 1
+			let here = shown.filter { $0.top == r }
+			if let pic = here.first, let end = here.map(\.bottom).max() {
+				let ids = here.compactMap(\.thumb)
+				if !ids.isEmpty { out.append(TerminalLine(id: r, kind: .thumbs(ids), runs: [], used: pic.right + 1)) }
+				if ids.isEmpty || pic.name != nil {
+					out.append(TerminalLine(id: ids.isEmpty ? r : -(r + 1) * 16, kind: .picture(name: pic.name), runs: [], used: pic.right + 1))
+				}
+				r = end + 1
+				continue
+			}
+			// The frame round thumbnails goes with them: its sides are the pictures' own rows.
+			if isFrame(texts[r]), shown.contains(where: { $0.top == r + 1 || $0.bottom == r - 1 }) {
+				r += 1
 				continue
 			}
 			out.append(line(r, byRow[r], text: texts[r], grid: grid, wrapped: wrapped, footer: footer))
@@ -104,8 +116,10 @@ enum TerminalLines {
 
 	/// A picture line has no runs, so `isBlank` is true of it; it is never blank.
 	private static func isPicture(_ l: TerminalLine) -> Bool {
-		if case .picture = l.kind { return true }
-		return false
+		switch l.kind {
+		case .picture, .thumbs: true
+		default: false
+		}
 	}
 
 	/// The screen as plain text, for copying: every row as the TERMINAL placed it, also in
@@ -119,6 +133,8 @@ enum TerminalLines {
 		for l in build(grid, wrapped: false) {
 			if case .picture(let name) = l.kind {
 				rows.append(name.map { "[picture \($0)]" } ?? "[picture]")
+			} else if case .thumbs(let ids) = l.kind {
+				rows.append(ids.map { _ in "[picture]" }.joined(separator: " "))
 			} else {
 				rows.append(l.runs.map(\.text).joined().trimmingTrailingSpaces())
 			}
@@ -224,41 +240,50 @@ enum TerminalLines {
 		var left: Int
 		var right: Int
 		var name: String?
+		/// `#RRGGBB`: its id, when it has no name.
+		var thumb: String?
 	}
 
-	/// Consecutive rows that contain placeholder runs are one picture; its name is the
-	/// last image file named on the row above, or two above when a blank row sits
-	/// between (`web/picture.ts:29-70`). Measured there on a real session: 578
-	/// placeholder cells over 12 rows for one screenshot preview, which drawn as text
-	/// was a tall blank hole.
-	static func pictures(_ byRow: [[TerminalSpan]]) -> [Picture] {
+	/// Placeholder cells of one color are one picture: Claude Code sets its thumbnails side
+	/// by side, and taking a row of placeholders as one picture drew three screenshots as
+	/// one label. Its name is the last image file named on the row above, or two above when
+	/// a blank row sits between (`web/picture.ts`). One without a name — every thumbnail —
+	/// goes by its id instead, the color of its cells.
+	static func pictures(_ byRow: [[TerminalSpan]], styles: [Int: TerminalStyle] = [:]) -> [Picture] {
 		var out: [Picture] = []
+		var style: [Int] = []
 		for (r, spans) in byRow.enumerated() {
-			var lo = Int.max
-			var hi = -1
 			for s in spans where s.text.unicodeScalars.first == placeholder {
-				let width = s.text.unicodeScalars.filter { $0 == placeholder }.count
-				lo = min(lo, s.column)
-				hi = max(hi, s.column + max(1, width) - 1)
-			}
-			guard hi >= 0 else { continue }
-			if var last = out.last, last.bottom == r - 1 {
-				last.bottom = r
-				last.left = min(last.left, lo)
-				last.right = max(last.right, hi)
-				out[out.count - 1] = last
-				continue
-			}
-			var name: String?
-			for above in [r - 1, r - 2] where above >= 0 {
-				if let hit = imageNames(byRow[above].map(\.text).joined()).last {
-					name = hit
-					break
+				let right = s.column + max(1, s.text.unicodeScalars.filter { $0 == placeholder }.count) - 1
+				if let i = out.indices.last(where: { style[$0] == s.styleID && out[$0].bottom >= r - 1 }) {
+					out[i].bottom = r
+					out[i].left = min(out[i].left, s.column)
+					out[i].right = max(out[i].right, right)
+				} else {
+					out.append(Picture(top: r, bottom: r, left: s.column, right: right))
+					style.append(s.styleID)
 				}
 			}
-			out.append(Picture(top: r, bottom: r, left: lo, right: hi, name: name))
 		}
-		return out
+		for i in out.indices {
+			let above = [out[i].top - 1, out[i].top - 2].filter { $0 >= 0 }.map { byRow[$0].map(\.text).joined() }
+			// Not over a thumbnail's frame: what is above that is a sentence, which may
+			// mention some other file.
+			if let first = above.first, !isFrame(first) {
+				out[i].name = above.lazy.compactMap { imageNames($0).last }.first
+			}
+			if out[i].name == nil, let c = styles[style[i]]?.foreground {
+				out[i].thumb = "#" + [c.red, c.green, c.blue].map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
+			}
+		}
+		return out.sorted { ($0.top, $0.left) < ($1.top, $1.left) }
+	}
+
+	/// The top or bottom of the frames around a row of thumbnails, and nothing else.
+	static func isFrame(_ text: String) -> Bool {
+		let t = text.trimmingCharacters(in: .whitespaces)
+		guard let a = t.first, let b = t.last, t.count > 2, (a == "╭" && b == "╮") || (a == "╰" && b == "╯") else { return false }
+		return t.allSatisfy { "╭╮╰╯─ ".contains($0) }
 	}
 
 	private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "tif", "tiff", "bmp"]

@@ -17,7 +17,8 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { historyPage } from './history.ts'
+import { type Entry, historyPage } from './history.ts'
+import { landmarks, matchThumbs } from './thumbs.ts'
 
 export const IMAGE_TYPES: Record<string, string> = {
 	'.png': 'image/png',
@@ -104,6 +105,45 @@ export function pastedImage(sessionId: string, n: number): string | null {
 			if (page.entries.some((x) => x.kind === 'image' && x.image === ref && !x.for)) return ref
 		}
 		if (page.cursor === null) return null
+		before = page.cursor
+	}
+	return null
+}
+
+/** Pages read to place a screen's thumbnails: the messages on it are recent. */
+const THUMB_PAGES = 8
+/** What each thumbnail turned out to be, by session: once told it stays told, however far
+ *  the messages that placed it scroll off. An id is never used twice in one run. */
+const thumbs = new Map<string, Map<string, string>>()
+const KEEP_THUMBS = 400
+
+/** One of Claude Code's own thumbnails, by its id, as a reference for `imageAt`; null when
+ *  it cannot be told which picture it is. See thumbs.ts. */
+export async function thumbImage(sessionId: string, thumb: string, grid: () => Promise<string | null>): Promise<string | null> {
+	const known = thumbs.get(sessionId) ?? new Map<string, string>()
+	if (known.has(thumb)) return known.get(thumb)!
+	const text = await grid()
+	let items: ReturnType<typeof landmarks>
+	try {
+		items = landmarks(JSON.parse(text ?? '').render_grid)
+	} catch {
+		return null
+	}
+	if (!items.some((it) => 'pic' in it && it.pic.id === thumb)) return null
+	let entries: Entry[] = []
+	let before: number | undefined
+	for (let i = 0; i < THUMB_PAGES; i++) {
+		const page = historyPage(sessionId, before)
+		if (!page) break
+		entries = [...page.entries, ...entries]
+		const got = matchThumbs(items, entries)
+		if (got.has(thumb)) {
+			for (const [id, ref] of got) if (!known.has(id)) known.set(id, ref)
+			while (known.size > KEEP_THUMBS) known.delete(known.keys().next().value!)
+			thumbs.set(sessionId, known)
+			return known.get(thumb)!
+		}
+		if (page.cursor === null) break
 		before = page.cursor
 	}
 	return null

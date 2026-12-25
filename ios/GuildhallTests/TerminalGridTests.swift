@@ -102,6 +102,27 @@ struct TerminalGridTests {
 		#expect(lines.count == 17)
 	}
 
+	/// Claude Code's own thumbnails: framed, side by side, no file name, each in its own
+	/// color. They were drawn as one label, "picture", between the frames' leftovers.
+	@Test func thumbnailsSideBySideAreEachTheirOwnPicture() throws {
+		let p = String(repeating: "\u{10EEEE}\u{305}", count: 4)
+		let row: [(Int, String, Int)] = [(0, "  │ ", 0), (4, p, 1), (8, " │ │ ", 0), (13, p, 2), (17, " │", 0)]
+		let json = Self.screen([
+			[(0, "⏺ Compared it with other.png.", 0)],
+			[(0, "  ╭──────╮ ╭──────╮", 0)], row, row, [(0, "  ╰──────╯ ╰──────╯", 0)],
+			[(0, "after", 0)],
+		])
+		var g = try #require(try TerminalGrid.decode(json))
+		g.styles[1] = TerminalStyle(foreground: TerminalColor(css: "#7F168C"), background: nil)
+		g.styles[2] = TerminalStyle(foreground: TerminalColor(css: "#7F168D"), background: nil)
+		for wrapped in [true, false] {
+			let kinds = TerminalLines.build(g, wrapped: wrapped).map(\.kind)
+			#expect(kinds.count == 3, "the frames go with the pictures")
+			#expect(kinds[1] == .thumbs(["#7F168C", "#7F168D"]), "not named after a file the sentence above mentions")
+		}
+		#expect(TerminalLines.plainText(g).contains("[picture] [picture]"))
+	}
+
 	/// herdr and Windows draw no kitty pictures: a picture sent with a message is only its
 	/// `[Image #N]` tag, on the message and on its echo. Drawn once, under the first, and
 	/// never for one still in the input box, which the record does not have yet.

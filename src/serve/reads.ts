@@ -15,7 +15,7 @@ import { hostOf, paneOf } from '../terminal/index.ts'
 // Through the agent list, so a session's history comes from whichever harness it is.
 import { historyAfter, historyPage, imageAt } from '../agents/index.ts'
 import { yourMessages } from '../data/mine.ts'
-import { pastedImage, shownImage } from '../data/shown.ts'
+import { pastedImage, shownImage, thumbImage } from '../data/shown.ts'
 import { commands } from '../data/commands.ts'
 import { closedSessions } from '../data/closed.ts'
 import { spawnable } from '../data/projects.ts'
@@ -159,6 +159,22 @@ export async function imageRoute(c: Call) {
 		const ref = /^[1-9][0-9]{0,5}$/.test(pasted) ? pastedImage(id, Number(pasted)) : null
 		const got = ref ? imageAt(id, ref) : null
 		if (!got) return send(res, 404, MIME['.json'], '{"error":"no image by that number in this session"}')
+		return send(res, 200, got.type, got.bytes)
+	}
+	// `thumb=RRGGBB`: one of Claude Code's own thumbnails, which carry an id and no name.
+	const thumb = url.searchParams.get('thumb')
+	if (thumb !== null) {
+		const target = sessions().find((s) => s.id === id)!
+		const own = paneOf(target)
+		const host = own && hostOf(own.host)
+		const grid = async () => {
+			if (!own || !host) return null
+			const r = await host.grid({ ...own, surface: target.surface })
+			return r.ok ? r.text : null
+		}
+		const ref = /^[0-9A-F]{6}$/.test(thumb) ? await thumbImage(id, thumb, grid) : null
+		const got = ref ? imageAt(id, ref) : null
+		if (!got) return send(res, 404, MIME['.json'], '{"error":"which picture that is could not be told"}')
 		return send(res, 200, got.type, got.bytes)
 	}
 	const hit = shownImage(id, url.searchParams.get('name') ?? '')

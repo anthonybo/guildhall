@@ -15,7 +15,8 @@
 import { type Grid, type Span, fill, styledCell } from './cell.ts'
 import { fitLine } from './gridfit.ts'
 import { enlargeOnTap } from './lightbox.ts'
-import { type Picture, pictures } from './picture.ts'
+import { besideEachOther } from './beside.ts'
+import { FRAME, type Picture, pictures } from './picture.ts'
 import { type Line, reflow as reflowLines } from './reflow.ts'
 
 export type { Grid }
@@ -376,14 +377,20 @@ export function paint(pre: HTMLElement, g: Grid, wrap: boolean, picture: (name: 
 			out.push(fitLine(joined, byId, g))
 			continue
 		}
-		const pic = shown.find((p) => r >= p.top && r <= p.bottom)
+		const beside = shown.filter((p) => r >= p.top && r <= p.bottom)
+		// Wrapped, the frame round thumbnails goes: its sides are the pictures' own rows.
+		if (reflow && FRAME.test(textOf(r)) && shown.some((p) => p.top === r + 1 || p.bottom === r - 1)) continue
+		const pic = beside[0]
 		if (pic) {
 			// One element for the whole block, at its first row; the rest of its rows are it.
 			if (r === pic.top) {
-				const id = byId.get(pic.style)?.foreground
-				if (pic.name && id) seenAs.set(id, pic.name)
-				const name = pic.name ?? (id ? seenAs.get(id) : undefined)
-				out.push(drawPicture({ ...pic, name: name ?? null }, name ? picture(name) : null, advance * size, 1.25 * size, reflow))
+				out.push(besideEachOther(beside.map((p) => {
+					const id = byId.get(p.style)?.foreground
+					if (p.name && id) seenAs.set(id, p.name)
+					const name = p.name ?? (id ? seenAs.get(id) : undefined)
+					const url = name ? picture(name) : id ? picture(id.toUpperCase()) : null
+					return drawPicture({ ...p, name: name ?? null }, url, advance * size, 1.25 * size, reflow)
+				}), reflow, (pic.bottom - pic.top + 1) * 1.25 * size))
 			}
 			continue
 		}
