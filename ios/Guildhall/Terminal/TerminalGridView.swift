@@ -149,6 +149,13 @@ struct TerminalLineView: View {
 			HistoryImageView(ref: name, caption: name, images: pictures!)
 				.frame(maxWidth: layout.usable, alignment: .leading)
 				.padding(.vertical, 4)
+		case .thumbs(let ids):
+			// No name to show: Claude Code prints none.
+			HStack(alignment: .top, spacing: 6) {
+				ForEach(ids, id: \.self) { TerminalThumb(ref: $0, images: pictures) }
+			}
+			.frame(maxWidth: layout.usable, alignment: .leading)
+			.padding(.vertical, 4)
 		case .text where layout.wrapped:
 			text(size: layout.fontSize)
 				.multilineTextAlignment(line.rightAligned ? .trailing : .leading)

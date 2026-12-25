@@ -152,7 +152,7 @@ struct HistoryImageView: View {
 	}
 }
 
-private struct ZoomedImage: View {
+struct ZoomedImage: View {
 	let image: UIImage
 	@Environment(\.dismiss) private var dismiss
 
