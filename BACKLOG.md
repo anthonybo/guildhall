@@ -18,6 +18,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-38 | pending@1339b6a | On the iPhone, open a Windows session where Claude has opened pictures: each shows as one picture, with no rows of boxed question marks under it | B-48 |
 | V-37 | pending@9fa778d | On the iPhone, open History in this long session several times: the conversation is always there, never a black screen. Scroll to the top: older messages arrive and you stay where you were reading | B-47 |
 | V-36 | pending@9fa778d | In a session's chat on the iPhone and in the browser, pictures Claude reads show as pictures, side by side where the terminal has them so; tapping one on the iPhone opens it full screen. One that cannot be told for certain still says "picture" | B-46 |
 | V-35 | pending@9e9dea0 | On the iPhone, with the keyboard up tap the session's name, then turn the phone: the app stays open | B-45 |
@@ -67,6 +68,7 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-39 | P2 | bug | open | In the browser at about 1100px wide with six counts in the header, the counts spill past their box and are drawn under the buttons ("your turn", "parked" unreadable); there before B-37, which only narrowed the three computer buttons to icons below 1200px |
 | B-38 | P1 | bug | verify | In the browser, a Qwen Code session's status bar is cut off and drawn over itself (the model name, mode and context text overlap on one line) |
 | B-44 | P1 | bug | verify | On the iPhone, a sent message stays in the message box after the session already has it (screenshot 2026-12-23, v0.21.0); B-25 was meant to fix this |
+| B-48 | P1 | bug | verify | Boxes with question marks under a picture in a Windows session on the iPhone (screenshot 2026-12-25): picture rows that begin with spaces of the same color were printed as text |
 | B-47 | P1 | bug | verify | Opening a session's History on the iPhone sometimes shows a black screen, with no spinner and no reason (screenshot 2026-12-25) |
 | B-46 | P1 | bug | verify | Pictures in a session show only as "picture" on the iPhone and in the browser (screenshot 2026-12-23): Claude Code now draws its own framed thumbnails, side by side and with no file name, and guildhall found a picture by the name above it |
 | B-45 | P1 | bug | verify | The iPhone app crashes when the phone is turned while a session's title menu is open and the keyboard is up (found by the B-43 tests, 2026-12-23) |

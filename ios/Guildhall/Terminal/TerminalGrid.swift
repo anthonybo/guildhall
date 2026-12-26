@@ -28,9 +28,9 @@ struct TerminalGrid: Equatable, Sendable {
 		let rows = max(0, min(g.rows ?? 0, 1000))
 		var styles: [Int: TerminalStyle] = [:]
 		for s in g.styles ?? [] { styles[s.id] = TerminalStyle(s) }
-		let spans = (g.row_spans ?? []).compactMap { s -> TerminalSpan? in
-			guard s.row >= 0, s.row < rows, !s.text.isEmpty else { return nil }
-			return TerminalSpan(row: s.row, column: max(0, s.column), styleID: s.style_id ?? 0, text: s.text)
+		let spans = (g.row_spans ?? []).flatMap { s -> [TerminalSpan] in
+			guard s.row >= 0, s.row < rows, !s.text.isEmpty else { return [] }
+			return TerminalSpan(row: s.row, column: max(0, s.column), styleID: s.style_id ?? 0, text: s.text).cellsApart()
 		}
 		return TerminalGrid(
 			rows: rows,
@@ -136,6 +136,35 @@ struct TerminalSpan: Equatable, Sendable {
 	/// kitty image placeholder carries combining marks that would fold whole runs of
 	/// cells into one character.
 	var width: Int { text.unicodeScalars.count }
+
+	/// Picture cells split from text sharing their span. A picture is known by a span that
+	/// starts with one, and a computer whose guildhall is older than B-48's fix sends a
+	/// repainted row's indent and its cells together: drawn as text, a row of boxed "?".
+	func cellsApart() -> [TerminalSpan] {
+		let cell = TerminalLines.placeholder
+		guard text.unicodeScalars.contains(cell) else { return [self] }
+		var out: [TerminalSpan] = []
+		var part = String.UnicodeScalarView()
+		var inCells = false
+		var start = column, at = column
+		func close() {
+			if !part.isEmpty { out.append(TerminalSpan(row: row, column: start, styleID: styleID, text: String(part))) }
+			part = String.UnicodeScalarView()
+			start = at
+		}
+		for u in text.unicodeScalars {
+			// The marks after a cell say where in the image it is, and take no cell.
+			let mark = inCells && u.properties.generalCategory == .nonspacingMark
+			if !mark, (u == cell) != inCells {
+				close()
+				inCells = u == cell
+			}
+			part.append(u)
+			if !mark { at += 1 }
+		}
+		close()
+		return out
+	}
 }
 
 /// A color as cmux sends it: a CSS string, `#rrggbb` in practice

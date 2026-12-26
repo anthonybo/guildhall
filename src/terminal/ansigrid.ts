@@ -188,6 +188,9 @@ export function applySgr(pen: Pen, raw: string): Pen {
  *  byte such as the charset switch `ESC ( B`, and two-byte ESC x. */
 const ESCAPE = /\x1b(?:\[([0-9;:?<=>]*)([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[ -/]+[0-~]|[@-Z\\-_]|.)?/gu
 
+/** Kitty's picture cells: the placeholder and the marks that place each one in its image. */
+const PICTURE_CELLS = /((?:\u{10EEEE}\p{Mn}*)+)/u
+
 /** The pen as a stable key, so two runs in the same look share one style id. */
 const keyOf = (pen: Pen) =>
 	JSON.stringify([pen.foreground, pen.background, pen.bold, pen.faint, pen.italic, pen.underline, pen.strikethrough, pen.inverse, pen.invisible])
@@ -232,6 +235,12 @@ export function ansiGrid(text: string, opts: GridOptions = {}): { render_grid: R
 			run = ''
 		}
 		const put = (s: string) => {
+			// Picture cells never share a span with text: every reader knows a picture by a span
+			// that STARTS with one, and an indent in the picture's color hid whole rows (B-48).
+			for (const part of s.includes('\u{10EEEE}') ? s.split(PICTURE_CELLS) : [s]) if (part) add(part)
+		}
+		const add = (s: string) => {
+			if (run && s.startsWith('\u{10EEEE}') !== run.startsWith('\u{10EEEE}')) flush()
 			const id = styleId(pen)
 			if (id !== runId) {
 				flush()
