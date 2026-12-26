@@ -126,6 +126,20 @@ struct TerminalGridTests {
 	/// herdr and Windows draw no kitty pictures: a picture sent with a message is only its
 	/// `[Image #N]` tag, on the message and on its echo. Drawn once, under the first, and
 	/// never for one still in the input box, which the record does not have yet.
+	/// A Windows session's repainted rows: the indent in the same run as the cells (B-48).
+	/// Every row belongs to the one picture, and no cell is ever drawn as text.
+	@Test(arguments: [true, false])
+	func aPictureRowIndentedInItsOwnColorIsStillThePicture(_ wrapped: Bool) throws {
+		let cells = "\u{10EEEE}\u{0357}\u{0305}\u{10EEEE}\u{0357}\u{030D}"
+		let g = try #require(try TerminalGrid.decode(Self.screen([
+			[(0, "uiprev/q.png", 0)], [(0, "     ", 0), (5, cells, 1)], [(0, "     " + cells, 1)], [(0, "     " + cells + "  ", 1)], [(0, "after", 0)],
+		])))
+		let lines = TerminalLines.build(g, wrapped: wrapped)
+		#expect(lines.filter { $0.kind == .picture(name: "q.png") }.count == 1)
+		#expect(!lines.contains { $0.runs.contains { $0.text.unicodeScalars.contains(TerminalLines.placeholder) } })
+		#expect(lines.count == 3, "the name, the picture, what follows")
+	}
+
 	@Test func aSentPictureIsDrawnOnceUnderItsTag() throws {
 		let rule = String(repeating: "─", count: 30)
 		let g = try TerminalGrid.decode(Self.screen([

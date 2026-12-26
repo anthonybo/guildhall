@@ -214,3 +214,15 @@ test('the output is the JSON shape the clients read', () => {
 	for (const k of ['rows', 'columns', 'styles', 'row_spans', 'terminal_foreground', 'terminal_background']) assert.ok(k in back.render_grid, k)
 	for (const s of back.render_grid.row_spans) assert.deepEqual(Object.keys(s).sort(), ['column', 'row', 'style_id', 'text'])
 })
+
+test('picture cells are a span of their own, whatever shares their color', () => {
+	// herdr hands back one run per color, and a repainted row had its indent in the
+	// picture's: "     " and the cells as one span, which no client took for a picture.
+	const cells = '\u{10eeee}\u0357\u0305\u{10eeee}\u0357\u030d'
+	const g = grid(`${E}[38;2;18;126;190m     ${cells}  end`)
+	assert.deepEqual(
+		g.row_spans.map((s) => [s.column, s.text]),
+		[[0, '     '], [5, cells], [7, '  end']],
+	)
+	assert.equal(new Set(g.row_spans.map((s) => s.style_id)).size, 1)
+})
