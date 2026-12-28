@@ -202,7 +202,7 @@ function advanceRatio(host: HTMLElement) {
 /**
  * A picture the terminal draws, in place of the placeholder cells it covers — see
  * picture.ts. The image itself when it has arrived; until then, or when it cannot be
- * found, one dim line naming it, never the blank hole the placeholders painted as.
+ * found, a dim label naming it, never the unexplained hole the placeholders painted as.
  *
  * Exact, it takes the block's real cells, so every row below stays where the terminal
  * put it. Wrapped, it is fitted to the width with the block's proportions, centered the
@@ -221,6 +221,9 @@ function drawPicture(p: Picture, url: string | null, cell: number, lineH: number
 		label.style.cssText = 'opacity:0.6;font-style:italic'
 		label.textContent = `${' '.repeat(reflow ? 0 : p.left)}[picture${p.name ? `: ${p.name}` : ''}]`
 		line.append(label)
+		// Exact, the label keeps the rows the picture covers. As one line it pulled everything
+		// below it up, and the screen ended short of the panel with a blank band under it (B-49).
+		if (!reflow) line.style.cssText = `height:${((p.bottom - p.top + 1) * lineH).toFixed(1)}px;overflow:hidden`
 		return line
 	}
 	const cols = p.right - p.left + 1
