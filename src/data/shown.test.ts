@@ -54,6 +54,16 @@ test('anything but a bare image name this session read is refused', () => {
 	assert.equal(shownImage('no-such-session', 'wolf.png'), null)
 })
 
+test('a picture asked for a moment before the session recorded it is found as soon as it is', () => {
+	const late = path.join(FILES, 'late.png')
+	const record = path.join(DIR, `${ID}.jsonl`)
+	fs.writeFileSync(late, 'TEST-ONLY')
+	fs.writeFileSync(record, read(path.join(FILES, 'other.png')) + '\n')
+	assert.equal(shownImage(ID, 'late.png'), null)
+	fs.appendFileSync(record, read(late) + '\n')
+	assert.deepEqual(shownImage(ID, 'late.png'), { file: late, type: 'image/png' })
+})
+
 test('a picture sent with a message is found by its [Image #N], the K-th tag being the K-th picture', async () => {
 	const { pastedImage } = await import('./shown.ts')
 	const { imageAt } = await import('./history.ts')

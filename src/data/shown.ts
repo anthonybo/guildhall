@@ -59,11 +59,13 @@ export function shownImage(sessionId: string, name: string): { file: string; typ
 	const known = found.get(key)
 	if (known && usable(known)) return { file: known, type }
 	// A miss reads up to MAX_PAGES of transcript — measured 0.77s on a 538MB one — so it
-	// is remembered briefly rather than paid again by every phone that asks.
-	if (Date.now() - (missed.get(key) ?? 0) < MISS_MS) return null
-	missed.set(key, Date.now())
+	// is remembered briefly rather than paid again by every phone that asks. The newest page
+	// is still read each time: a screen is drawn a moment before the record names its file,
+	// so the first ask often comes too early (B-49).
+	const pages = Date.now() - (missed.get(key) ?? 0) < MISS_MS ? 1 : MAX_PAGES
+	if (pages > 1) missed.set(key, Date.now())
 	let before: number | undefined
-	for (let i = 0; i < MAX_PAGES; i++) {
+	for (let i = 0; i < pages; i++) {
 		const page = historyPage(sessionId, before)
 		if (!page) return null
 		// Newest first: the same name read twice means the later file is the one on screen.

@@ -8,13 +8,18 @@
  */
 import { repaintSoon, term, token } from './termstate.ts'
 
-/** An object URL, or null for a picture the server could not find. */
-const got = new Map<string, string | null>()
+/** An object URL for each picture that arrived. */
+const got = new Map<string, string>()
 const asking = new Set<string>()
-/** Thumbnails the server could not place yet, and when to ask again: the transcript is
- *  written a moment after the screen is drawn. */
+/** Pictures given up on, and when a repaint may ask again. */
 const later = new Map<string, number>()
-const AGAIN_MS = 4000
+/**
+ * How long to wait before each try, in ms. The screen is drawn a moment BEFORE the session's
+ * record says which file it shows, so the first answer is often "no such picture". That
+ * answer used to be kept for good, and the picture stayed a line of text (B-49).
+ */
+const WAITS = [0, 2000, 4000, 9000, 20_000, 40_000]
+const GAVE_UP_MS = 60_000
 /** Plenty for the pictures one screen shows; past it the oldest are let go. */
 const KEEP = 24
 
@@ -25,7 +30,8 @@ export function picture(name: string): string | null {
 	const id = term.openId
 	if (!id) return null
 	const key = `${id}\0${name}`
-	if (got.has(key)) return got.get(key) ?? null
+	const have = got.get(key)
+	if (have) return have
 	if (!asking.has(key) && Date.now() >= (later.get(key) ?? 0)) {
 		asking.add(key)
 		void load(id, name, key)
@@ -35,26 +41,40 @@ export function picture(name: string): string | null {
 
 async function load(id: string, name: string, key: string) {
 	try {
+		for (const wait of WAITS) {
+			if (wait) await new Promise((r) => setTimeout(r, wait))
+			// The session was closed or changed: nobody is looking. Opened again, it asks anew.
+			if (term.openId !== id) return
+			const { status, url } = await ask(id, name)
+			if (url) {
+				if (got.size >= KEEP) {
+					const [oldest, url0] = got.entries().next().value!
+					URL.revokeObjectURL(url0)
+					got.delete(oldest)
+				}
+				got.set(key, url)
+				if (term.openId === id) repaintSoon()
+				return
+			}
+			// A refused password is counted toward the lockout, so it is not tried again here.
+			if (status === 401 || status === 403 || status === 429) break
+		}
+		if (later.size > 200) later.clear()
+		later.set(key, Date.now() + GAVE_UP_MS)
+	} finally {
+		asking.delete(key)
+	}
+}
+
+/** One try. Status 0 is a computer that could not be reached. */
+async function ask(id: string, name: string): Promise<{ status: number; url: string | null }> {
+	try {
 		const res = await fetch(`/api/image?id=${encodeURIComponent(id)}&${name.startsWith('#') ? `thumb=${name.slice(1)}` : `name=${encodeURIComponent(name)}`}`, {
 			headers: { 'x-guildhall-control': token() },
 			signal: AbortSignal.timeout(20_000),
 		})
-		if (!res.ok && name.startsWith('#')) {
-			if (later.size > 200) later.clear()
-			later.set(key, Date.now() + AGAIN_MS)
-			return
-		}
-		const url = res.ok ? URL.createObjectURL(await res.blob()) : null
-		if (got.size >= KEEP) {
-			const [oldest, url0] = got.entries().next().value!
-			if (url0) URL.revokeObjectURL(url0)
-			got.delete(oldest)
-		}
-		got.set(key, url)
-		if (url) repaintSoon()
+		return { status: res.status, url: res.ok ? URL.createObjectURL(await res.blob()) : null }
 	} catch {
-		// Unreachable for now: forgotten, so the next paint asks again.
-	} finally {
-		asking.delete(key)
+		return { status: 0, url: null }
 	}
 }
