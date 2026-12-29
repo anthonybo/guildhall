@@ -44,6 +44,7 @@ const procs = [
 	{ pid: 4600, name: 'dwm', title: null, mb: 120, cpu: 2.1 },
 ]
 
+let last = ''
 const reply = (type, body) => {
 	const head = Buffer.alloc(5)
 	head[0] = type.charCodeAt(0)
@@ -58,7 +59,12 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
 	if (cmd === 'screens') return json([{ i: 0, x: 0, y: 0, w: 1920, h: 1080, primary: false }, { i: 1, x: 1920, y: 0, w: 2560, h: 1440, primary: true }])
 	if (cmd === 'grab') {
 		if (process.env.FAKE_DESKTOP_LOG) fs.appendFileSync(process.env.FAKE_DESKTOP_LOG, `${line}\n`)
-		return source ? reply('I', grab(line.trim())) : error('FAKE_DESKTOP_JPEG is not set')
+		if (!source) return error('FAKE_DESKTOP_JPEG is not set')
+		// The picture never changes, so, like the real helper, the same grab again is "same":
+		// the film (src/desktop/film.ts) asks two dozen times a second, and `sips` cannot.
+		if (line === last) return reply('S', Buffer.alloc(0))
+		last = line
+		return reply('I', grab(line.trim()))
 	}
 	if (cmd === 'procs') return json(procs)
 	if (cmd === 'stats') return json({ cpuMs: 0, grabs: 0, wallMs: {} })

@@ -184,6 +184,14 @@ test('film: the route streams behind the control gate, and ends when control is 
 	const said = got.map((p) => Buffer.from(p.body).toString())
 	assert.match(said[0], /^grab 1 800 60 #\d+$/)
 	assert.equal(new Set(said).size, said.length, 'every picture is a new one')
+	// The single pictures' cap (MIN_GAP_MS) would take 2.1 s for these eight; 30 a second takes 0.25.
+	assert.ok(got[7].at - got[0].at < 1_500, `eight pictures took ${got[7].at - got[0].at} ms`)
+
+	const zoomed = await fetch(`${base}?screen=1&w=700&crop=0,0,5000,5000`, { headers })
+	assert.equal(zoomed.headers.get('x-desktop-crop'), '0,0,5000,5000')
+	const part = new Unpacker().push((await zoomed.body!.getReader().read()).value!)
+	assert.match(Buffer.from(part[0].body).toString(), /^grab 1 800 85 h 0 0 5000 5000 #/, 'a zoomed viewer gets a film of the part')
+	assert.equal((await fetch(`${base}?crop=9000,0,5000,5000`, { headers })).status, 400)
 
 	on = false
 	let ended = false

@@ -78,8 +78,9 @@ export class Feed {
 	private replyTimer?: NodeJS.Timeout
 	private idleTimer?: NodeJS.Timeout
 	private seq = 0
-	/** The last picture per "screen:width", and when it was asked for. */
-	private cache = new Map<string, { at: number; frame?: Frame; pending?: Promise<Frame> }>()
+	/** The last answer per "screen:width", and when it was asked for. `good` is the last one
+	 *  that was a picture: after a lock the helper says "same" about that, not the refusal. */
+	private cache = new Map<string, { at: number; frame?: Frame; good?: Frame; pending?: Promise<Frame> }>()
 
 	constructor(
 		/** Starts the helper, or says why this computer cannot. */
@@ -139,7 +140,7 @@ export class Feed {
 			(r): Frame => {
 				// "Same" is only an answer when there is a picture to repeat; the cache is
 				// cleared with the helper, so the pair cannot disagree.
-				if (r.type === 'S' && hit?.frame?.ok) return hit.frame
+				if (r.type === 'S' && hit?.good) return hit.good
 				if (r.type === 'I') return { ok: true, jpeg: r.body, tag: `"d${this.gen}-${++this.seq}"` }
 				return { ok: false, why: r.body.toString() || 'the capture helper failed' }
 			},
@@ -148,13 +149,13 @@ export class Feed {
 		// Deleted first, so the map's order is oldest capture first. The helper remembers
 		// only its latest crop, so one dropped here can never be answered "same".
 		this.cache.delete(key)
-		this.cache.set(key, { at: t, frame: hit?.frame, pending })
+		this.cache.set(key, { at: t, frame: hit?.frame, good: hit?.good, pending })
 		if (part) {
 			const crops = [...this.cache].filter(([k, v]) => k.split(':').length > 2 && !v.pending)
 			for (const [k] of crops.slice(0, Math.max(0, crops.length + 1 - CROPS_KEPT))) this.cache.delete(k)
 		}
 		void pending.then((frame) => {
-			if (this.cache.get(key)?.pending === pending) this.cache.set(key, { at: t, frame })
+			if (this.cache.get(key)?.pending === pending) this.cache.set(key, { at: t, frame, good: frame.ok ? frame : hit?.good })
 		})
 		return pending
 	}

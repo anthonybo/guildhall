@@ -69,6 +69,18 @@ test('desktop: an unchanged screen keeps its tag, so the browser gets a 304', as
 	feed.stop()
 })
 
+test('desktop: unlocked with nothing changed, the picture from before the lock is back', async () => {
+	let t = 0
+	// The helper compares with the last picture it made, which was before the lock.
+	const answers = [frame('I', Buffer.from('one')), frame('E', Buffer.from('locked')), frame('E', Buffer.from('locked')), frame('S'), frame('S')]
+	const h = fake(() => answers.shift()!)
+	const feed = new Feed(async () => h as unknown as Helper, () => (t += 1_000))
+	const got = []
+	for (let i = 0; i < 5; i++) got.push(await feed.frame(0, 640))
+	assert.deepEqual(got.map((f) => (f.ok ? f.jpeg.toString() : f.why)), ['one', 'locked', 'locked', 'one', 'one'])
+	feed.stop()
+})
+
 test('desktop: captures are capped per screen however often it is asked', async () => {
 	const h = fake(() => frame('I', Buffer.from('x')))
 	let t = 0

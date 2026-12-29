@@ -700,14 +700,15 @@ the width of that part's picture, never more than its real pixels, and the answe
 `x-desktop-crop`. A server from before it ignores `crop` and sends the whole screen without that
 header. **400** when the part is empty or runs past the edge. Ask when a zoom or move settles.
 
-### `GET /api/desktop/stream?screen=<i|-1>&w=<px>[&fps=<1-30>]` (B-50; browser only so far)
+### `GET /api/desktop/stream?screen=<i|-1>&w=<px>[&crop=<x,y,w,h>][&fps=<1-30>]` (B-50, B-51)
 
 The same screen as a film: one answer that stays open and carries packet after packet, each
 `length u32 · taken f64 (ms) · kind u8 · body`, big-endian. Kind **1** is a JPEG, **2** a sign of
 life (nothing changed, sent about once a second), **3** says why there is no picture (`locked`), **4** that the
 line does not carry this size: ask again for a smaller one.
 Show each picture at the pace of its `taken` time, a moment later, not as it lands. The answer ends
-after a minute at most; ask again. `src/desktop/film.ts` sends it, `web/film.ts` plays it.
+after a minute at most; ask again. `crop` is as for a single picture. **404** from a server before
+it: ask for single pictures. `src/desktop/film.ts` sends it; `web/film.ts` and `DesktopFilm.swift` play it.
 
 ### `GET /api/desktop/procs`
 
