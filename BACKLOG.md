@@ -18,6 +18,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 
 | ID | Status | What to check | For |
 |----|--------|---------------|-----|
+| V-42 | pending@4a3b361 | Lock the PC while its desktop view is open, then unlock it: the picture comes back by itself, with no "capture helper failed" | B-52 |
+| V-41 | pending@4a3b361 | On the iPhone, open the PC's desktop with something moving on it: it moves smoothly in the small card, full screen and zoomed in, and text is sharp once zoomed in | B-51 |
 | V-40 | pending@feature/smooth-desktop | On the PC's guildhall page from the Mac: press Desktop with something moving on the screen: it moves smoothly in the corner and full screen, switching screens and resizing work, and away from home it gets smaller rather than jerky | B-50 |
 | V-39 | pending@eade1b3 | In the browser, open a Windows session that has just read a picture: the picture appears by itself within a few seconds, and there is no empty band under the status bar | B-49 |
 | V-38 | pending@1339b6a | On the iPhone, open a Windows session where Claude has opened pictures: each shows as one picture, with no rows of boxed question marks under it | B-48 |
@@ -70,6 +72,8 @@ Things only the owner can confirm, one row each. Status: **pending**, **ok** (co
 | B-39 | P2 | bug | open | In the browser at about 1100px wide with six counts in the header, the counts spill past their box and are drawn under the buttons ("your turn", "parked" unreadable); there before B-37, which only narrowed the three computer buttons to icons below 1200px |
 | B-38 | P1 | bug | verify | In the browser, a Qwen Code session's status bar is cut off and drawn over itself (the model name, mode and context text overlap on one line) |
 | B-44 | P1 | bug | verify | On the iPhone, a sent message stays in the message box after the session already has it (screenshot 2026-12-23, v0.21.0); B-25 was meant to fix this |
+| B-52 | P2 | bug | verify | After the PC is unlocked with nothing changed on its screen, the desktop view says "the capture helper failed" until something moves (found reviewing B-50; browser and iPhone) |
+| B-51 | P1 | feature | verify | The iPhone app's desktop view plays the smooth stream (B-50) too, instead of asking for pictures one by one |
 | B-50 | P1 | feature | verify | The browser's desktop view is laggy: two or three pictures a second, each asked for on its own. Now one open answer with about 21 a second (measured on the PC, corner and full screen); smaller by itself on a slow line. Costs while watched: about a third of one core and 0.5 MB/s in the corner, up to half a core and 7 MB/s full screen. The iPhone app still asks one by one: its own change |
 | B-49 | P1 | bug | verify | In the browser a picture asked for a moment before the session recorded it is never asked for again: it stays one line of text, so the screen comes up short and leaves an empty band under the status bar (screenshot 2026-12-28, v0.21.4) |
 | B-48 | P1 | bug | verify | Boxes with question marks under a picture in a Windows session on the iPhone (screenshot 2026-12-25): picture rows that begin with spaces of the same color were printed as text |
