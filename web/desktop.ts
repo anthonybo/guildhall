@@ -3,37 +3,26 @@
  * which can be dragged, resized, switched between screens and made full screen.
  * View-only.
  *
- * Costs nothing until it is opened, and stops asking the moment it is closed or the
- * tab is hidden; the server stops its capture helper shortly after (desktop/feed.ts).
- * The next picture is fetched only once the last one has arrived, so a slow phone
- * gets fewer pictures rather than a queue of them.
+ * Costs nothing until it is opened, and stops the moment it is closed or the tab is
+ * hidden; the server stops its capture helper shortly after (desktop/feed.ts). The
+ * pictures come as one film (film.ts), which lowers itself on a line that cannot carry it.
  */
 import { token } from './controlkey.ts'
+import { Film } from './film.ts'
 import { type FloatWin, floatWin, iconButton, passwordForm } from './floatwin.ts'
 
 const SCREEN = 'guildhall.desktop.screen'
-/** Between pictures, from the arrival of one to the request for the next: about two a
- *  second in the corner, three full screen. The server caps it again (MIN_GAP_MS). */
-const GAP_MS = 500
-const GAP_FULL_MS = 300
-/** A still screen is asked less and less often, up to this. Every ask costs the PC a
- *  screen read (~12 cpu-ms for one screen at 640px, measured, nearly all of it the
- *  scale-copy) even when the answer is "unchanged", so a desktop nobody is touching
- *  drops from 2 reads a second to one every 2 s. The first change snaps it back. */
-const GAP_STILL_MAX_MS = 2_000
+/** The server makes pictures in steps of this many pixels (stepWidth in desktop/feed.ts);
+ *  asking in the same steps keeps a window being resized from asking anew for every pixel. */
+const STEP = 160
 
 let win: FloatWin | undefined
-let img: HTMLImageElement
+let picture: HTMLCanvasElement
+let film: Film
 let note: HTMLElement
 let pick: HTMLSelectElement
 let screenNo = Number(localStorage.getItem(SCREEN) ?? 'NaN')
-let tag = ''
-let timer: ReturnType<typeof setTimeout> | undefined
 let running = false
-let busy = false
-/** How many answers in a row were "unchanged". */
-let still = 0
-let url = ''
 
 const full = () => !!win && (document.fullscreenElement === win.el || win.el.classList.contains('dt-max'))
 
@@ -42,46 +31,10 @@ function say(text: string) {
 	note.hidden = !text
 }
 
-async function tick() {
-	timer = undefined
-	// One loop, ever: a screen switch or a tab coming back while a picture is on its
-	// way would otherwise start a second one beside it.
-	if (!running || document.hidden || busy) return
-	busy = true
-	await fetchOne().finally(() => (busy = false))
-	const base = full() ? GAP_FULL_MS : GAP_MS
-	if (running && !timer) timer = setTimeout(tick, Math.min(GAP_STILL_MAX_MS, base * 2 ** still))
-}
-
-async function fetchOne() {
-	const width = Math.round((full() ? screen.width : (win?.place.w ?? 360)) * (devicePixelRatio || 1))
-	try {
-		const res = await fetch(`/api/desktop/frame?screen=${Number.isFinite(screenNo) ? screenNo : 0}&w=${width}`, {
-			headers: { 'x-guildhall-control': token(), 'if-none-match': tag },
-			signal: AbortSignal.timeout(10_000),
-		})
-		if (!running) return
-		still = res.status === 304 ? Math.min(still + 1, 4) : 0
-		if (res.status === 200) {
-			tag = res.headers.get('etag') ?? ''
-			const next = URL.createObjectURL(await res.blob())
-			img.src = next
-			if (url) URL.revokeObjectURL(url)
-			url = next
-			say('')
-		} else if (res.status === 401) {
-			// Stop on a refusal, as the terminal does (termpass.ts): retrying a wrong
-			// password on a timer is how a device locks itself out.
-			stop()
-			say('')
-			if (win) passwordForm(win.body, 'The desktop', start)
-		} else if (res.status !== 304) {
-			const why = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `error ${res.status}`
-			say(why === 'locked' ? 'The screen is locked, or an admin prompt is up.' : why)
-		}
-	} catch {
-		say('Could not reach guildhall.')
-	}
+/** The film's address for the picture as it is on the page now. */
+function url(part: number, fps: number) {
+	const width = (full() ? screen.width : (win?.place.w ?? 360)) * (devicePixelRatio || 1) * part
+	return `/api/desktop/stream?screen=${Number.isFinite(screenNo) ? screenNo : 0}&w=${Math.ceil(width / STEP) * STEP}&fps=${fps}`
 }
 
 async function screens() {
@@ -96,38 +49,33 @@ async function screens() {
 	// order, and on the PC screen 0 is not the main one (measured: it is 2).
 	if (!opts.some((o) => o.value === String(screenNo))) {
 		screenNo = list.find((s) => s.primary)?.i ?? 0
-		tag = ''
 	}
 	pick.value = String(screenNo)
 }
 
 function start() {
 	running = true
-	clearTimeout(timer)
 	// The list first, so the first picture is of the right screen rather than screen 0.
-	void screens().finally(() => void tick())
+	void screens().finally(() => running && film.start())
 }
 
 function stop() {
 	running = false
-	clearTimeout(timer)
-	timer = undefined
+	film.stop()
 }
 
 function build() {
-	const w = floatWin({ key: 'guildhall.desktop.place', label: 'Desktop', w: 360, corner: 'right', onClose: () => toggleDesktop(false), frozen: full, onReset: () => (tag = '') })
+	const w = floatWin({ key: 'guildhall.desktop.place', label: 'Desktop', w: 360, corner: 'right', onClose: () => toggleDesktop(false), frozen: full })
 	win = w
 	w.el.classList.add('[&.dt-max]:!inset-0', '[&.dt-max]:!w-auto', '[&.dt-max]:!h-auto', '[&.dt-max]:rounded-none', '[&.dt-max>div:last-child]:hidden')
 	pick = document.createElement('select')
 	pick.hidden = true
 	pick.className = 'min-h-7 max-w-[11rem] rounded border border-line bg-bg px-1 text-[0.75rem] text-label'
 	pick.addEventListener('change', () => {
-		img.hidden = true // a different shape: re-fit once the new picture lands
+		picture.hidden = true // a different shape: re-fit once the new picture lands
 		screenNo = Number(pick.value)
 		localStorage.setItem(SCREEN, pick.value)
-		tag = ''
-		clearTimeout(timer)
-		void tick()
+		film.again()
 	})
 	const max = iconButton('⤢', 'Full screen')
 	max.addEventListener('click', () => {
@@ -140,31 +88,38 @@ function build() {
 			w.el.classList.add('dt-max')
 			if (w.el.requestFullscreen) void w.el.requestFullscreen().catch(() => {})
 		}
-		tag = '' // a different size: the next picture must come, not a 304
 	})
 	w.bar.lastElementChild!.before(pick, max)
 	w.body.classList.add('min-h-24', 'bg-black')
-	img = document.createElement('img')
-	// Hidden until there is a picture: an empty <img> draws its alt text under the note.
-	img.alt = 'This computer’s screen'
-	img.hidden = true
-	img.addEventListener('load', () => {
-		const first = img.hidden
-		img.hidden = false
-		// The first picture gives the window its height; keep it inside the page.
-		if (first) w.fit()
-	})
-	img.className = 'block h-auto w-full [.dt-max_&]:h-full [.dt-max_&]:object-contain'
-	img.addEventListener('dblclick', () => max.click())
+	picture = document.createElement('canvas')
+	picture.setAttribute('role', 'img')
+	picture.setAttribute('aria-label', 'This computer’s screen')
+	// Hidden until there is a picture: an empty canvas is a black box of the wrong shape.
+	picture.hidden = true
+	picture.className = 'block h-auto w-full [.dt-max_&]:h-full [.dt-max_&]:object-contain'
+	picture.addEventListener('dblclick', () => max.click())
 	note = document.createElement('p')
 	note.className = 'absolute inset-x-0 top-0 m-0 bg-bg/85 px-2 py-1 text-[0.75rem] text-gold'
 	note.hidden = true
-	w.body.append(img, note)
-	document.addEventListener('visibilitychange', () => {
-		if (running && !document.hidden && !timer) void tick()
+	w.body.append(picture, note)
+	film = new Film({
+		canvas: picture,
+		url,
+		headers: () => ({ 'x-guildhall-control': token() }),
+		say,
+		refused: () => {
+			stop()
+			say('')
+			passwordForm(w.body, 'The desktop', start)
+		},
+		drawn: () => {
+			if (!picture.hidden) return
+			picture.hidden = false
+			// The first picture gives the window its height; keep it inside the page.
+			w.fit()
+		},
 	})
 	document.addEventListener('fullscreenchange', () => {
-		tag = ''
 		// Esc out of real full screen leaves the window, not a page-sized one.
 		if (!document.fullscreenElement) w.el.classList.remove('dt-max')
 	})

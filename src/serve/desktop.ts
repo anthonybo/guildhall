@@ -7,11 +7,14 @@
  * never come with less than a terminal asks. Not the cmux/herdr check: the desktop
  * does not go through a terminal host.
  *
- * The browser fetches the next picture when the last has arrived, so a slow phone
- * gets fewer, never a backlog, and an unchanged screen is a 304 with no body.
+ * Two ways to watch. The browser reads one long answer with picture after picture
+ * (`/api/desktop/stream`, B-50, desktop/film.ts). The iPhone app asks for one at a time
+ * (`/api/desktop/frame`), the next when the last has arrived. Either way a slow phone gets
+ * fewer, never a backlog, and an unchanged screen costs no picture.
  */
 import { controlLockedFor, controlReachable } from '../controlauth.ts'
 import { Feed, parseCrop } from '../desktop/feed.ts'
+import { MOST_FPS, film } from '../desktop/film.ts'
 import { startHelper } from '../desktop/helper.ts'
 import { controlPasses } from './grants.ts'
 import { type Call, MIME, send } from './http.ts'
@@ -57,4 +60,41 @@ export async function desktopFrameRoute(c: Call) {
 	// answers with the whole screen.
 	const cropped = crop ? { 'x-desktop-crop': part ?? '' } : {}
 	res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': f.jpeg.length, etag: f.tag, 'cache-control': 'no-store', ...cropped }).end(f.jpeg)
+}
+
+export async function desktopStreamRoute(c: Call) {
+	if (refused(c)) return
+	const { req, res, url, opts } = c
+	const screen = Number(url.searchParams.get('screen') ?? 0)
+	const width = Number(url.searchParams.get('w') ?? 960)
+	const asked = Number(url.searchParams.get('fps') ?? 24)
+	if (!Number.isInteger(screen) || screen < -1 || screen > 16) return send(res, 400, MIME['.json'], '{"error":"no such screen"}')
+	const fps = Math.min(MOST_FPS, Math.max(1, Number.isFinite(asked) ? asked : 24))
+	res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store, no-transform', 'x-accel-buffering': 'no' })
+	if (req.method === 'HEAD') return void res.end()
+	// Each picture goes out now, not when the next one fills a packet.
+	res.socket?.setNoDelay(true)
+	// A viewer that vanishes while a picture is waiting to leave never drains; `close` ends
+	// that wait too.
+	let gone = res.destroyed
+	let left: (() => void) | undefined
+	const go = () => {
+		left?.()
+		left = undefined
+	}
+	res.on('drain', go)
+	res.on('close', () => {
+		gone = true
+		go()
+	})
+	await film({
+		// Half the gap, so two viewers a few ms apart share a picture and one viewer never
+		// gets its own last one back.
+		grab: () => theFeed().frame(screen, width, undefined, 500 / fps),
+		send: (b) => (gone || res.write(b) ? Promise.resolve() : new Promise((done) => (left = done))),
+		// Asked before every picture: control switched off closes the film at once.
+		alive: () => !gone && !!opts.control?.(),
+		fps,
+	})
+	res.end()
 }

@@ -35,8 +35,8 @@ export type Helper = {
 /** Stopped this long after the last request. Long enough to ride out a poll gap and a
  *  screen switch, short enough that closing the view frees the machine at once. */
 export const IDLE_MS = 10_000
-/** At most one capture per screen and width this often (about 3 a second), however
- *  many viewers. The browser asks less often than this; it is the ceiling, not the rate. */
+/** At most one capture per screen and width this often (about 3 a second), however many
+ *  ask for single pictures. The film sets its own, shorter gap; it shares pictures too. */
 export const MIN_GAP_MS = 300
 /** A helper that has not answered in this long is stuck, and is killed. */
 const REPLY_MS = 5_000
@@ -119,14 +119,15 @@ export class Feed {
 		}
 	}
 
-	frame(screen: number, width: number, crop?: Crop): Promise<Frame> {
+	/** `gap`: how old a shared picture may be. A film (film.ts) asks for fresher ones. */
+	frame(screen: number, width: number, crop?: Crop, gap = MIN_GAP_MS): Promise<Frame> {
 		const w = stepWidth(width)
 		const part = crop && `${crop.x} ${crop.y} ${crop.w} ${crop.h}`
 		const key = `${Math.trunc(screen)}:${w}${part ? `:${part}` : ''}`
 		const hit = this.cache.get(key)
 		const t = this.now()
 		if (hit?.pending) return hit.pending
-		if (hit?.frame && t - hit.at < MIN_GAP_MS) {
+		if (hit?.frame && t - hit.at < gap) {
 			this.touch()
 			return Promise.resolve(hit.frame)
 		}

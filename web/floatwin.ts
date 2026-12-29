@@ -30,8 +30,6 @@ type Opts = {
 	onClose: () => void
 	/** True while something (full screen) should freeze dragging. */
 	frozen?: () => boolean
-	/** After the size is reset, so a picture can be re-fetched at the new width. */
-	onReset?: () => void
 }
 
 export const iconButton = (label: string, title: string) => {
@@ -106,7 +104,6 @@ export function floatWin(o: Opts): FloatWin {
 		Object.assign(place, load())
 		fit()
 		save()
-		o.onReset?.()
 	}
 	const save = () => localStorage.setItem(o.key, JSON.stringify(place))
 
