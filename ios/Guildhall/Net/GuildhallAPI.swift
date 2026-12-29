@@ -257,6 +257,38 @@ actor GuildhallAPI {
 		return reply
 	}
 
+	/// A control route whose answer stays open, read as it arrives (the desktop film).
+	/// `proof` is a small control route: until the password has been accepted, that one is
+	/// asked first, through `control`, so one wrong password still costs one try.
+	func controlStream(_ path: String, query: [URLQueryItem], proof: String, silence: TimeInterval) async throws -> ByteStream {
+		if let controlRefusal { throw APIError.control(controlRefusal) }
+		if !controlAccepted { _ = try await control(proof) }
+		var retried = false
+		while true {
+			let sid = try await currentSid()
+			// The timeout is the longest silence, not the length of the answer.
+			let request = client.controlRequest(path, query: query, sid: sid, timeout: silence)
+			let stream: ByteStream
+			do { stream = try await ByteStream.open(request, on: session) } catch { throw APIError.from(transport: error) }
+			if stream.response.statusCode == 200 { return stream }
+			var body = Data()
+			do { for try await chunk in stream.chunks { body.append(chunk) } } catch { throw APIError.from(transport: error) }
+			let reply = APIResponse(stream.response, data: body)
+			if reply.status == 401, reply.isHTML {
+				if retried { throw APIError.signedOut }
+				retried = true
+				try await expire(sid)
+				continue
+			}
+			if let refusal = reply.controlRefusal {
+				controlRefusal = refusal
+				controlAccepted = false
+				throw APIError.control(refusal)
+			}
+			throw APIError.server(status: reply.status, message: reply.errorText)
+		}
+	}
+
 	private static func unlessCmuxDown(_ reply: APIResponse) throws -> APIResponse {
 		if reply.status == 503 { throw APIError.cmuxUnavailable(reply.errorText ?? "the Mac cannot drive cmux") }
 		return reply

@@ -104,17 +104,8 @@ struct DesktopOverlay: View {
 
 	private func card(width w: CGFloat) -> some View {
 		ZStack(alignment: .topTrailing) {
-			Group {
-				if let image = model.image {
-					Image(uiImage: image)
-						.resizable()
-						.aspectRatio(contentMode: .fit)
-				} else {
-					Color.black.aspectRatio(16 / 9, contentMode: .fit)
-						.overlay { if model.note == nil { ProgressView().tint(.white) } }
-				}
-			}
-			.overlay(alignment: .bottom) { notice }
+			CardPicture()
+				.overlay(alignment: .bottom) { notice }
 			Button {
 				model.close()
 			} label: {
@@ -162,6 +153,40 @@ struct DesktopOverlay: View {
 	}
 }
 
+/// The card's picture, in a view of its own: it changes two dozen times a second, and only
+/// what reads it is worked out again (not the card, its gestures and its place).
+private struct CardPicture: View {
+	@Environment(DesktopModel.self) private var model
+
+	var body: some View {
+		if let image = model.image {
+			Image(uiImage: image)
+				.resizable()
+				.aspectRatio(contentMode: .fit)
+		} else {
+			Color.black.aspectRatio(16 / 9, contentMode: .fit)
+				.overlay { if model.note == nil { ProgressView().tint(.white) } }
+		}
+	}
+}
+
+/// Full screen's picture, on its own for the same reason: the screen menu stays put.
+private struct FullPicture: View {
+	@Environment(DesktopModel.self) private var model
+	@Environment(\.displayScale) private var scale
+
+	var body: some View {
+		if let image = model.image {
+			LiveZoomableImage(image: image, detail: model.detail) { part, points in
+				model.look(at: part, pixels: Int(points * scale))
+			}
+			.ignoresSafeArea(edges: .bottom)
+		} else {
+			ProgressView().tint(.white)
+		}
+	}
+}
+
 /// The desktop full screen: the picture pinches, pans and double-taps to zoom, so text
 /// on a big monitor can be read on a phone. Screens are picked from the menu.
 struct DesktopFullScreen: View {
@@ -173,14 +198,7 @@ struct DesktopFullScreen: View {
 			GeometryReader { geo in
 				ZStack {
 					Color.black.ignoresSafeArea()
-					if let image = model.image {
-						LiveZoomableImage(image: image, detail: model.detail) { part, points in
-							model.look(at: part, pixels: Int(points * scale))
-						}
-						.ignoresSafeArea(edges: .bottom)
-					} else {
-						ProgressView().tint(.white)
-					}
+					FullPicture()
 				}
 				.overlay(alignment: .top) {
 					if let note = model.note {
