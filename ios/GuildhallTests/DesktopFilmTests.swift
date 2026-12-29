@@ -115,6 +115,28 @@ struct DesktopFilmTests {
 		#expect(server.requests("GET /api/desktop/stream").count == 1, "asked once, not on every picture")
 	}
 
+	/// The PC was updated while the app was open, and the app went on asking one by one until
+	/// it was restarted: "still laggy" (2026-12-28).
+	@MainActor @Test func aComputerUpdatedMeanwhileIsAskedForTheFilmAgain() async {
+		for reopened in [false, true] {
+			let server = StubServer()
+			server.on("GET /api/desktop/screens", Self.screens)
+			server.on("GET /api/desktop/stream", .json(404, "not found"), .hang)
+			server.on("GET /api/desktop/frame", StubServer.Reply(status: 200, headers: ["Content-Type": "image/jpeg", "ETag": "\"d1\""], chunks: [Self.jpeg(40)]))
+			let (api, _) = server.api(sid: "TEST-ONLY-sid")
+			let model = DesktopModel()
+			model.filmAgain = reopened ? 3_600 : 0.5
+			model.show(api)
+			#expect(await until { model.image != nil })
+			if reopened {
+				model.close()
+				model.show(api)
+			}
+			#expect(await until { server.requests("GET /api/desktop/stream").count == 2 }, "reopened: \(reopened)")
+			model.close()
+		}
+	}
+
 	@MainActor @Test func aRefusedPasswordStopsAfterOneTry() async {
 		let server = StubServer()
 		server.on("GET /api/desktop/screens", .json(401, #"{"error":"wrong control password"}"#))

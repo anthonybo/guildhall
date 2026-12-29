@@ -44,8 +44,11 @@ final class DesktopModel {
 	/// The server is older than parts of a screen: ask for all of it, as large as it goes.
 	@ObservationIgnored private var wholeOnly = false
 	nonisolated static let widest = 3840
-	/// This computer's guildhall has no film.
-	@ObservationIgnored private var oneByOne = false
+	/// This computer's guildhall has no film; until then it is asked one by one. Not for good:
+	/// it may be updated while the app is open.
+	@ObservationIgnored private var oneByOneUntil = Date.distantPast
+	/// Seconds before a computer without the film is asked for it again.
+	@ObservationIgnored var filmAgain: TimeInterval = 15
 	@ObservationIgnored private var level = FilmLevel()
 	/// How long the line made pictures wait, carried from one answer to the next.
 	@ObservationIgnored private var slack = FilmClock().slack
@@ -71,10 +74,10 @@ final class DesktopModel {
 			part = nil
 			detail = nil
 			wholeOnly = false
-			oneByOne = false
 			level = FilmLevel()
 			slack = FilmClock().slack
 		}
+		oneByOneUntil = .distantPast
 		open = true
 		start()
 	}
@@ -166,7 +169,7 @@ final class DesktopModel {
 			line.stop()
 		}
 		while !Task.isCancelled, open, active, !halted {
-			if !oneByOne {
+			if Date.now >= oneByOneUntil {
 				await play(desktop, on: pacer, over: line)
 				continue
 			}
@@ -246,7 +249,7 @@ final class DesktopModel {
 		} catch {
 			if Task.isCancelled { return }
 			if case APIError.server(status: 404, _) = error {
-				oneByOne = true
+				oneByOneUntil = Date.now + filmAgain
 				return
 			}
 			let why = error is APIError ? error : APIError.from(transport: error)
