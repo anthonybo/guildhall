@@ -144,10 +144,25 @@ test('live sessions land on distinct levels', () => {
 	assert.ok(new Set(list.map((s) => tierOf(s.level).name)).size >= 2, 'one tier swallowed the whole room')
 })
 
+/** Whether `name` is a real folder on the way to `cwd`, in it or beside it: a website's
+ *  project is often named for its domain (example.com), which only looks like a filename. */
+const isFolder = (cwd: string, name: string) =>
+	cwd.split(path.sep).includes(name) || [cwd, path.dirname(cwd)].some((d) => fs.statSync(path.join(d, name), { throwIfNoEntry: false })?.isDirectory())
+
+test('a folder named for a domain is told apart from a file', () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'TEST-ONLY-guildhall-names-'))
+	fs.mkdirSync(path.join(dir, 'example.com'))
+	fs.writeFileSync(path.join(dir, 'main.ts'), '')
+	assert.ok(isFolder(path.join(dir, 'example.com', 'src'), 'example.com'))
+	assert.ok(isFolder(dir, 'example.com'))
+	assert.ok(!isFolder(dir, 'main.ts'), 'a file is still a file')
+	assert.ok(!isFolder(dir, 'gone.md'))
+})
+
 test('a project name is never a filename or a literal null', () => {
 	for (const s of collect()) {
 		assert.ok(s.proj, 'a session has no project name')
-		assert.ok(!/\.[a-z]{1,4}$/.test(s.proj), `${s.proj} looks like a filename`)
+		assert.ok(!/\.[a-z]{1,4}$/.test(s.proj) || isFolder(s.cwd, s.proj), `${s.proj} looks like a filename`)
 		assert.notEqual(s.proj, 'null')
 		assert.notEqual(s.proj, 'undefined')
 		// and never the container the session happened to launch from
