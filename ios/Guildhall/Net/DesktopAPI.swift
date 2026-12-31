@@ -53,6 +53,15 @@ struct DesktopAPI: Sendable {
 		}
 	}
 
+	/// The same screen as a film (B-51): one answer that carries picture after picture, for a
+	/// minute at most. **404** from a server older than it: ask for pictures one by one.
+	func film(screen: Int, width: Int, fps: Int, part: CGRect? = nil) async throws -> ByteStream {
+		var query = [URLQueryItem(name: "screen", value: String(screen)), URLQueryItem(name: "w", value: String(width)), URLQueryItem(name: "fps", value: String(fps))]
+		if let part { query.append(URLQueryItem(name: "crop", value: Self.crop(part))) }
+		// The computer says something at least every second.
+		return try await api.controlStream("/api/desktop/stream", query: query, proof: "/api/desktop/screens", silence: 8)
+	}
+
 	/// `part` as the server takes it: ten-thousandths, never past the edge.
 	static func crop(_ part: CGRect) -> String {
 		func whole(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 10_000).rounded()) }
@@ -91,11 +100,16 @@ struct DesktopAPI: Sendable {
 	/// What to show for a failure, in the server's words where it gave some.
 	static func reason(_ error: Error) -> String {
 		switch error {
-		case APIError.cmuxUnavailable(let why): why == "locked" ? "The screen is locked, or an admin prompt is up." : why
+		case APIError.cmuxUnavailable(let why): words(why)
 		case APIError.server(_, let message?): message
 		case let e as APIError: e.message
 		default: error.localizedDescription
 		}
+	}
+
+	/// The server's reason for no picture, as a sentence.
+	static func words(_ why: String) -> String {
+		why == "locked" ? "The screen is locked, or an admin prompt is up." : why
 	}
 
 	/// Whether the failure is a refused or missing password, which only a person can fix:

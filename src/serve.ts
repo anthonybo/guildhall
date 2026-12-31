@@ -36,7 +36,7 @@ import { type Call, MIME, type ServeOptions, addressOf, login, readBody, send, s
 import { clickRoute, fitRoute, keyRoute, lookRoute, sendRoute, spawnRoute, uploadRoute } from './serve/control.ts'
 import { releaseFits, sweepFits } from './terminal/index.ts'
 import { closedRoute, commandsRoute, historyImageRoute, imageRoute, projectsRoute, screenRoute, transcriptRoute } from './serve/reads.ts'
-import { desktopFrameRoute, desktopScreensRoute } from './serve/desktop.ts'
+import { desktopFrameRoute, desktopScreensRoute, desktopStreamRoute } from './serve/desktop.ts'
 import { killRoute, procsRoute } from './serve/procs.ts'
 import { usageRoute } from './serve/usage.ts'
 import { clientStamp, serveStatic } from './serve/static.ts'
@@ -81,6 +81,7 @@ const READS = new Map<string, (c: Call) => Promise<void>>([
 	['/api/grants', grantsRoute],
 	['/api/desktop/screens', desktopScreensRoute],
 	['/api/desktop/frame', desktopFrameRoute],
+	['/api/desktop/stream', desktopStreamRoute],
 	['/api/desktop/procs', procsRoute],
 	['/api/desktop/usage', usageRoute],
 ])

@@ -164,7 +164,9 @@ static class Capture {
 		IntPtr old = SelectObject(mem, bmp);
 		Stage(1);
 		try {
-			SetStretchBltMode(mem, mode == "c" ? COLORONCOLOR : HALFTONE);
+			// At its real size there is nothing to average, and HALFTONE still costs half as
+			// much again: 29 cpu-ms a picture against 19 at 1920, measured (B-50).
+			SetStretchBltMode(mem, mode == "c" || w == src.Width ? COLORONCOLOR : HALFTONE);
 			SetBrushOrgEx(mem, 0, 0, IntPtr.Zero);
 			if (!StretchBlt(mem, 0, 0, w, h, screenDc, src.X, src.Y, src.Width, src.Height, SRCCOPY)) {
 				Reply('E', Encoding.UTF8.GetBytes("locked"));
