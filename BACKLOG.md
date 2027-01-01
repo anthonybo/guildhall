@@ -157,6 +157,7 @@ item here, `backlog reopen B-07` moves it back.
 
 | ID | Closed | What |
 |----|--------|------|
+| B-53 | done 2027-01-01: PC on main at v0.21.6 (030638c), page and video stream answering · P1 tech · was in progress | Move the PC's guildhall from feature/smooth-desktop to main at v0.21.6 or later, then build and restart it. The video code is the same, but on the branch it misses later updates. Needs the owner's approval of a new access request; leave the PC's other shells alone |
 | V-41 | verified 2026-12-31 | On the iPhone, open the PC's desktop with something moving on it: it moves smoothly in the small card, full screen and zoomed in, and text is sharp once zoomed in (for B-51) |
 | B-51 | verified 2026-12-31 (V-41) · P1 feature | The iPhone app's desktop view plays the smooth stream (B-50) too, instead of asking for pictures one by one |
 | V-24 | verified 2026-12-20: owner: the issue is gone | On the PC's guildhall page: drag the desktop window's corner to resize, let go, then move the mouse around the corner: it no longer resizes by itself. Drag it as big as you can: it stops at the page edge. Press ↺ (or double-click the title) and it goes back to its first size (for B-35) |
